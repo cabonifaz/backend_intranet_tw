@@ -695,6 +695,23 @@ var configuracionGemini = new ConfiguracionGemini(
     UrlBase:         string.IsNullOrWhiteSpace(seccionGemini["UrlBase"]) ? "https://generativelanguage.googleapis.com/" : seccionGemini["UrlBase"]!.TrimEnd('/') + "/",
     TimeoutSegundos: int.TryParse(seccionGemini["TimeoutSegundos"], out var timeoutGemini) && timeoutGemini > 0 ? timeoutGemini : 60);
 builder.Services.AddSingleton(configuracionGemini);
+
+// IA de respaldo (Groq): si Gemini responde con error, la misma consulta pasa a Groq. Sin Groq__ApiKey no hay respaldo y todo sigue solo con Gemini.
+// Variables: Groq__ApiKey, Groq__Modelo (meta-llama/llama-4-scout-17b-16e-instruct), Groq__UrlBase (https://api.groq.com/openai/), Groq__TimeoutSegundos (60).
+var seccionGroq = cfg.GetSection("Groq");
+var configuracionGroq = new ConfiguracionGroq(
+    ApiKey:          seccionGroq["ApiKey"]?.Trim() ?? "",
+    Modelo:          string.IsNullOrWhiteSpace(seccionGroq["Modelo"]) ? "meta-llama/llama-4-scout-17b-16e-instruct" : seccionGroq["Modelo"]!.Trim(),
+    UrlBase:         string.IsNullOrWhiteSpace(seccionGroq["UrlBase"]) ? "https://api.groq.com/openai/" : seccionGroq["UrlBase"]!.TrimEnd('/') + "/",
+    TimeoutSegundos: int.TryParse(seccionGroq["TimeoutSegundos"], out var timeoutGroq) && timeoutGroq > 0 ? timeoutGroq : 60);
+builder.Services.AddSingleton(configuracionGroq);
+builder.Services.AddHttpClient<ClienteGroq>(c =>
+{
+    c.BaseAddress = new Uri(configuracionGroq.UrlBase);
+    c.Timeout     = TimeSpan.FromSeconds(configuracionGroq.TimeoutSegundos);
+    c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+});
+
 if (configuracionGemini.Configurado)
 {
     builder.Services.AddHttpClient<IAsistenteIaOrdenCompra, GeminiAsistenteOrdenCompra>(c =>

@@ -10,8 +10,8 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// (nítida, completa, legible) y lee lo que corresponda (datos de la placa, legibilidad y firma del informe, display encendido).
 /// Si la IA falla o no responde devuelve "omitida": la captura se guarda igual y no se bloquea al técnico en planta.
 /// </summary>
-public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini configuracion)
-    : GeminiClienteBase(http, configuracion), IValidadorEvidenciaIa
+public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
+    : GeminiClienteBase(http, configuracion, respaldo), IValidadorEvidenciaIa
 {
     private const string Instruccion = """
         Eres el validador de evidencias fotográficas de Total Weight (Perú), empresa de calibración y mantenimiento de balanzas, básculas

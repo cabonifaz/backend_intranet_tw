@@ -10,8 +10,8 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// IA de órdenes de compra con Google Gemini: lee el PDF de la OC y evalúa sus conceptos contra la propuesta.
 /// La llamada HTTP, la caché y los helpers del esquema están en <see cref="GeminiClienteBase"/>.
 /// </summary>
-public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini configuracion)
-    : GeminiClienteBase(http, configuracion), IAsistenteIaOrdenCompra
+public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
+    : GeminiClienteBase(http, configuracion, respaldo), IAsistenteIaOrdenCompra
 {
     // ══════════════════════ Extracción de datos del PDF ══════════════════════
 

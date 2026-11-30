@@ -12,8 +12,8 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// entre los candidatos que le pasan las reglas, el equipo del cliente o el suministro del catálogo de cada fila.
 /// Solo recibe el texto de las primeras filas y los candidatos ya filtrados (no el inventario completo).
 /// </summary>
-public class GeminiAsistenteEquipos(HttpClient http, ConfiguracionGemini configuracion)
-    : GeminiClienteBase(http, configuracion), IAsistenteIaEquipos
+public class GeminiAsistenteEquipos(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
+    : GeminiClienteBase(http, configuracion, respaldo), IAsistenteIaEquipos
 {
     // ══════════════════════ Columnas ══════════════════════
 
