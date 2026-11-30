@@ -57,7 +57,11 @@ public record EvidenciaMovilDto(
     int          IntentosPrevios,
     DateTime?    CapturadaEn,
     JsonElement? ResultadoIa,
-    bool         TieneCuadro);
+    bool         TieneCuadro,
+    // La toma se hizo sin señal y la app la envió después (HU-18). CapturadaEn = cuándo se tomó; RecibidaEn = cuándo llegó al servidor (hora de Lima); RetrasoSeg = la diferencia.
+    bool         EnviadaTarde = false,
+    DateTime?    RecibidaEn = null,
+    int          RetrasoSeg = 0);
 
 /// <summary>Una foto adicional (extra opcional del servicio): no cuenta en las 9 ni pasa por la IA. Numero = 1, 2, 3… Hora de Lima.</summary>
 public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn);
