@@ -7,7 +7,7 @@
 --         recibe cada técnico (parámetro CORRELATIVO_RESERVA_DIARIA).
 --   Tickets: primero los pendientes (los más recientes arriba) y luego los asignados hoy. Equipo = código del cliente (o COD TW) y capacidad; tipo de certificado;
 --         patrón = patron_ensayo del informe técnico (HU-10 aún no lo llena: queda vacío); resultado = Conforme / No conforme de los ensayos (HU-10);
---         minutos = antigüedad de la solicitud; correlativo / asignado_en / asignado_por cuando ya se asignó (hora de Lima).
+--         minutos = antigüedad de la solicitud; correlativo / asignado_en / asignado_por cuando ya se asignó (hora de Lima); anticipado = 1 si el técnico lo pidió en ruta.
 --   Reserva: por cada técnico de Metrología (SP_ArmarTecnicosMetrologiaMovil) con correlativos reservados o usados por confirmar: libres, codigos_libres
 --         ("CC-1721-2026 · CC-1722-2026"), usados y usados_texto ("CC-1718-2026 usado · por confirmar").
 -- ============================================================
@@ -78,7 +78,8 @@ proc: BEGIN
            GREATEST(0, TIMESTAMPDIFF(MINUTE, t.fecha_solicitud, UTC_TIMESTAMP())) AS minutos,
            t.correlativo_asignado AS correlativo,
            CONVERT_TZ(t.fecha_asignacion, '+00:00', '-05:00') AS asignado_en,
-           TRIM(CONCAT(IFNULL(uj.nombre, ''), ' ', IFNULL(uj.apellido, ''))) AS asignado_por
+           TRIM(CONCAT(IFNULL(uj.nombre, ''), ' ', IFNULL(uj.apellido, ''))) AS asignado_por,
+           IFNULL(t.anticipado, 0) AS anticipado
     FROM   ticket_metrologia t
     JOIN   orden_servicio os ON os.id_os = t.id_os
     LEFT JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo

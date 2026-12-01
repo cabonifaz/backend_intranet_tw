@@ -55,6 +55,19 @@ public record CertificadoGuardadoDto(string NumeroCertificado, string? Origen, s
 
 public record ReservaGeneradaDto(int Generados, int Tecnicos);
 
+// ---------- Técnico: correlativo anticipado (Servicio Programado, en ruta a la planta) ----------
+
+/// <summary>Cabecera de "Pedir correlativo anticipado": se puede pedir con la salida marcada y la OS en ruta, en ejecución o pausada.</summary>
+public record CabeceraCorrelativoAnticipadoDto(long IdOs, string NumeroOs, string Estado, bool PuedeSolicitar, string? Motivo);
+
+/// <summary>Un objetivo de la OS en la lista de "Pedir correlativo anticipado". Seleccionable = false trae el motivo (completado, bloqueado, con certificado o ticket abierto).</summary>
+public record ObjetivoCorrelativoAnticipadoDto(
+    long IdOsEquipo, int Numero, string Nombre, string? Marca, string? Modelo, string? NumeroSerie, string? CodigoTw, string? CodigoCliente, string Estado,
+    bool Seleccionable, string? Motivo, string? Ticket, string? TicketEstado, string? Correlativo, string? NumeroCertificado);
+
+public record CorrelativoAnticipadoDto(
+    CabeceraCorrelativoAnticipadoDto Cabecera, IReadOnlyList<TipoCertificadoDto> Tipos, IReadOnlyList<ObjetivoCorrelativoAnticipadoDto> Objetivos);
+
 // ---------- Jefe de Metrología ----------
 
 public record KpisCorrelativosDto(int Pendientes, int AsignadosHoy, int Reservados, string? SiguienteSugerido, int ReservaDiaria);
@@ -62,7 +75,9 @@ public record KpisCorrelativosDto(int Pendientes, int AsignadosHoy, int Reservad
 public record TicketJefaturaDto(
     long IdTicket, string Numero, string Estado, string? Tecnico, string NumeroOs, string? Equipo, string? CodigoEquipo, string? Capacidad,
     string? TipoCertificado, string? Observacion, string? Patron, string? Resultado, DateTime? SolicitadoEn, int Minutos,
-    string? Correlativo, DateTime? AsignadoEn, string? AsignadoPor);
+    string? Correlativo, DateTime? AsignadoEn, string? AsignadoPor,
+    // El técnico lo pidió en ruta a la planta, antes de los ensayos ("Pedir correlativo anticipado").
+    bool Anticipado = false);
 
 public record ReservaTecnicoDto(long IdUsuario, string Tecnico, int Libres, string CodigosLibres, int Usados, string UsadosTexto);
 

@@ -121,6 +121,56 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                     : new RespuestaDto<ReservaGeneradaDto>(2, mensaje, new ReservaGeneradaDto(0, 0));
             }, ct);
 
+    public Task<RespuestaDto<CorrelativoAnticipadoDto>> ObtenerAnticipadoAsync(long idUsuario, long idOs, CancellationToken ct) =>
+        EjecutarAsync<CorrelativoAnticipadoDto>("SP_ObtenerCorrelativoAnticipadoMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+            },
+            async (r, mensaje) =>
+            {
+                // 2 Cabecera
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<CorrelativoAnticipadoDto>(1, "Servicio no encontrado.");
+                var cabecera = new CabeceraCorrelativoAnticipadoDto(
+                    EnteroLargo(r, "id_os"), Texto(r, "numero_os") ?? string.Empty, Texto(r, "estado") ?? string.Empty, Booleano(r, "puede_solicitar"), Texto(r, "motivo"));
+
+                // 3 Tipos de certificado
+                await r.NextResultAsync(ct);
+                var tipos = new List<TipoCertificadoDto>();
+                while (await r.ReadAsync(ct)) tipos.Add(new TipoCertificadoDto(Entero(r, "id"), Texto(r, "nombre") ?? string.Empty));
+
+                // 4 Objetivos
+                await r.NextResultAsync(ct);
+                var objetivos = new List<ObjetivoCorrelativoAnticipadoDto>();
+                while (await r.ReadAsync(ct))
+                    objetivos.Add(new ObjetivoCorrelativoAnticipadoDto(
+                        EnteroLargo(r, "id_os_equipo"), Entero(r, "numero"), Texto(r, "nombre") ?? "Equipo", Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"),
+                        Texto(r, "codigo_tw"), Texto(r, "codigo_cliente"), Texto(r, "estado") ?? "por_iniciar",
+                        Booleano(r, "seleccionable"), Texto(r, "motivo"), Texto(r, "ticket"), Texto(r, "ticket_estado"), Texto(r, "correlativo"), Texto(r, "numero_certificado")));
+
+                return new RespuestaDto<CorrelativoAnticipadoDto>(2, mensaje, new CorrelativoAnticipadoDto(cabecera, tipos, objetivos));
+            }, ct);
+
+    public Task<RespuestaDto<TicketCreadoDto>> SolicitarAnticipadoAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? observacion, CancellationToken ct) =>
+        EjecutarAsync<TicketCreadoDto>("SP_SolicitarCorrelativoAnticipadoMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_os",        idOs);
+                p.AddWithValue("p_id_os_equipo", idOsEquipo);
+                p.AddWithValue("p_id_tipo",      idTipo);
+                p.AddWithValue("p_observacion",  Valor(observacion));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<TicketCreadoDto>(1, "No se pudo registrar la solicitud.");
+                return new RespuestaDto<TicketCreadoDto>(2, mensaje, new TicketCreadoDto(
+                    EnteroLargo(r, "id_ticket"), Texto(r, "numero") ?? string.Empty, Texto(r, "estado") ?? "solicitado", FechaHora(r, "solicitado_en"), Entero(r, "notificados")));
+            }, ct);
+
     public Task<RespuestaDto<CorrelativosJefaturaDto>> ObtenerPanelJefaturaAsync(long idUsuario, CancellationToken ct) =>
         EjecutarAsync<CorrelativosJefaturaDto>("SP_ObtenerCorrelativosJefaturaMovil",
             p => p.AddWithValue("p_id_usuario", idUsuario),
@@ -140,7 +190,8 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                         EnteroLargo(r, "id_ticket"), Texto(r, "numero") ?? string.Empty, Texto(r, "estado") ?? "solicitado", Texto(r, "tecnico"), Texto(r, "numero_os") ?? string.Empty,
                         Texto(r, "equipo"), Texto(r, "codigo_equipo"), Texto(r, "capacidad"), Texto(r, "tipo_certificado"), Texto(r, "observacion"), Texto(r, "patron"), Texto(r, "resultado"),
                         FechaHora(r, "solicitado_en"), Entero(r, "minutos"),
-                        Texto(r, "correlativo"), FechaHora(r, "asignado_en"), Texto(r, "asignado_por") is { Length: > 0 } a ? a : null));
+                        Texto(r, "correlativo"), FechaHora(r, "asignado_en"), Texto(r, "asignado_por") is { Length: > 0 } a ? a : null,
+                        Booleano(r, "anticipado")));
 
                 // 4 Reserva por técnico
                 await r.NextResultAsync(ct);

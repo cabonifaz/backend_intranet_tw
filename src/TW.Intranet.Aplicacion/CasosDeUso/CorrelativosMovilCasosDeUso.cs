@@ -81,6 +81,23 @@ public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio rep
             : repositorio.GuardarCertificadoAsync(idUsuario, idOs, idOsEquipo, codigo, ct);
     }
 
+    /// <summary>"Pedir correlativo anticipado" (Servicio Programado): objetivos de la OS, tipos de certificado y si ya se puede pedir (en ruta a la planta).</summary>
+    public Task<RespuestaDto<CorrelativoAnticipadoDto>> ObtenerAnticipadoAsync(long idUsuario, long idOs, CancellationToken ct = default) =>
+        idUsuario <= 0 ? Task.FromResult(new RespuestaDto<CorrelativoAnticipadoDto>(1, SinUsuario))
+        : idOs <= 0 ? Task.FromResult(new RespuestaDto<CorrelativoAnticipadoDto>(1, "Servicio no válido."))
+        : repositorio.ObtenerAnticipadoAsync(idUsuario, idOs, ct);
+
+    /// <summary>Pide el correlativo de UN objetivo mientras el técnico va en ruta (no exige llegada ni ensayos; el SP valida OS propia, salida marcada y equipo libre).</summary>
+    public Task<RespuestaDto<TicketCreadoDto>> SolicitarAnticipadoAsync(long idUsuario, long idOs, long idOsEquipo, SolicitarCorrelativoDto? d, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<TicketCreadoDto>(1, SinUsuario));
+        if (idOs <= 0 || idOsEquipo <= 0) return Task.FromResult(new RespuestaDto<TicketCreadoDto>(1, "Elige el objetivo al que se refiere el correlativo."));
+        var error = ValidacionCorrelativos.ErrorSolicitud(d);
+        if (error is not null) return Task.FromResult(new RespuestaDto<TicketCreadoDto>(1, error));
+        var obs = string.IsNullOrWhiteSpace(d!.Observacion) ? null : d.Observacion.Trim();
+        return repositorio.SolicitarAnticipadoAsync(idUsuario, idOs, idOsEquipo, d.IdTipoCertificado!.Value, obs, ct);
+    }
+
     /// <summary>La reserva diaria del propio técnico de Metrología (idempotente; quien no es técnico de Metrología no recibe nada).</summary>
     public Task<RespuestaDto<ReservaGeneradaDto>> GenerarMiReservaAsync(long idUsuario, CancellationToken ct = default) =>
         idUsuario <= 0 ? Task.FromResult(new RespuestaDto<ReservaGeneradaDto>(1, SinUsuario)) : repositorio.GenerarReservaAsync(idUsuario, "propia", ct);

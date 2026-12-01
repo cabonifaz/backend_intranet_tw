@@ -329,6 +329,8 @@ builder.Services.AddScoped<ValidarCierreEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarInformeEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarPreInformeMovilCasoDeUso>();
 builder.Services.AddSingleton<IGeneradorPreInformePdf, GeneradorPreInformePdf>();
+builder.Services.AddScoped<GenerarFormatoCampoMovilCasoDeUso>();
+builder.Services.AddSingleton<IGeneradorFormatoCampoPdf, GeneradorFormatoCampoPdf>();
 // HU-55 — registrar el informe de un equipo desde la intranet (en nombre del técnico). Reutiliza los casos de uso móviles registrados arriba y abajo.
 builder.Services.AddScoped<IRegistroInformeIntranetRepositorio, RegistroInformeIntranetRepositorio>();
 builder.Services.AddScoped<IEnvioDiferidoMovilRepositorio, EnvioDiferidoMovilRepositorio>();
