@@ -8,8 +8,8 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// Lectura con IA (Google Gemini) del total de la boleta o factura de un gasto rendido desde la app (HU-27). Solo lee el importe total a pagar
 /// en soles; si no se ve con claridad, o la IA falla, devuelve null y el gasto se registra igual.
 /// </summary>
-public class GeminiLectorComprobante(HttpClient http, ConfiguracionGemini configuracion)
-    : GeminiClienteBase(http, configuracion), ILectorComprobanteIa
+public class GeminiLectorComprobante(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
+    : GeminiClienteBase(http, configuracion, respaldo), ILectorComprobanteIa
 {
     private const string Instruccion = """
         Eres el lector de comprobantes de gastos de Total Weight (Perú). Un técnico de campo fotografió con su celular la boleta, factura,

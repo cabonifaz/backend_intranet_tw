@@ -5,7 +5,7 @@
 --   estado de cada evidencia: pendiente | aprobada | rechazada | forzada | omitida  (omitida = la IA no estuvo disponible; cuenta como completa)
 --   Para una evidencia FORZADA (HU-12) trae lo de "Ver detalles": motivo del técnico, rechazo de la IA, quién la aceptó, cuándo y los intentos previos.
 --   Informe a mano: paginas = hojas válidas; la tarjeta muestra la primera.
--- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 evidencias (9 filas) · 4 fotos adicionales (0 a 20 filas; no cuentan en el avance ni en "Guardar y volver").
+-- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 evidencias (9 filas) · 4 fotos adicionales (sin tope; no cuentan en el avance ni en "Guardar y volver").
 --   p_previo = 1 (HU-18, descarga por adelantado con señal): usa SP_ContextoEquipoPrevioMovil (sin el Hard Stop de la llegada ni el de "equipo iniciado"); puede_registrar sale 0 mientras el
 --   equipo no esté en ejecución. 0 = el comportamiento de siempre.
 -- Solo lectura.
@@ -88,13 +88,22 @@ proc: BEGIN
            IF(f.id_evidencia IS NULL, 0, f.intento - 1) AS intentos_previos,
            CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00') AS capturada_en,
            CAST(f.resultado_ia AS CHAR) AS resultado_ia,
-           IF(f.ruta_cuadro IS NULL, 0, 1) AS tiene_cuadro
+           IF(f.ruta_cuadro IS NULL, 0, 1) AS tiene_cuadro,
+           -- Envío tardío (HU-18): la toma se hizo sin señal y la app la mandó después. Sale de envio_diferido_movil (tipo 'evidencia', misma hora de captura ± 2 s)
+           IF(ed.id_envio IS NULL, 0, 1) AS enviada_tarde,
+           IF(ed.id_envio IS NULL, NULL, CONVERT_TZ(ed.recibido_utc, '+00:00', '-05:00')) AS recibida_en,
+           IF(ed.id_envio IS NULL, 0, ed.retraso_seg) AS retraso_seg
     FROM   tmp_cat_evid c
     LEFT JOIN evidencia_fotografica f
            ON f.id_evidencia = (SELECT MAX(f2.id_evidencia) FROM evidencia_fotografica f2
                                 WHERE f2.id_os = p_id_os AND f2.id_equipo = v_id_eq AND f2.codigo = c.codigo
                                   AND f2.pagina = 1 AND f2.vigente = 1 AND f2.eliminado_en IS NULL)
     LEFT JOIN usuario uf ON uf.id_usuario = f.id_usuario_override
+    LEFT JOIN envio_diferido_movil ed
+           ON ed.id_envio = (SELECT MAX(d2.id_envio) FROM envio_diferido_movil d2
+                             WHERE d2.tipo = 'evidencia' AND d2.id_os = p_id_os AND d2.id_os_equipo = p_id_os_equipo
+                               AND f.id_evidencia IS NOT NULL AND d2.id_usuario = f.id_usuario
+                               AND ABS(TIMESTAMPDIFF(SECOND, d2.capturado_utc, f.timestamp_captura)) <= 2)
     ORDER BY c.orden;
 
     -- 4. Fotos adicionales (opcionales, no cuentan en las 9): de la más antigua a la más reciente

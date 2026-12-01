@@ -12,8 +12,8 @@ public record ConfiguracionAsistenteGemini(string? Modelo);
 /// precedido de su etiqueta "DOCUMENTO n: título"; la IA responde SOLO con ellos y por esquema JSON (advertencia, pasos y citas con sección, página y fragmento
 /// textual). El back comprueba después que cada fragmento exista en el PDF. También transcribe el audio de la consulta por voz.
 /// </summary>
-public class GeminiAsistenteManuales(HttpClient http, ConfiguracionGemini configuracion, ConfiguracionAsistenteGemini asistente)
-    : GeminiClienteBase(http, ConModelo(configuracion, asistente)), IAsistenteManuales
+public class GeminiAsistenteManuales(HttpClient http, ConfiguracionGemini configuracion, ConfiguracionAsistenteGemini asistente, ClienteGroq respaldo)
+    : GeminiClienteBase(http, ConModelo(configuracion, asistente), respaldo), IAsistenteManuales
 {
     private static ConfiguracionGemini ConModelo(ConfiguracionGemini c, ConfiguracionAsistenteGemini a) =>
         string.IsNullOrWhiteSpace(a.Modelo) ? c : c with { Modelo = a.Modelo.Trim() };

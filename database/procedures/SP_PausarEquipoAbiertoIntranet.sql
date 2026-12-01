@@ -5,7 +5,8 @@
 -- técnico; el equipo a pausar es el OTRO en proceso y sin pausa de ese técnico (p_id_os_equipo se excluye).
 -- Es una COPIA de la rama «pausar» de SP_CambiarEstadoEquipoMovil (que no se llama: su resultado se mezclaría con el de este SP y exige la llegada del otro servicio): cierra el
 -- tramo de tiempo (acumulado_seg += ahora − reanudado_utc), deja pausado = 1 con el motivo, registra el evento de campo PAUSA a nombre del técnico (creado_por = quien registra) y la
--- auditoría. La pausa NO requiere aprobación. Motivo obligatorio (3 a 200 caracteres); en la pausa se guarda «Pausado desde la intranet por <quien registra>: <motivo>».
+-- auditoría. La pausa NO requiere aprobación. Motivo opcional (hasta 200 caracteres; 30/11: null o vacío → «Para registrar otro equipo desde la intranet»);
+-- en la pausa se guarda «Pausado desde la intranet por <quien registra>: <motivo>».
 -- Acción seg_registrar_informe (FN_PermisoAccion).
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · solo con 2: id_os, id_os_equipo, nombre (el equipo pausado).
 -- ============================================================
@@ -46,10 +47,7 @@ proc: BEGIN
     IF FN_PermisoAccion(p_id_registrador, 'seg_registrar_informe') = 0 THEN
         SELECT 1 AS IdTipoMensaje, 'No tienes permiso para registrar informes desde la intranet.' AS Mensaje; LEAVE proc;
     END IF;
-    SET v_motivo = NULLIF(TRIM(IFNULL(p_motivo, '')), '');
-    IF v_motivo IS NULL OR CHAR_LENGTH(v_motivo) < 3 THEN
-        SELECT 1 AS IdTipoMensaje, 'Indica el motivo de la pausa (mínimo 3 caracteres).' AS Mensaje; LEAVE proc;
-    END IF;
+    SET v_motivo = IFNULL(NULLIF(TRIM(IFNULL(p_motivo, '')), ''), 'Para registrar otro equipo desde la intranet');
     IF CHAR_LENGTH(IFNULL(p_motivo, '')) > 200 THEN
         SELECT 1 AS IdTipoMensaje, 'El motivo puede tener hasta 200 caracteres.' AS Mensaje; LEAVE proc;
     END IF;

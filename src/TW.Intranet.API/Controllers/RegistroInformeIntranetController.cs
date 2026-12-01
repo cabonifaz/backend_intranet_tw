@@ -104,7 +104,8 @@ public class RegistroInformeIntranetController(
     public async Task<IActionResult> LiberarRegistro(long idOs, long idOsEquipo, CancellationToken ct)
         => Resp(await sesion.LiberarAsync(IdUsuarioActual, idOs, idOsEquipo, ct));
 
-    /// <summary>Pausa el OTRO equipo que el técnico dejó en ejecución (un técnico solo trabaja en un equipo a la vez), para poder iniciar este.</summary>
+    /// <summary>Pausa el OTRO equipo que el técnico dejó en ejecución (un técnico solo trabaja en un equipo a la vez), para poder iniciar este.
+    /// En la ruta va el idOsEquipo del equipo que se quiere registrar; el back busca solo el otro. Motivo opcional (hasta 200; vacío → motivo por defecto).</summary>
     [RequierePermiso(Accion)]
     [HttpPost("equipos/{idOsEquipo:long}/pausar-equipo-abierto")]
     [RequestSizeLimit(4 * 1024)]

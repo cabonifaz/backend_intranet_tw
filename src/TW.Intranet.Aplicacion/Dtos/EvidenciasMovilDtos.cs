@@ -57,12 +57,16 @@ public record EvidenciaMovilDto(
     int          IntentosPrevios,
     DateTime?    CapturadaEn,
     JsonElement? ResultadoIa,
-    bool         TieneCuadro);
+    bool         TieneCuadro,
+    // La toma se hizo sin señal y la app la envió después (HU-18). CapturadaEn = cuándo se tomó; RecibidaEn = cuándo llegó al servidor (hora de Lima); RetrasoSeg = la diferencia.
+    bool         EnviadaTarde = false,
+    DateTime?    RecibidaEn = null,
+    int          RetrasoSeg = 0);
 
 /// <summary>Una foto adicional (extra opcional del servicio): no cuenta en las 9 ni pasa por la IA. Numero = 1, 2, 3… Hora de Lima.</summary>
 public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn);
 
-/// <summary>El panel: la cabecera, las 9 evidencias y las fotos adicionales (0 a 20, aparte del avance).</summary>
+/// <summary>El panel: la cabecera, las 9 evidencias y las fotos adicionales (sin tope, aparte del avance).</summary>
 public record EvidenciasMovilDto(CabeceraEvidenciasMovilDto Cabecera, List<EvidenciaMovilDto> Evidencias, List<AdicionalEvidenciaMovilDto> Adicionales);
 
 /// <summary>Resultado de una captura. Estado: aprobada | rechazada | omitida. Coincide = la placa o el QR corresponden al equipo (null si no se pudo comparar).</summary>

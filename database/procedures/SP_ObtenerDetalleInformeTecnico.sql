@@ -198,8 +198,8 @@ proc: BEGIN
     CALL SP_CatalogoEvidenciasMovil();
     SELECT f.id_evidencia, f.url_archivo, f.descripcion,
            f.codigo                                           AS etapa,
-           COALESCE(ce.nombre, IF(f.codigo = 'falla', 'Falla', NULL)) AS etapa_nombre,
-           ce.descripcion                                     AS etapa_descripcion,
+           COALESCE(ce.nombre, IF(f.codigo = 'falla', 'Falla', NULL), IF(f.codigo = 'adicional', CONCAT('Foto adicional ', f.pagina), NULL)) AS etapa_nombre,
+           COALESCE(ce.descripcion, IF(f.codigo = 'adicional', 'Foto extra del servicio (opcional)', NULL)) AS etapa_descripcion,
            tf.String2                                         AS momento,
            IF(f.es_video = 1, 'Video de encendido', tf.String1) AS momento_label,
            CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00') AS fecha_captura,   -- hora de Lima

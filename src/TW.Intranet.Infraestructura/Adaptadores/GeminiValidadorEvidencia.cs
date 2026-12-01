@@ -10,8 +10,8 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// (nítida, completa, legible) y lee lo que corresponda (datos de la placa, legibilidad y firma del informe, display encendido).
 /// Si la IA falla o no responde devuelve "omitida": la captura se guarda igual y no se bloquea al técnico en planta.
 /// </summary>
-public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini configuracion)
-    : GeminiClienteBase(http, configuracion), IValidadorEvidenciaIa
+public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
+    : GeminiClienteBase(http, configuracion, respaldo), IValidadorEvidenciaIa
 {
     private const string Instruccion = """
         Eres el validador de evidencias fotográficas de Total Weight (Perú), empresa de calibración y mantenimiento de balanzas, básculas
@@ -22,6 +22,14 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
           sugerencia = una indicación corta para repetir la toma (por ejemplo "evita la luz directa y acércate a unos 30 cm"). Si apruebas, ambos null.
         - En "datos" llena solo lo que corresponda a la evidencia y deja null lo demás. No inventes: si un dato no se lee, null.
         - No juzgues la calidad del trabajo técnico, solo si la foto es válida como evidencia.
+        Referencia de lo aceptable (fotos reales de servicios anteriores aprobados por la empresa):
+        - Son tomas de campo con el celular, en talleres y plantas: iluminación variable, fondo desordenado, algo de ruido. Eso NO es motivo de rechazo.
+          Rechaza solo si la imagen está movida o desenfocada al punto de no reconocer lo pedido, si está casi a oscuras, tapada, cortada o si muestra otra cosa.
+        - Cada evidencia debe poder distinguirse de las demás: si la foto corresponde claramente a otro tipo de evidencia (por ejemplo, pides el interior abierto y se ve el equipo cerrado
+          de frente), rechaza y di qué se ve y qué falta.
+        - El equipo puede ser balanza de laboratorio, báscula de plataforma con indicador, plataforma de piso, balanza analítica o incluso una centrífuga u otro instrumento del taller:
+          no exijas que sea una balanza si es un instrumento del servicio.
+        - Ignora la fecha y hora impresas en la esquina de la foto; no son parte de lo que juzgas.
         """;
 
     private static JsonObject Esquema() => Objeto(new()
@@ -45,15 +53,26 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
 
     private static string Pedido(SolicitudValidacionEvidenciaIa s) => s.Codigo switch
     {
-        "placa" => $"Evidencia: PLACA DE IDENTIFICACIÓN del equipo. Aprueba solo si la placa se ve completa en el encuadre y se pueden leer la marca, el modelo y el número de serie (sin reflejos que oculten datos). "
+        "placa" => $"Evidencia: PLACA DE IDENTIFICACIÓN del equipo. Referencia aprobada: acercamiento a la etiqueta o placa con marca, modelo, serie y a veces código de barras; "
+                 + "en indicadores puede ser la etiqueta pegada junto al teclado o en el costado. Aprueba solo si la placa se ve completa en el encuadre y se pueden leer la marca, el modelo y el número de serie (sin reflejos que oculten datos). "
                  + "Llena datos.marca, datos.modelo, datos.serie y datos.capacidad con lo que lees en la placa."
                  + (s.NumeroSerie is null ? "" : $" (El equipo registrado tiene serie «{s.NumeroSerie}»; solo para que sepas qué buscar, no la copies si no la lees.)"),
-        "inicial" => "Evidencia: ESTADO INICIAL del equipo. Aprueba si se ve el equipo completo, enfocado y reconocible como balanza, báscula o instrumento de pesaje.",
-        "desmontaje" => "Evidencia: PARTES DESMONTADAS del equipo. Aprueba si se ven las partes o componentes retirados del equipo, enfocados.",
-        "abierto" => "Evidencia: INTERIOR DEL EQUIPO abierto. Aprueba si se ve el interior o los componentes internos con claridad.",
-        "prueba" => "Evidencia: EQUIPO CON PESAS PATRÓN. Aprueba si se ve el equipo con pesas patrón sobre él o junto a él.",
-        "final" => "Evidencia: EQUIPO TERMINADO Y LIMPIO. Aprueba si se ve el equipo completo, ordenado y limpio, enfocado.",
-        "informe" => "Evidencia: FOTO DEL INFORME A MANO (hoja escrita por el técnico). Aprueba solo si el texto es legible, la hoja completa está en el encuadre y se ve la firma del técnico. "
+        "inicial" => "Evidencia: ESTADO INICIAL del equipo, tal como llegó, antes de intervenirlo. Referencia aprobada: vista general del equipo COMPLETO y CERRADO, en su lugar de uso "
+                   + "(por ejemplo la báscula con su indicador y la plataforma, o la balanza sobre la mesa), con la pantalla o el indicador a la vista. "
+                   + "Aprueba si se ve el equipo entero, enfocado y reconocible. Rechaza si es un acercamiento a una pieza, la placa, un interior o si el equipo sale cortado.",
+        "desmontaje" => "Evidencia: DESMONTAJE del equipo. Referencia aprobada: el equipo intervenido con partes retiradas o levantadas a la vista (tapa, plato, cubierta o plataforma levantada dejando ver "
+                      + "celdas o estructura), idealmente con esas partes apoyadas junto al equipo. Aprueba si se nota que el equipo está siendo desarmado y se ven las partes retiradas. "
+                      + "Rechaza si el equipo se ve completo y cerrado (eso es el estado inicial o final) o si solo se ve el interior en detalle (eso es el equipo abierto).",
+        "abierto" => "Evidencia: INTERIOR DEL EQUIPO ABIERTO. Referencia aprobada: acercamiento al interior ya expuesto, con los componentes internos reconocibles "
+                   + "(tarjeta electrónica o placa madre, celdas de carga, cableado, cámara y rotor, mecanismo). "
+                   + "Aprueba si se ve el interior con claridad y los componentes se distinguen. Rechaza si el equipo está cerrado o el interior no se distingue por oscuridad o falta de enfoque.",
+        "prueba" => "Evidencia: PRUEBA CON PESAS PATRÓN. Referencia aprobada: el equipo ARMADO en funcionamiento con las pesas patrón puestas sobre el plato o plataforma, "
+                  + "y el indicador o display a la vista cuando es posible (en otros instrumentos, el montaje con el instrumento patrón de medición conectado). "
+                  + "Aprueba si se ven las pesas o el instrumento patrón junto al equipo en prueba. Rechaza si no hay pesas ni instrumento patrón, o si el equipo está desarmado.",
+        "final" => "Evidencia: ESTADO FINAL del equipo, terminado el trabajo. Referencia aprobada: la misma vista general de la foto inicial pero con el equipo ARMADO, CERRADO y en su lugar, ordenado y sin partes sueltas. "
+                 + "Aprueba si se ve el equipo entero, cerrado y ordenado. Rechaza si sigue abierto o desarmado, si hay partes o herramientas sueltas sobre él o si es un acercamiento que no muestra el equipo completo.",
+        "informe" => "Evidencia: FOTO DEL INFORME A MANO. Referencia aprobada: la hoja del formato de campo, escrita a mano por el técnico, tomada de frente y completa, apoyada en una superficie o sobre una tablilla. "
+                   + "Aprueba solo si el texto es legible, la hoja completa está en el encuadre y se ve la firma del técnico. "
                    + "Llena datos.legibilidad (BUENA, REGULAR o MALA), datos.hojaCompleta y datos.firmaVisible.",
         "encendido" => "Evidencia: CUADRO DE UN MICROVIDEO DEL ENCENDIDO del equipo. Aprueba si se ve el display o indicador de la balanza encendido. "
                      + "Llena datos.displayDetectado (true/false) y datos.lectura con lo que muestra el display (por ejemplo \"0 kg\") si se lee.",

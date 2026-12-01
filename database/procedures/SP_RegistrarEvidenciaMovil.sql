@@ -11,7 +11,7 @@
 --     Placa: si la IA leyó la serie y no coincide con la del equipo, la toma se RECHAZA aquí (la regla vive solo en este SP).
 --   - Cada captura es un intento nuevo (intento = 1, 2, 3…); la última queda vigente y reemplaza a la anterior. Una toma rechazada se puede
 --     aceptar a la fuerza con SP_ForzarEvidenciaMovil (HU-12).
---   - p_codigo = 'adicional' (fotos adicionales, opcionales): foto extra del servicio, hasta 20 por equipo; el SP le asigna el número; NO pasa por la IA
+--   - p_codigo = 'adicional' (fotos adicionales, opcionales): foto extra del servicio, sin tope por equipo; el SP le asigna el número; NO pasa por la IA
 --     (queda 'omitida'), no forma parte de las 9 ni cuenta para "Guardar y volver".
 --   - Deja el registro en auditoria_evento.
 -- Resultados: 1 mensaje; 2 (id_evidencia, estado, motivo_rechazo, intento, coincide, numero_rq).
@@ -145,15 +145,11 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Este servicio no tiene informe físico: no se toma la foto del informe.' AS Mensaje; LEAVE proc;
     END IF;
 
-    -- Foto adicional: el SP asigna el número (1, 2, 3…) y no admite más de 20 por equipo
+    -- Foto adicional: el SP asigna el número (1, 2, 3…). Son opcionales y NO tienen tope por equipo
     IF p_codigo = 'adicional' THEN
         SELECT IFNULL(MAX(f.pagina), 0) + 1 INTO v_pagina
         FROM   evidencia_fotografica f
         WHERE  f.id_os = p_id_os AND f.id_equipo = v_id_eq AND f.codigo = 'adicional' AND f.eliminado_en IS NULL;
-        IF v_pagina > 20 THEN
-            ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, 'Un equipo admite hasta 20 fotos adicionales. Quita alguna para agregar otra.' AS Mensaje; LEAVE proc;
-        END IF;
     END IF;
 
     SELECT NULLIF(TRIM(ec.num_serie), ''), ec.codigo_tw, NULLIF(ec.codigo_cliente, '') INTO v_serie, v_cod_tw, v_cod_cli

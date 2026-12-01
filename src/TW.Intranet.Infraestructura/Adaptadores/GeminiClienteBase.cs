@@ -14,20 +14,25 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// POST {UrlBase}v1beta/models/{modelo}:generateContent con header "x-goog-api-key",
 /// respuesta estructurada (responseMimeType application/json + responseSchema) y temperatura 0.
 /// El HttpClient llega con BaseAddress y Timeout desde Program.cs.
+/// IA de respaldo: si Gemini responde con error (caído, saturado, sin cuota, tiempo agotado…) y hay Groq__ApiKey, la MISMA consulta
+/// (instrucción, partes y esquema) se envía a Groq (ClienteGroq). Sin Groq__ApiKey todo funciona igual que antes, solo con Gemini.
 /// </summary>
-public abstract class GeminiClienteBase(HttpClient http, ConfiguracionGemini configuracion)
+public abstract class GeminiClienteBase(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
 {
     protected static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Respuestas recientes (30 min) por hash de la consulta (compartido por todos los adaptadores).</summary>
     private static readonly ConcurrentDictionary<string, (string Texto, DateTime Vence)> Cache = new();
 
+    /// <summary>Modelo que respondió la última consulta (Gemini o el de Groq).</summary>
+    private string? motorUsado;
+
     public bool   Disponible => configuracion.Configurado;
-    public string Motor      => configuracion.Modelo;
+    public string Motor      => motorUsado ?? configuracion.Modelo;
 
-    // ══════════════════════ Llamada a Gemini ══════════════════════
+    // ══════════════════════ Llamada a la IA ══════════════════════
 
-    /// <summary>Esperas antes de reintentar un error transitorio de Gemini (máx. 2 reintentos).</summary>
+    /// <summary>Esperas antes de reintentar un error transitorio de Gemini (máx. 2 reintentos; sin reintentos si hay respaldo: se pasa a Groq de inmediato).</summary>
     private static readonly TimeSpan[] EsperasReintento = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
 
     private static bool EsTransitorio(HttpStatusCode estado) =>
@@ -35,6 +40,37 @@ public abstract class GeminiClienteBase(HttpClient http, ConfiguracionGemini con
                or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
 
     protected async Task<(string? Texto, string? Error)> GenerarAsync(string instruccion, JsonArray partes, JsonObject esquema, CancellationToken ct)
+    {
+        var conRespaldo = respaldo.Configurado && respaldo.Admite(partes);
+
+        var (texto, error, clave) = await GenerarGeminiAsync(instruccion, partes, esquema, conRespaldo ? 0 : EsperasReintento.Length, ct);
+        if (error is null)
+        {
+            motorUsado = configuracion.Modelo;
+            return (texto, null);
+        }
+        if (!conRespaldo) return (null, error);
+
+        var (textoAlt, errorAlt) = await respaldo.GenerarAsync(instruccion, partes, esquema, ct);
+        if (errorAlt is not null)
+            return (null, $"{error} La IA de respaldo (Groq) tampoco respondió: {errorAlt}");
+
+        motorUsado = respaldo.Modelo;
+        Guardar(clave, textoAlt!);
+        return (textoAlt, null);
+    }
+
+    private static void Guardar(string clave, string salida)
+    {
+        if (Cache.Count > 200)
+            foreach (var vencido in Cache.Where(c => c.Value.Vence <= DateTime.UtcNow).Select(c => c.Key).ToList())
+                Cache.TryRemove(vencido, out _);
+        if (Cache.Count <= 200)
+            Cache[clave] = (salida, DateTime.UtcNow.AddMinutes(30));
+    }
+
+    private async Task<(string? Texto, string? Error, string Clave)> GenerarGeminiAsync(
+        string instruccion, JsonArray partes, JsonObject esquema, int maxReintentos, CancellationToken ct)
     {
         var configGeneracion = new JsonObject
         {
@@ -59,8 +95,15 @@ public abstract class GeminiClienteBase(HttpClient http, ConfiguracionGemini con
         var json  = cuerpo.ToJsonString();
         var clave = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(configuracion.Modelo + "|" + json)));
         if (Cache.TryGetValue(clave, out var guardado) && guardado.Vence > DateTime.UtcNow)
-            return (guardado.Texto, null);
+            return (guardado.Texto, null, clave);
 
+        var (texto, error) = await LlamarGeminiAsync(json, maxReintentos, ct);
+        if (error is null) Guardar(clave, texto!);
+        return (texto, error, clave);
+    }
+
+    private async Task<(string? Texto, string? Error)> LlamarGeminiAsync(string json, int maxReintentos, CancellationToken ct)
+    {
         try
         {
             // Gemini responde 500/502/503/504 de forma transitoria cuando está saturado: se reintenta antes de mostrar el error.
@@ -79,7 +122,7 @@ public abstract class GeminiClienteBase(HttpClient http, ConfiguracionGemini con
                 respuesta = await http.SendAsync(solicitud, ct);
                 texto = await respuesta.Content.ReadAsStringAsync(ct);
 
-                if (!EsTransitorio(respuesta.StatusCode) || intento >= EsperasReintento.Length) break;
+                if (!EsTransitorio(respuesta.StatusCode) || intento >= maxReintentos) break;
                 respuesta.Dispose();
                 await Task.Delay(EsperasReintento[intento++], ct);
             }
@@ -109,11 +152,6 @@ public abstract class GeminiClienteBase(HttpClient http, ConfiguracionGemini con
                     ? "La IA no pudo procesar el documento."
                     : "La IA no devolvió datos.");
 
-            if (Cache.Count > 200)
-                foreach (var vencido in Cache.Where(c => c.Value.Vence <= DateTime.UtcNow).Select(c => c.Key).ToList())
-                    Cache.TryRemove(vencido, out _);
-            if (Cache.Count <= 200)
-                Cache[clave] = (salida, DateTime.UtcNow.AddMinutes(30));
             return (salida, null);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)

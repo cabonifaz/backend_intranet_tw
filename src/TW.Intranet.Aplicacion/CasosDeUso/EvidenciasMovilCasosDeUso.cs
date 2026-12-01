@@ -27,7 +27,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
 {
     public const long TamanoMaximoFotoBytes = 6 * 1024 * 1024;
     public const long TamanoMaximoVideoBytes = 15 * 1024 * 1024;
-    /// <summary>Código de las fotos adicionales: extras opcionales del servicio (hasta 20 por equipo), sin IA y fuera de las 9 del panel.</summary>
+    /// <summary>Código de las fotos adicionales: extras opcionales del servicio (sin tope por equipo), sin IA y fuera de las 9 del panel.</summary>
     public const string CodigoAdicional = "adicional";
     public static readonly IReadOnlySet<string> Codigos = new HashSet<string>
         { "placa", "inicial", "encendido", "desmontaje", "abierto", "prueba", "final", "informe", "qr", CodigoAdicional };
