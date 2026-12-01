@@ -320,6 +320,10 @@ builder.Services.AddScoped<RegistrarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<QuitarEvidenciaAdicionalMovilCasoDeUso>();
 builder.Services.AddScoped<ForzarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoEvidenciaMovilCasoDeUso>();
+// App Mobile: lectura con IA de la foto del informe a mano (propone Variables ambientales y Ensayos; el técnico revisa y guarda)
+builder.Services.AddScoped<IInformeFisicoMovilRepositorio, InformeFisicoMovilRepositorio>();
+builder.Services.AddScoped<LeerInformeFisicoMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerLecturaInformeFisicoMovilCasoDeUso>();
 // App Mobile HU-15 / HU-16 — cabecera del informe (Datos · Detalle Serv. · Observación y pruebas) y Hard Stop de cierre del trabajo en el equipo
 builder.Services.AddScoped<IInformeEquipoMovilRepositorio, InformeEquipoMovilRepositorio>();
 builder.Services.AddScoped<ObtenerCabeceraInformeMovilCasoDeUso>();
@@ -742,6 +746,13 @@ if (configuracionGemini.Configurado)
         c.Timeout     = TimeSpan.FromSeconds(configuracionGemini.TimeoutSegundos);
         c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     });
+    // App Mobile: lectura del informe a mano (hasta 4 hojas en una consulta: mínimo 60 s)
+    builder.Services.AddHttpClient<ILectorInformeFisicoIa, GeminiLectorInformeFisico>(c =>
+    {
+        c.BaseAddress = new Uri(configuracionGemini.UrlBase);
+        c.Timeout     = TimeSpan.FromSeconds(Math.Max(60, configuracionGemini.TimeoutSegundos));
+        c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    });
     // App Mobile HU-19: Asistente IA y Procedimientos. Lee PDF y puede tardar más: mínimo 90 s. Modelo propio opcional: Gemini__ModeloAsistente.
     builder.Services.AddSingleton(new ConfiguracionAsistenteGemini(seccionGemini["ModeloAsistente"]));
     builder.Services.AddHttpClient<IAsistenteManuales, GeminiAsistenteManuales>(c =>
@@ -757,6 +768,7 @@ else
     builder.Services.AddSingleton<IAsistenteIaEquipos, AsistenteIaEquiposNoConfigurado>();
     builder.Services.AddSingleton<IValidadorEvidenciaIa, ValidadorEvidenciaIaNoConfigurado>();
     builder.Services.AddSingleton<ILectorComprobanteIa, LectorComprobanteIaNoConfigurado>();
+    builder.Services.AddSingleton<ILectorInformeFisicoIa, LectorInformeFisicoIaNoConfigurado>();
     builder.Services.AddSingleton<IAsistenteManuales, AsistenteManualesNoConfigurado>();
 }
 

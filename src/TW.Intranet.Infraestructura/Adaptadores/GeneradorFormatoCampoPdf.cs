@@ -109,7 +109,7 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
                         s.Item().PaddingTop(4).Row(r =>
                         {
                             r.Spacing(14);
-                            r.RelativeItem(2).Element(e => CampoLinea(e, "Procedencia (instrumento / N.I = no indicado)"));
+                            r.RelativeItem(2).Element(e => CampoLinea(e, "Procedencia del equipo (N.I = no indicado)"));
                             r.RelativeItem().Element(e => CampoLinea(e, "Fecha"));
                         });
                     });
