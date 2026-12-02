@@ -117,6 +117,66 @@ public class SsomaExpedientesController(ExpedientesSsomaCasoDeUso expedientes) :
     public async Task<IActionResult> ArchivoDocTw(long idDoc, [FromQuery] long? idVersion, CancellationToken ct = default)
         => Archivo(await expedientes.AbrirArchivoAsync("tw", null, idDoc, idVersion, IdUsuarioActual, ct));
 
+    // ══════════════════════ HU-67 Homologaciones ══════════════════════
+
+    /// <summary>Formulario multipart de homologación. Al registrar: idCliente + idTipoServicio. Fechas yyyy-MM-dd, ambas obligatorias.</summary>
+    public class HomologacionSsomaForm
+    {
+        public long       IdCliente        { get; set; }
+        public long       IdTipoServicio   { get; set; }
+        public IFormFile? Archivo          { get; set; }
+        public string?    FechaEmision     { get; set; }
+        public string?    FechaVencimiento { get; set; }
+        public string?    Nota             { get; set; }
+    }
+
+    /// <summary>Homologaciones. Filtros: estado (vigente · por_vencer · vencida), idCliente.</summary>
+    [RequierePermiso("ssoma_expediente_ver")]
+    [HttpGet("homologaciones")]
+    public async Task<IActionResult> ListarHomologaciones([FromQuery] string? estado, [FromQuery] long? idCliente, CancellationToken ct = default)
+        => Responder(await expedientes.ListarHomologacionesAsync(estado, idCliente, IdUsuarioActual, ct));
+
+    /// <summary>Registra una homologación (multipart: idCliente, idTipoServicio, archivo, fechaEmision, fechaVencimiento, nota?). 409 si ya existe para ese cliente + servicio.</summary>
+    [RequierePermiso("ssoma_expediente_gestionar")]
+    [HttpPost("homologaciones")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(LimiteSubida)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimiteSubida)]
+    public Task<IActionResult> RegistrarHomologacion([FromForm] HomologacionSsomaForm f, CancellationToken ct = default)
+        => GuardarHomologacionAsync(0, f, ct);
+
+    /// <summary>Renueva la homologación: versión nueva, documento obligatorio (multipart: archivo, fechaEmision, fechaVencimiento, nota?).</summary>
+    [RequierePermiso("ssoma_expediente_gestionar")]
+    [HttpPost("homologaciones/{id:long}/renovar")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(LimiteSubida)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimiteSubida)]
+    public Task<IActionResult> RenovarHomologacion(long id, [FromForm] HomologacionSsomaForm f, CancellationToken ct = default)
+        => id <= 0 ? Task.FromResult<IActionResult>(BadRequest(new RespuestaDto<object>(1, "Homologación no encontrada.")))
+                   : GuardarHomologacionAsync(id, f, ct);
+
+    [RequierePermiso("ssoma_expediente_ver")]
+    [HttpGet("homologaciones/{id:long}/historial")]
+    public async Task<IActionResult> HistorialHomologacion(long id, CancellationToken ct = default)
+        => Responder(await expedientes.HistorialHomologacionAsync(id, IdUsuarioActual, ct));
+
+    [RequierePermiso("ssoma_expediente_ver")]
+    [HttpGet("homologaciones/{id:long}/archivo")]
+    public async Task<IActionResult> ArchivoHomologacion(long id, [FromQuery] long? idVersion, CancellationToken ct = default)
+        => Archivo(await expedientes.AbrirArchivoHomologacionAsync(id, idVersion, IdUsuarioActual, ct));
+
+    private async Task<IActionResult> GuardarHomologacionAsync(long idHomologacion, HomologacionSsomaForm f, CancellationToken ct)
+    {
+        if (!TryFecha(f.FechaEmision, out var emision) || !TryFecha(f.FechaVencimiento, out var vencimiento))
+            return BadRequest(new RespuestaDto<object>(1, "Fecha no válida: usa el formato yyyy-MM-dd."));
+        if (f.Archivo is null || f.Archivo.Length == 0)
+            return BadRequest(new RespuestaDto<object>(1, "Adjunta el documento."));
+
+        await using var s = f.Archivo.OpenReadStream();
+        return Responder(await expedientes.GuardarHomologacionAsync(idHomologacion, f.IdCliente, f.IdTipoServicio,
+            new ExpedientesSsomaCasoDeUso.ArchivoEntrada(s, f.Archivo.FileName, f.Archivo.Length), emision, vencimiento, f.Nota, IdUsuarioActual, ct));
+    }
+
     // ══════════════════════ Auxiliares ══════════════════════
 
     private async Task<IActionResult> SubirAsync(string origen, long? idTecnico, SubirDocSsomaForm f, CancellationToken ct)

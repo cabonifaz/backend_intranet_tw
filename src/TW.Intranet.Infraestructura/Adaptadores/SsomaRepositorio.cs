@@ -372,6 +372,96 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     : new RespuestaDto<RutaDocSsomaDto>(1, "Documento no encontrado.");
             }, ct);
 
+    // ══════════════════════ HU-67 Homologaciones ══════════════════════
+
+    public Task<RespuestaDto<IReadOnlyList<HomologacionSsomaDto>>> ListarHomologacionesAsync(string? estado, long? idCliente, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<HomologacionSsomaDto>>("SP_ListarHomologacionesSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_estado",     Valor(estado));
+                p.AddWithValue("p_id_cliente", Valor(idCliente));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<HomologacionSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new HomologacionSsomaDto(EnteroLargo(r, "id_homologacion"), EnteroLargo(r, "id_cliente"), Texto(r, "razon_social") ?? "",
+                        EnteroLargo(r, "id_tipo_servicio"), Texto(r, "tipo_servicio"), Entero(r, "version"), Texto(r, "nombre_archivo") ?? "",
+                        Texto(r, "tipo_contenido"), EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"),
+                        Texto(r, "nota"), Texto(r, "estado") ?? "", Entero(r, "dias_para_vencer"), Entero(r, "n_os_activas"),
+                        Texto(r, "actualizado_por"), FechaHora(r, "actualizado_en")));
+                return new RespuestaDto<IReadOnlyList<HomologacionSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<HomologacionGuardadaDto>> GuardarHomologacionAsync(long idHomologacion, long idCliente, long idTipoServicio, string? ruta,
+                                                                               string? nombreArchivo, string? tipoContenido, long tamanoBytes,
+                                                                               DateOnly? fechaEmision, DateOnly? fechaVencimiento, string? nota,
+                                                                               bool soloValidar, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<HomologacionGuardadaDto>("SP_GuardarHomologacionSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",       idUsuario);
+                p.AddWithValue("p_id_homologacion",  idHomologacion);
+                p.AddWithValue("p_id_cliente",       idCliente);
+                p.AddWithValue("p_id_tipo_servicio", idTipoServicio);
+                p.AddWithValue("p_ruta",             Valor(ruta));
+                p.AddWithValue("p_nombre_archivo",   Valor(nombreArchivo));
+                p.AddWithValue("p_tipo_contenido",   Valor(tipoContenido));
+                p.AddWithValue("p_tamano_bytes",     tamanoBytes);
+                p.AddWithValue("p_fecha_emision",    fechaEmision is null ? DBNull.Value : fechaEmision.Value.ToDateTime(TimeOnly.MinValue));
+                p.AddWithValue("p_fecha_venc",       fechaVencimiento is null ? DBNull.Value : fechaVencimiento.Value.ToDateTime(TimeOnly.MinValue));
+                p.AddWithValue("p_nota",             Valor(nota));
+                p.AddWithValue("p_solo_validar",     Bit(soloValidar));
+            },
+            async (r, mensaje) =>
+            {
+                if (soloValidar) return new RespuestaDto<HomologacionGuardadaDto>(2, mensaje);
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<HomologacionGuardadaDto>(2, mensaje, new HomologacionGuardadaDto(EnteroLargo(r, "id_homologacion"),
+                        Entero(r, "version"), EnteroLargo(r, "id_version"), Texto(r, "estado") ?? ""))
+                    : new RespuestaDto<HomologacionGuardadaDto>(3, "No se pudo leer la homologación guardada.");
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> ObtenerHistorialHomologacionAsync(long idHomologacion, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<VersionDocSsomaDto>>("SP_ObtenerHistorialHomologacionSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_homologacion", idHomologacion);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<VersionDocSsomaDto>();
+                while (await r.ReadAsync(ct)) lista.Add(LeerVersion(r));
+                return new RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoHomologacionAsync(long idHomologacion, long? idVersion, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<RutaDocSsomaDto>("SP_ObtenerArchivoHomologacionSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_homologacion", idHomologacion);
+                p.AddWithValue("p_id_version",      Valor(idVersion));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<RutaDocSsomaDto>(2, mensaje, new RutaDocSsomaDto(Texto(r, "ruta_archivo") ?? "", Texto(r, "nombre_archivo") ?? "archivo",
+                        Texto(r, "tipo_contenido") ?? "application/octet-stream"))
+                    : new RespuestaDto<RutaDocSsomaDto>(1, "Homologación no encontrada.");
+            }, ct);
+
+    private static VersionDocSsomaDto LeerVersion(MySqlDataReader r) => new(
+        EnteroLargo(r, "id_version"), Entero(r, "version"), Texto(r, "nombre_archivo") ?? "", Texto(r, "tipo_contenido"),
+        EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"), Texto(r, "motivo"),
+        EnteroLargo(r, "id_usuario"), Texto(r, "usuario"), FechaHora(r, "subido_en") ?? DateTime.MinValue);
+
     private static DocExpedienteSsomaDto LeerDocExpediente(MySqlDataReader r, bool tw) => new(
         EnteroLargo(r, "id_requisito"), Texto(r, "requisito") ?? "", tw ? null : Texto(r, "area_responsable"),
         Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"), Texto(r, "estado_requisito") ?? "",

@@ -126,6 +126,15 @@ public record ImpactoCeldaDocTwDto(long IdCliente, string RazonSocial, long IdTi
 /// <summary>Cuántos clientes / celdas exigen el documento TW y cuántas OS activas se bloquearían si vence.</summary>
 public record ImpactoDocTwDto(int NClientes, int NCeldas, int NOsActivas, IReadOnlyList<ImpactoCeldaDocTwDto> Detalle);
 
+// Fase 4 — HU-67 Homologaciones.
+
+/// <summary>Homologación por cliente × servicio. Estado: vigente · por_vencer · vencida. NOsActivas = OS emitidas o en curso que cubre.</summary>
+public record HomologacionSsomaDto(long IdHomologacion, long IdCliente, string RazonSocial, long IdTipoServicio, string? TipoServicio, int Version,
+                                   string NombreArchivo, string? TipoContenido, long TamanoBytes, string? FechaEmision, string? FechaVencimiento,
+                                   string? Nota, string Estado, int DiasParaVencer, int NOsActivas, string? ActualizadoPor, DateTime? ActualizadoEn);
+
+public record HomologacionGuardadaDto(long IdHomologacion, int Version, long IdVersion, string Estado);
+
 /// <summary>Ruta interna del archivo (no se expone al front).</summary>
 public record RutaDocSsomaDto(string Ruta, string NombreArchivo, string TipoContenido);
 

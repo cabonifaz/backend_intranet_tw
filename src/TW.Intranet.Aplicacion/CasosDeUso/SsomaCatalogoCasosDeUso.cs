@@ -155,10 +155,8 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
     {
         if (origen == "tecnico" && (idTecnico ?? 0) <= 0) return new(1, "Técnico no encontrado.");
         if (idRequisito <= 0) return new(1, "Indica el requisito.");
-        if (archivo is null) return new(1, "Adjunta el documento.");
-        var ext = Path.GetExtension(archivo.NombreArchivo ?? "");
-        if (!Tipos.TryGetValue(ext, out var tipoContenido)) return new(1, "Tipo de archivo no permitido (PDF, imagen, Word o Excel).");
-        if (archivo.TamanoBytes <= 0 || archivo.TamanoBytes > TamanoMaximoBytes) return new(1, "El archivo debe pesar entre 1 byte y 20 MB.");
+        var error = ValidarArchivo(archivo);
+        if (error is not null) return new(1, error);
         motivo = string.IsNullOrWhiteSpace(motivo) ? null : motivo.Trim();
         if (motivo?.Length > 500) return new(1, "El motivo puede tener hasta 500 caracteres.");
 
@@ -166,17 +164,89 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
                                                                      fechaEmision, fechaVencimiento, motivo, true, idUsuario, ct);
         if (validacion.IdTipoMensaje != 2) return validacion;
 
-        ext = ext.ToLowerInvariant();
+        var carpeta = origen == "tecnico" ? $"ssoma/tecnicos/{idTecnico}/{idRequisito}" : $"ssoma/tw/{idRequisito}";
+        return await GuardarYRegistrarAsync(archivo!, carpeta, (ruta, nombre, tipo) =>
+            repositorio.GuardarDocExpedienteAsync(origen, idTecnico, idRequisito, ruta, nombre, tipo, archivo!.TamanoBytes,
+                                                  fechaEmision, fechaVencimiento, motivo, false, idUsuario, ct), ct);
+    }
+
+    // ── HU-67 Homologaciones ──
+
+    public static readonly string[] EstadosHomologacion = ["vigente", "por_vencer", "vencida"];
+
+    public Task<RespuestaDto<IReadOnlyList<HomologacionSsomaDto>>> ListarHomologacionesAsync(string? estado, long? idCliente, long idUsuario, CancellationToken ct = default)
+    {
+        var e = ReglasSsoma.Codigo(estado);
+        var error = ReglasSsoma.ValidarCodigo(e, EstadosHomologacion, "Estado");
+        return error is not null
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<HomologacionSsomaDto>>(1, error))
+            : repositorio.ListarHomologacionesAsync(e, idCliente is > 0 ? idCliente : null, idUsuario, ct);
+    }
+
+    /// <summary>Registra (idHomologacion 0, con idCliente + idTipoServicio) o renueva (idHomologacion > 0). El documento es obligatorio en ambos.</summary>
+    public async Task<RespuestaDto<HomologacionGuardadaDto>> GuardarHomologacionAsync(long idHomologacion, long idCliente, long idTipoServicio, ArchivoEntrada? archivo,
+                                                                                     DateOnly? fechaEmision, DateOnly? fechaVencimiento, string? nota,
+                                                                                     long idUsuario, CancellationToken ct = default)
+    {
+        if (idHomologacion <= 0 && (idCliente <= 0 || idTipoServicio <= 0)) return new(1, "Indica el cliente y el tipo de servicio.");
+        var error = ValidarArchivo(archivo);
+        if (error is not null) return new(1, error);
+        nota = string.IsNullOrWhiteSpace(nota) ? null : nota.Trim();
+        if (nota?.Length > 1000) return new(1, "La nota puede tener hasta 1000 caracteres.");
+
+        var validacion = await repositorio.GuardarHomologacionAsync(idHomologacion, idCliente, idTipoServicio, null, null, null, 0,
+                                                                    fechaEmision, fechaVencimiento, nota, true, idUsuario, ct);
+        if (validacion.IdTipoMensaje != 2) return validacion;
+
+        var carpeta = idHomologacion > 0 ? $"ssoma/homologaciones/{idHomologacion}" : $"ssoma/homologaciones/c{idCliente}_s{idTipoServicio}";
+        return await GuardarYRegistrarAsync(archivo!, carpeta, (ruta, nombre, tipo) =>
+            repositorio.GuardarHomologacionAsync(idHomologacion, idCliente, idTipoServicio, ruta, nombre, tipo, archivo!.TamanoBytes,
+                                                 fechaEmision, fechaVencimiento, nota, false, idUsuario, ct), ct);
+    }
+
+    public Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> HistorialHomologacionAsync(long idHomologacion, long idUsuario, CancellationToken ct = default) =>
+        idHomologacion <= 0
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>(1, "Homologación no encontrada."))
+            : repositorio.ObtenerHistorialHomologacionAsync(idHomologacion, idUsuario, ct);
+
+    public async Task<RespuestaDto<ArchivoDescargaDto>> AbrirArchivoHomologacionAsync(long idHomologacion, long? idVersion, long idUsuario, CancellationToken ct = default)
+    {
+        if (idHomologacion <= 0) return new(1, "Homologación no encontrada.");
+        return await AbrirAsync(await repositorio.ObtenerArchivoHomologacionAsync(idHomologacion, idVersion, idUsuario, ct), ct);
+    }
+
+    // ── Auxiliares de archivos ──
+
+    private static string? ValidarArchivo(ArchivoEntrada? archivo)
+    {
+        if (archivo is null) return "Adjunta el documento.";
+        if (!Tipos.ContainsKey(Path.GetExtension(archivo.NombreArchivo ?? ""))) return "Tipo de archivo no permitido (PDF, imagen, Word o Excel).";
+        if (archivo.TamanoBytes <= 0 || archivo.TamanoBytes > TamanoMaximoBytes) return "El archivo debe pesar entre 1 byte y 20 MB.";
+        return null;
+    }
+
+    /// <summary>Guarda el archivo y lo registra; si el registro falla, borra el archivo.</summary>
+    private async Task<RespuestaDto<T>> GuardarYRegistrarAsync<T>(ArchivoEntrada archivo, string carpeta,
+                                                                  Func<string, string, string, Task<RespuestaDto<T>>> registrar, CancellationToken ct)
+    {
+        var ext    = Path.GetExtension(archivo.NombreArchivo!).ToLowerInvariant();
         var nombre = SubirAdjuntosSeguimientoCasoDeUso.NormalizarNombre(archivo.NombreArchivo!, ext);
         if (nombre.Length > 200) nombre = nombre[..(200 - ext.Length)] + ext;
-        var carpeta = origen == "tecnico" ? $"ssoma/tecnicos/{idTecnico}/{idRequisito}" : $"ssoma/tw/{idRequisito}";
         var ruta = $"{carpeta}/{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
 
         await almacen.GuardarAsync(ruta, archivo.Contenido, ct);
-        var registro = await repositorio.GuardarDocExpedienteAsync(origen, idTecnico, idRequisito, ruta, nombre, tipoContenido, archivo.TamanoBytes,
-                                                                   fechaEmision, fechaVencimiento, motivo, false, idUsuario, ct);
+        var registro = await registrar(ruta, nombre, Tipos[ext]);
         if (registro.IdTipoMensaje != 2) await almacen.EliminarAsync(ruta, CancellationToken.None);
         return registro;
+    }
+
+    private async Task<RespuestaDto<ArchivoDescargaDto>> AbrirAsync(RespuestaDto<RutaDocSsomaDto> ruta, CancellationToken ct)
+    {
+        if (ruta.IdTipoMensaje != 2 || ruta.Datos is null) return new(ruta.IdTipoMensaje, ruta.Mensaje);
+        var contenido = await almacen.AbrirLecturaAsync(ruta.Datos.Ruta, ct);
+        return contenido is null
+            ? new(1, "El documento está registrado pero no se encontró en el almacenamiento.")
+            : new(2, ruta.Mensaje, new ArchivoDescargaDto(contenido, ruta.Datos.NombreArchivo, ruta.Datos.TipoContenido));
     }
 
     /// <summary>Abre el archivo de un documento (versión vigente si idVersion es null).</summary>
@@ -184,12 +254,7 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
                                                                           long idUsuario, CancellationToken ct = default)
     {
         if (idDoc <= 0) return new(1, "Documento no encontrado.");
-        var ruta = await repositorio.ObtenerArchivoDocExpedienteAsync(origen, idTecnico, idDoc, idVersion, idUsuario, ct);
-        if (ruta.IdTipoMensaje != 2 || ruta.Datos is null) return new(ruta.IdTipoMensaje, ruta.Mensaje);
-        var contenido = await almacen.AbrirLecturaAsync(ruta.Datos.Ruta, ct);
-        return contenido is null
-            ? new(1, "El documento está registrado pero no se encontró en el almacenamiento.")
-            : new(2, ruta.Mensaje, new ArchivoDescargaDto(contenido, ruta.Datos.NombreArchivo, ruta.Datos.TipoContenido));
+        return await AbrirAsync(await repositorio.ObtenerArchivoDocExpedienteAsync(origen, idTecnico, idDoc, idVersion, idUsuario, ct), ct);
     }
 }
 
