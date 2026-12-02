@@ -579,6 +579,7 @@ builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 
 // M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos
 builder.Services.AddScoped<ISsomaRepositorio, SsomaRepositorio>();
+builder.Services.AddScoped<MotorValidacionSsoma>();           // Motor de validación automática (fase 5)
 builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
 builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
 builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expediente Técnico · HU-66 Expediente TW

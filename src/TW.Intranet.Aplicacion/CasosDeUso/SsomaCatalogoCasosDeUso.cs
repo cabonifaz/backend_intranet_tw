@@ -25,8 +25,42 @@ public static class ReglasSsoma
         v is null || permitidos.Contains(v) ? null : $"{campo} no válido: use {string.Join(", ", permitidos)}.";
 }
 
+/// <summary>
+/// Motor de validación automática SSOMA (fase 5). Reemplaza al botón «Habilitar OS»: cada acción que afecta la validación
+/// re-evalúa las OS/OM afectadas. Un fallo del motor NUNCA anula la acción que lo disparó (ya quedó guardada):
+/// la siguiente re-validación o el job diario corrige el estado.
+/// Los eventos SignalR (ssoma.os_cambio_estado, ssoma.matriz_modificada…) se emitirán desde aquí en la fase 9.
+/// </summary>
+public class MotorValidacionSsoma(ISsomaRepositorio repositorio)
+{
+    /// <summary>Tras emitir o re-emitir una OS/OM.</summary>
+    public Task<RespuestaDto<CambioEstadoSsomaDto>> AlEmitirAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
+        repositorio.IniciarValidacionOsAsync(idOs, idUsuario, ct);
+
+    public Task<RespuestaDto<RevalidacionSsomaDto>> PorCeldaAsync(long idCliente, long idTipoServicio, string causa, long idUsuario, CancellationToken ct = default) =>
+        repositorio.RevalidarAsync("celda", idCliente, idTipoServicio, causa, idUsuario, ct);
+
+    public Task<RespuestaDto<RevalidacionSsomaDto>> PorClienteAsync(long idCliente, string causa, long idUsuario, CancellationToken ct = default) =>
+        repositorio.RevalidarAsync("cliente", idCliente, null, causa, idUsuario, ct);
+
+    public Task<RespuestaDto<RevalidacionSsomaDto>> PorRequisitoAsync(long idRequisito, string causa, long idUsuario, CancellationToken ct = default) =>
+        repositorio.RevalidarAsync("requisito", idRequisito, null, causa, idUsuario, ct);
+
+    public Task<RespuestaDto<RevalidacionSsomaDto>> PorOsAsync(long idOs, string causa, long idUsuario, CancellationToken ct = default) =>
+        repositorio.RevalidarAsync("os", idOs, null, causa, idUsuario, ct);
+
+    /// <summary>Todas las OS con registro SSOMA activo (job diario de vencimientos).</summary>
+    public Task<RespuestaDto<RevalidacionSsomaDto>> TodasAsync(string causa, CancellationToken ct = default) =>
+        repositorio.RevalidarAsync("todas", null, null, causa, 0, ct);
+
+    public Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<ValidacionSsomaOsDto>(1, "Orden no encontrada."))
+            : repositorio.ObtenerValidacionOsAsync(idOs, idUsuario, ct);
+}
+
 /// <summary>HU-46 — Catálogo de requisitos SSOMA (dueño Comercial). La validación completa está en SP_GuardarRequisitoSsoma; aquí solo la de forma.</summary>
-public class CatalogoRequisitosSsomaCasoDeUso(ISsomaRepositorio repositorio)
+public class CatalogoRequisitosSsomaCasoDeUso(ISsomaRepositorio repositorio, MotorValidacionSsoma motor)
 {
     public Task<RespuestaDto<IReadOnlyList<RequisitoSsomaDto>>> ListarAsync(FiltrosRequisitosSsomaDto f, long idUsuario, CancellationToken ct = default) =>
         repositorio.ListarRequisitosAsync(f with
@@ -52,18 +86,22 @@ public class CatalogoRequisitosSsomaCasoDeUso(ISsomaRepositorio repositorio)
                                                 d.Descripcion ?? "", "activo", idUsuario, ct);
     }
 
-    public Task<RespuestaDto<RequisitoSsomaDto>> EditarAsync(long idRequisito, EditarRequisitoSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    public async Task<RespuestaDto<RequisitoSsomaDto>> EditarAsync(long idRequisito, EditarRequisitoSsomaDto? d, long idUsuario, CancellationToken ct = default)
     {
-        if (idRequisito <= 0) return Error("Requisito no encontrado.");
-        if (d is null) return Error("Envía los campos a cambiar.");
-        if (d.Nombre is not null && string.IsNullOrWhiteSpace(d.Nombre)) return Error("El nombre no puede quedar vacío.");
+        if (idRequisito <= 0) return await Error("Requisito no encontrado.");
+        if (d is null) return await Error("Envía los campos a cambiar.");
+        if (d.Nombre is not null && string.IsNullOrWhiteSpace(d.Nombre)) return await Error("El nombre no puede quedar vacío.");
         var tipo   = ReglasSsoma.Codigo(d.Tipo);
         var area   = ReglasSsoma.Codigo(d.AreaResponsable);
         var estado = ReglasSsoma.Codigo(d.Estado);
         var error  = ValidarForma(d.Nombre, tipo, area, d.Descripcion, estado);
-        if (error is not null) return Error(error);
+        if (error is not null) return await Error(error);
 
-        return repositorio.GuardarRequisitoAsync(idRequisito, d.Nombre, tipo, area, d.TieneVigencia, d.VigenciaMeses, d.Descripcion, estado, idUsuario, ct);
+        var r = await repositorio.GuardarRequisitoAsync(idRequisito, d.Nombre, tipo, area, d.TieneVigencia, d.VigenciaMeses, d.Descripcion, estado, idUsuario, ct);
+        // Activar / inactivar cambia lo que exige la matriz → re-validar las OS cuya celda lo tiene
+        if (r.IdTipoMensaje == 2 && estado is not null && r.Datos is { EnUso: true })
+            await motor.PorRequisitoAsync(idRequisito, "catalogo", idUsuario, ct);
+        return r;
     }
 
     public Task<RespuestaDto<RequisitoSsomaEliminadoDto>> EliminarAsync(long idRequisito, long idUsuario, CancellationToken ct = default) =>
@@ -90,7 +128,7 @@ public class CatalogoRequisitosSsomaCasoDeUso(ISsomaRepositorio repositorio)
 /// HU-50 Expediente del Técnico · HU-66 Expediente TW (dueño SSOMA). Archivos: PDF, imagen u Office, hasta 20 MB.
 /// Flujo de subida: el SP valida (solo_validar) → se guarda el archivo → el SP registra la versión; si el registro falla se borra el archivo.
 /// </summary>
-public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen)
+public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen, MotorValidacionSsoma motor)
 {
     public const long TamanoMaximoBytes = 20L * 1024 * 1024;
     public static readonly string[] EstadosTecnico = ["completo", "por_vencer", "incompleto"];
@@ -165,9 +203,12 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
         if (validacion.IdTipoMensaje != 2) return validacion;
 
         var carpeta = origen == "tecnico" ? $"ssoma/tecnicos/{idTecnico}/{idRequisito}" : $"ssoma/tw/{idRequisito}";
-        return await GuardarYRegistrarAsync(archivo!, carpeta, (ruta, nombre, tipo) =>
+        var r = await GuardarYRegistrarAsync(archivo!, carpeta, (ruta, nombre, tipo) =>
             repositorio.GuardarDocExpedienteAsync(origen, idTecnico, idRequisito, ruta, nombre, tipo, archivo!.TamanoBytes,
                                                   fechaEmision, fechaVencimiento, motivo, false, idUsuario, ct), ct);
+        if (r.IdTipoMensaje == 2)
+            await motor.PorRequisitoAsync(idRequisito, origen == "tecnico" ? "doc_tecnico" : "doc_tw", idUsuario, ct);
+        return r;
     }
 
     // ── HU-67 Homologaciones ──
@@ -199,9 +240,12 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
         if (validacion.IdTipoMensaje != 2) return validacion;
 
         var carpeta = idHomologacion > 0 ? $"ssoma/homologaciones/{idHomologacion}" : $"ssoma/homologaciones/c{idCliente}_s{idTipoServicio}";
-        return await GuardarYRegistrarAsync(archivo!, carpeta, (ruta, nombre, tipo) =>
+        var r = await GuardarYRegistrarAsync(archivo!, carpeta, (ruta, nombre, tipo) =>
             repositorio.GuardarHomologacionAsync(idHomologacion, idCliente, idTipoServicio, ruta, nombre, tipo, archivo!.TamanoBytes,
                                                  fechaEmision, fechaVencimiento, nota, false, idUsuario, ct), ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } h)
+            await motor.PorCeldaAsync(h.IdCliente, h.IdTipoServicio, "homologacion", idUsuario, ct);
+        return r;
     }
 
     public Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> HistorialHomologacionAsync(long idHomologacion, long idUsuario, CancellationToken ct = default) =>
@@ -259,7 +303,7 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
 }
 
 /// <summary>HU-47 — Matriz Cliente × Servicio (dueño Comercial). Validación completa en los SP.</summary>
-public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio)
+public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio, MotorValidacionSsoma motor)
 {
     public Task<RespuestaDto<MatrizSsomaDto>> ObtenerAsync(string? busqueda, long idUsuario, CancellationToken ct = default) =>
         repositorio.ObtenerMatrizAsync(string.IsNullOrWhiteSpace(busqueda) ? null : busqueda.Trim()[..Math.Min(busqueda.Trim().Length, 100)], idUsuario, ct);
@@ -282,14 +326,20 @@ public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio)
         var r = await repositorio.GuardarCeldaAsync(d.IdCliente, d.IdTipoServicio, d.Requisitos.Distinct().ToList(), idUsuario, ct);
         if (r.IdTipoMensaje != 2 || r.Datos is null) return r;
 
+        if (r.Datos.Agregados + r.Datos.Quitados > 0)
+            await motor.PorCeldaAsync(d.IdCliente, d.IdTipoServicio, "matriz", idUsuario, ct);
         var celda = await repositorio.ObtenerCeldaAsync(d.IdCliente, d.IdTipoServicio, idUsuario, ct);
         return new RespuestaDto<CeldaMatrizGuardadaDto>(2, r.Mensaje, r.Datos with { Celda = celda.Datos });
     }
 
-    public Task<RespuestaDto<MatrizCopiadaDto>> CopiarAsync(CopiarMatrizSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
-        d is null || d.IdClienteOrigen <= 0 || d.IdClienteDestino <= 0
-            ? Task.FromResult(new RespuestaDto<MatrizCopiadaDto>(1, "Indica el cliente origen y el destino."))
-            : repositorio.CopiarMatrizAsync(d.IdClienteOrigen, d.IdClienteDestino, idUsuario, ct);
+    public async Task<RespuestaDto<MatrizCopiadaDto>> CopiarAsync(CopiarMatrizSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    {
+        if (d is null || d.IdClienteOrigen <= 0 || d.IdClienteDestino <= 0)
+            return new RespuestaDto<MatrizCopiadaDto>(1, "Indica el cliente origen y el destino.");
+        var r = await repositorio.CopiarMatrizAsync(d.IdClienteOrigen, d.IdClienteDestino, idUsuario, ct);
+        if (r.IdTipoMensaje == 2) await motor.PorClienteAsync(d.IdClienteDestino, "matriz", idUsuario, ct);
+        return r;
+    }
 
     public Task<RespuestaDto<IReadOnlyList<ClienteSinMatrizDto>>> ClientesSinConfigurarAsync(long idUsuario, CancellationToken ct = default) =>
         repositorio.ListarClientesSinMatrizAsync(idUsuario, ct);

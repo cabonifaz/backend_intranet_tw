@@ -133,7 +133,23 @@ public record HomologacionSsomaDto(long IdHomologacion, long IdCliente, string R
                                    string NombreArchivo, string? TipoContenido, long TamanoBytes, string? FechaEmision, string? FechaVencimiento,
                                    string? Nota, string Estado, int DiasParaVencer, int NOsActivas, string? ActualizadoPor, DateTime? ActualizadoEn);
 
-public record HomologacionGuardadaDto(long IdHomologacion, int Version, long IdVersion, string Estado);
+public record HomologacionGuardadaDto(long IdHomologacion, int Version, long IdVersion, long IdCliente, long IdTipoServicio, string Estado);
+
+// Fase 5 — Motor de validación automática.
+
+/// <summary>OS/OM cuyo estado SSOMA cambió (o quedó con alerta: enviada al cliente y dejó de cumplir) tras una re-validación.</summary>
+public record CambioEstadoSsomaDto(long IdOs, string? Numero, string? Tipo, string? EstadoAnterior, string? EstadoNuevo, bool Alerta);
+
+public record RevalidacionSsomaDto(int NEvaluadas, int NCambios, int NAlertas, IReadOnlyList<CambioEstadoSsomaDto> Cambios);
+
+/// <summary>
+/// Resumen SSOMA de una OS/OM (chip y tab SSOMA). TieneValidacion false = orden anterior al nuevo M10 (programada o en curso).
+/// EstadoSsoma: pendiente_ssoma · habilitada_ssoma · habilitada_con_excepcion · enviada_cliente · aceptada_cliente.
+/// </summary>
+public record ValidacionSsomaOsDto(long IdOs, string? Numero, string? Tipo, long IdCliente, long? IdTipoServicio, bool TieneValidacion,
+                                   string? EstadoSsoma, bool SinMatriz, bool PersonalOk, bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados,
+                                   long? IdHomologacion, string? HomologacionVence, long? IdUsuarioAsignado, string? UsuarioAsignado,
+                                   DateTime? ValidadoEn, DateTime? EstadoDesde);
 
 /// <summary>Ruta interna del archivo (no se expone al front).</summary>
 public record RutaDocSsomaDto(string Ruta, string NombreArchivo, string TipoContenido);

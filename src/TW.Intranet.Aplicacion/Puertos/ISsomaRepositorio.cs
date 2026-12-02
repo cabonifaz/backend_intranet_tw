@@ -38,5 +38,10 @@ public interface ISsomaRepositorio
     Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> ObtenerHistorialHomologacionAsync(long idHomologacion, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoHomologacionAsync(long idHomologacion, long? idVersion, long idUsuario, CancellationToken ct);
 
+    // Motor de validación (alcance: os · celda · cliente · requisito · todas)
+    Task<RespuestaDto<CambioEstadoSsomaDto>> IniciarValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<RevalidacionSsomaDto>> RevalidarAsync(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
+
     Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct);
 }

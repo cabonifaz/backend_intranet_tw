@@ -6,7 +6,7 @@
 -- Reglas: cliente y tipo de servicio existentes; fechas de emisión (no futura) y vencimiento (posterior a la emisión) obligatorias;
 --         [409] ya existe una homologación para ese cliente + servicio (debe renovarse). Nota hasta 1000.
 -- Acción ssoma_expediente_gestionar. La re-validación de las OS la hará el motor de validación (fase 5).
--- Resultados: 1 mensaje · 2 (id_homologacion, version, id_version, estado). Con p_solo_validar = 1, solo el mensaje.
+-- Resultados: 1 mensaje · 2 (id_homologacion, version, id_version, id_cliente, id_tipo_servicio, estado). Con p_solo_validar = 1, solo el mensaje.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarHomologacionSsoma;
 
@@ -108,8 +108,9 @@ proc: BEGIN
     COMMIT;
 
     SELECT 2 AS IdTipoMensaje, IF(v_version = 1, 'Homologación registrada.', CONCAT('Homologación renovada (versión ', v_version, ').')) AS Mensaje;
-    SELECT v_id AS id_homologacion, v_version AS version, v_id_version AS id_version,
-           REPLACE(FN_EstadoVigenciaSsoma(p_fecha_venc), 'vencido', 'vencida') AS estado;
+    SELECT h.id_homologacion, h.version, v_id_version AS id_version, h.id_cliente, h.id_tipo_servicio,
+           REPLACE(FN_EstadoVigenciaSsoma(h.fecha_vencimiento), 'vencido', 'vencida') AS estado
+    FROM   ssoma_homologacion h WHERE h.id_homologacion = v_id;
 END$$
 
 DELIMITER ;

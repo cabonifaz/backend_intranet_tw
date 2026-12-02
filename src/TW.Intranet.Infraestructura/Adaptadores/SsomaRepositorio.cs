@@ -421,7 +421,8 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 await r.NextResultAsync(ct);
                 return await r.ReadAsync(ct)
                     ? new RespuestaDto<HomologacionGuardadaDto>(2, mensaje, new HomologacionGuardadaDto(EnteroLargo(r, "id_homologacion"),
-                        Entero(r, "version"), EnteroLargo(r, "id_version"), Texto(r, "estado") ?? ""))
+                        Entero(r, "version"), EnteroLargo(r, "id_version"), EnteroLargo(r, "id_cliente"), EnteroLargo(r, "id_tipo_servicio"),
+                        Texto(r, "estado") ?? ""))
                     : new RespuestaDto<HomologacionGuardadaDto>(3, "No se pudo leer la homologación guardada.");
             }, ct);
 
@@ -455,6 +456,67 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     ? new RespuestaDto<RutaDocSsomaDto>(2, mensaje, new RutaDocSsomaDto(Texto(r, "ruta_archivo") ?? "", Texto(r, "nombre_archivo") ?? "archivo",
                         Texto(r, "tipo_contenido") ?? "application/octet-stream"))
                     : new RespuestaDto<RutaDocSsomaDto>(1, "Homologación no encontrada.");
+            }, ct);
+
+    // ══════════════════════ Motor de validación ══════════════════════
+
+    public Task<RespuestaDto<CambioEstadoSsomaDto>> IniciarValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<CambioEstadoSsomaDto>("SP_IniciarSsomaOs",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<CambioEstadoSsomaDto>(2, mensaje, new CambioEstadoSsomaDto(EnteroLargo(r, "id_os"), null, null,
+                        Texto(r, "estado_anterior"), Texto(r, "estado_nuevo"), Booleano(r, "alerta")))
+                    : new RespuestaDto<CambioEstadoSsomaDto>(2, mensaje);
+            }, ct);
+
+    public Task<RespuestaDto<RevalidacionSsomaDto>> RevalidarAsync(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<RevalidacionSsomaDto>("SP_RevalidarSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_alcance",    alcance);
+                p.AddWithValue("p_id",         Valor(id));
+                p.AddWithValue("p_id2",        Valor(id2));
+                p.AddWithValue("p_causa",      causa);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var cambios = new List<CambioEstadoSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    cambios.Add(new CambioEstadoSsomaDto(EnteroLargo(r, "id_os"), Texto(r, "numero"), Texto(r, "tipo"),
+                        Texto(r, "estado_anterior"), Texto(r, "estado_nuevo"), Booleano(r, "alerta")));
+                await r.NextResultAsync(ct);
+                int n = 0, nc = 0, na = 0;
+                if (await r.ReadAsync(ct)) { n = Entero(r, "n_evaluadas"); nc = Entero(r, "n_cambios"); na = Entero(r, "n_alertas"); }
+                return new RespuestaDto<RevalidacionSsomaDto>(2, mensaje, new RevalidacionSsomaDto(n, nc, na, cambios));
+            }, ct);
+
+    public Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<ValidacionSsomaOsDto>("SP_ObtenerValidacionSsomaOs",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<ValidacionSsomaOsDto>(2, mensaje, new ValidacionSsomaOsDto(
+                        EnteroLargo(r, "id_os"), Texto(r, "numero"), Texto(r, "tipo"), EnteroLargo(r, "id_cliente"), EnteroLargoNulo(r, "id_tipo_servicio"),
+                        Booleano(r, "tiene_validacion"), Texto(r, "estado_ssoma"), Booleano(r, "sin_matriz"), Booleano(r, "personal_ok"),
+                        Booleano(r, "proyecto_ok"), Booleano(r, "empresa_ok"), Entero(r, "n_tecnicos_habilitados"), EnteroLargoNulo(r, "id_homologacion"),
+                        Fecha(r, "homologacion_vence"), EnteroLargoNulo(r, "id_usuario_asignado"), Texto(r, "usuario_asignado"),
+                        FechaHora(r, "validado_en"), FechaHora(r, "estado_desde")))
+                    : new RespuestaDto<ValidacionSsomaOsDto>(1, "Orden no encontrada.");
             }, ct);
 
     private static VersionDocSsomaDto LeerVersion(MySqlDataReader r) => new(
