@@ -11,4 +11,12 @@ public interface ISsomaRepositorio
                                                                 int? vigenciaMeses, string? descripcion, string? estado, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<RequisitoSsomaEliminadoDto>> EliminarRequisitoAsync(long idRequisito, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<IReadOnlyList<HistorialRequisitoSsomaDto>>> ObtenerHistorialRequisitoAsync(long idRequisito, long idUsuario, CancellationToken ct);
+
+    // HU-47 Matriz Cliente × Servicio
+    Task<RespuestaDto<MatrizSsomaDto>> ObtenerMatrizAsync(string? busqueda, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<CeldaMatrizDto>> ObtenerCeldaAsync(long idCliente, long idTipoServicio, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<CeldaMatrizGuardadaDto>> GuardarCeldaAsync(long idCliente, long idTipoServicio, IReadOnlyList<long> requisitos, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<MatrizCopiadaDto>> CopiarMatrizAsync(long idClienteOrigen, long idClienteDestino, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<ClienteSinMatrizDto>>> ListarClientesSinMatrizAsync(long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>> ObtenerHistorialCeldaAsync(long idCelda, long idUsuario, CancellationToken ct);
 }

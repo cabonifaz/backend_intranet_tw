@@ -580,6 +580,7 @@ builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 // M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos
 builder.Services.AddScoped<ISsomaRepositorio, SsomaRepositorio>();
 builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
+builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
 
 // ── INYECCIÓN DE DEPENDENCIAS — Procedimientos (HU-87) ───────────────────────
 builder.Services.AddScoped<IProcedimientosRepositorio, ProcedimientosRepositorio>();

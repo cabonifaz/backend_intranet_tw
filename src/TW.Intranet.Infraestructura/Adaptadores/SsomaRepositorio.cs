@@ -79,6 +79,138 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 return new RespuestaDto<IReadOnlyList<HistorialRequisitoSsomaDto>>(2, mensaje, lista);
             }, ct);
 
+    // ══════════════════════ HU-47 Matriz Cliente × Servicio ══════════════════════
+
+    public Task<RespuestaDto<MatrizSsomaDto>> ObtenerMatrizAsync(string? busqueda, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<MatrizSsomaDto>("SP_ObtenerMatrizSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_busqueda",   Valor(busqueda));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var tipos = new List<TipoServicioMatrizDto>();
+                while (await r.ReadAsync(ct)) tipos.Add(new TipoServicioMatrizDto(EnteroLargo(r, "id_tipo_servicio"), Texto(r, "nombre") ?? ""));
+
+                await r.NextResultAsync(ct);
+                var clientes = new List<(long Id, string Razon, string? Comercial, string? Ruc, int NConf)>();
+                while (await r.ReadAsync(ct))
+                    clientes.Add((EnteroLargo(r, "id_cliente"), Texto(r, "razon_social") ?? "", Texto(r, "nombre_comercial"), Texto(r, "ruc"),
+                                  Entero(r, "n_celdas_configuradas")));
+
+                await r.NextResultAsync(ct);
+                var celdas = new Dictionary<long, List<CeldaMatrizResumenDto>>();
+                while (await r.ReadAsync(ct))
+                {
+                    var idCliente = EnteroLargo(r, "id_cliente");
+                    if (!celdas.TryGetValue(idCliente, out var lista)) celdas[idCliente] = lista = [];
+                    lista.Add(new CeldaMatrizResumenDto(EnteroLargo(r, "id_celda"), EnteroLargo(r, "id_tipo_servicio"), Booleano(r, "configurada"),
+                        Entero(r, "n_requisitos"), Entero(r, "n_personal"), Entero(r, "n_proyecto"), Entero(r, "n_empresa"), FechaHora(r, "modificado_en")));
+                }
+
+                var filas = clientes.Select(c => new ClienteMatrizDto(c.Id, c.Razon, c.Comercial, c.Ruc, c.NConf,
+                                                                      celdas.TryGetValue(c.Id, out var l) ? l : [])).ToList();
+                return new RespuestaDto<MatrizSsomaDto>(2, mensaje, new MatrizSsomaDto(tipos, filas));
+            }, ct);
+
+    public Task<RespuestaDto<CeldaMatrizDto>> ObtenerCeldaAsync(long idCliente, long idTipoServicio, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<CeldaMatrizDto>("SP_ObtenerCeldaMatrizSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",       idUsuario);
+                p.AddWithValue("p_id_cliente",       idCliente);
+                p.AddWithValue("p_id_tipo_servicio", idTipoServicio);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<CeldaMatrizDto>(3, "No se pudo leer la celda.");
+                var idCelda    = EnteroLargoNulo(r, "id_celda");
+                var razon      = Texto(r, "razon_social") ?? "";
+                var tipo       = Texto(r, "tipo_servicio") ?? "";
+                var config     = Booleano(r, "configurada");
+                var modPor     = Texto(r, "modificado_por");
+                var modEn      = FechaHora(r, "modificado_en");
+
+                await r.NextResultAsync(ct);
+                var reqs = new List<RequisitoCeldaDto>();
+                while (await r.ReadAsync(ct))
+                    reqs.Add(new RequisitoCeldaDto(EnteroLargo(r, "id_requisito"), Texto(r, "nombre") ?? "", Texto(r, "tipo") ?? "",
+                        Texto(r, "area_responsable") ?? "", Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"),
+                        Texto(r, "estado") ?? "", Booleano(r, "marcado")));
+
+                return new RespuestaDto<CeldaMatrizDto>(2, mensaje,
+                    new CeldaMatrizDto(idCelda, idCliente, razon, idTipoServicio, tipo, config, modPor, modEn, reqs));
+            }, ct);
+
+    public Task<RespuestaDto<CeldaMatrizGuardadaDto>> GuardarCeldaAsync(long idCliente, long idTipoServicio, IReadOnlyList<long> requisitos,
+                                                                       long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<CeldaMatrizGuardadaDto>("SP_GuardarCeldaMatrizSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",       idUsuario);
+                p.AddWithValue("p_id_cliente",       idCliente);
+                p.AddWithValue("p_id_tipo_servicio", idTipoServicio);
+                p.AddWithValue("p_requisitos",       System.Text.Json.JsonSerializer.Serialize(requisitos));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<CeldaMatrizGuardadaDto>(2, mensaje, new CeldaMatrizGuardadaDto(
+                        EnteroLargo(r, "id_celda"), Entero(r, "agregados"), Entero(r, "quitados"), Entero(r, "n_os_activas"), null))
+                    : new RespuestaDto<CeldaMatrizGuardadaDto>(3, "No se pudo leer la celda guardada.");
+            }, ct);
+
+    public Task<RespuestaDto<MatrizCopiadaDto>> CopiarMatrizAsync(long idClienteOrigen, long idClienteDestino, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<MatrizCopiadaDto>("SP_CopiarMatrizSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",         idUsuario);
+                p.AddWithValue("p_id_cliente_origen",  idClienteOrigen);
+                p.AddWithValue("p_id_cliente_destino", idClienteDestino);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<MatrizCopiadaDto>(2, mensaje, new MatrizCopiadaDto(Entero(r, "celdas_copiadas"), Entero(r, "celdas_vaciadas")))
+                    : new RespuestaDto<MatrizCopiadaDto>(3, "No se pudo leer el resultado de la copia.");
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<ClienteSinMatrizDto>>> ListarClientesSinMatrizAsync(long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<ClienteSinMatrizDto>>("SP_ListarClientesSinMatrizSsoma",
+            p => p.AddWithValue("p_id_usuario", idUsuario),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<ClienteSinMatrizDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new ClienteSinMatrizDto(EnteroLargo(r, "id_cliente"), Texto(r, "razon_social") ?? "", Texto(r, "nombre_comercial"),
+                                                      Texto(r, "ruc"), Entero(r, "n_os_activas")));
+                return new RespuestaDto<IReadOnlyList<ClienteSinMatrizDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>> ObtenerHistorialCeldaAsync(long idCelda, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<HistorialCeldaMatrizDto>>("SP_ObtenerHistorialCeldaMatrizSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_celda",   idCelda);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<HistorialCeldaMatrizDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new HistorialCeldaMatrizDto(EnteroLargo(r, "id_historial"), Texto(r, "accion") ?? "", EnteroLargoNulo(r, "id_requisito"),
+                        Texto(r, "requisito"), Texto(r, "tipo_requisito"), Texto(r, "detalle"), EnteroLargo(r, "id_usuario"), Texto(r, "usuario"),
+                        FechaHora(r, "fecha") ?? DateTime.MinValue));
+                return new RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>(2, mensaje, lista);
+            }, ct);
+
     private static RequisitoSsomaDto LeerRequisito(MySqlDataReader r) => new(
         EnteroLargo(r, "id_requisito"), Texto(r, "nombre") ?? "", Texto(r, "tipo") ?? "", Texto(r, "area_responsable") ?? "",
         Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"), Texto(r, "descripcion"), Texto(r, "estado") ?? "",

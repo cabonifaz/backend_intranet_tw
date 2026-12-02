@@ -85,3 +85,45 @@ public class CatalogoRequisitosSsomaCasoDeUso(ISsomaRepositorio repositorio)
 
     private static Task<RespuestaDto<RequisitoSsomaDto>> Error(string mensaje) => Task.FromResult(new RespuestaDto<RequisitoSsomaDto>(1, mensaje));
 }
+
+/// <summary>HU-47 — Matriz Cliente × Servicio (dueño Comercial). Validación completa en los SP.</summary>
+public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio)
+{
+    public Task<RespuestaDto<MatrizSsomaDto>> ObtenerAsync(string? busqueda, long idUsuario, CancellationToken ct = default) =>
+        repositorio.ObtenerMatrizAsync(string.IsNullOrWhiteSpace(busqueda) ? null : busqueda.Trim()[..Math.Min(busqueda.Trim().Length, 100)], idUsuario, ct);
+
+    public Task<RespuestaDto<CeldaMatrizDto>> ObtenerCeldaAsync(long idCliente, long idTipoServicio, long idUsuario, CancellationToken ct = default) =>
+        idCliente <= 0 || idTipoServicio <= 0
+            ? Task.FromResult(new RespuestaDto<CeldaMatrizDto>(1, "Indica el cliente y el tipo de servicio."))
+            : repositorio.ObtenerCeldaAsync(idCliente, idTipoServicio, idUsuario, ct);
+
+    /// <summary>Guarda la celda y devuelve su detalle actualizado.</summary>
+    public async Task<RespuestaDto<CeldaMatrizGuardadaDto>> GuardarCeldaAsync(GuardarCeldaMatrizDto? d, long idUsuario, CancellationToken ct = default)
+    {
+        if (d is null || d.IdCliente <= 0 || d.IdTipoServicio <= 0)
+            return new RespuestaDto<CeldaMatrizGuardadaDto>(1, "Indica el cliente y el tipo de servicio.");
+        if (d.Requisitos is null)
+            return new RespuestaDto<CeldaMatrizGuardadaDto>(1, "Envía la lista de requisitos (puede ser vacía).");
+        if (d.Requisitos.Any(id => id <= 0))
+            return new RespuestaDto<CeldaMatrizGuardadaDto>(1, "Alguno de los requisitos enviados no existe.");
+
+        var r = await repositorio.GuardarCeldaAsync(d.IdCliente, d.IdTipoServicio, d.Requisitos.Distinct().ToList(), idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return r;
+
+        var celda = await repositorio.ObtenerCeldaAsync(d.IdCliente, d.IdTipoServicio, idUsuario, ct);
+        return new RespuestaDto<CeldaMatrizGuardadaDto>(2, r.Mensaje, r.Datos with { Celda = celda.Datos });
+    }
+
+    public Task<RespuestaDto<MatrizCopiadaDto>> CopiarAsync(CopiarMatrizSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
+        d is null || d.IdClienteOrigen <= 0 || d.IdClienteDestino <= 0
+            ? Task.FromResult(new RespuestaDto<MatrizCopiadaDto>(1, "Indica el cliente origen y el destino."))
+            : repositorio.CopiarMatrizAsync(d.IdClienteOrigen, d.IdClienteDestino, idUsuario, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<ClienteSinMatrizDto>>> ClientesSinConfigurarAsync(long idUsuario, CancellationToken ct = default) =>
+        repositorio.ListarClientesSinMatrizAsync(idUsuario, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>> HistorialCeldaAsync(long idCelda, long idUsuario, CancellationToken ct = default) =>
+        idCelda <= 0
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>(1, "Celda no encontrada."))
+            : repositorio.ObtenerHistorialCeldaAsync(idCelda, idUsuario, ct);
+}
