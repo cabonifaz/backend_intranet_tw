@@ -283,6 +283,23 @@ public record PreparacionSolicitudContabilidadDto(string CorreoDestino, string? 
 
 public record SolicitudContabilidadRegistradaDto(long IdSolicitud, int NEnvios);
 
+// Fase 8 — HU-70 Vencimientos · HU-71 Línea de tiempo.
+
+public record ResumenVencimientosSsomaDto(int Total, int Vencidos, int VencenHoy, int EstaSemana, int ProximosDias, int UmbralDias);
+
+/// <summary>
+/// Documento por vencer o vencido. Origen: tecnico · tw · homologacion. Criticidad: vencido · hoy · semana · mes.
+/// IdTitular: técnico (tecnico), cliente (homologacion) o null (tw). ImpactoOs: OS en validación que dependen del documento.
+/// </summary>
+public record VencimientoSsomaDto(string Origen, long IdDoc, long? IdRequisito, string Documento, long? IdTitular, string Titular,
+                                  string? FechaVencimiento, int Dias, string Criticidad, int ImpactoOs);
+
+public record VencimientosSsomaDto(ResumenVencimientosSsomaDto Resumen, IReadOnlyList<VencimientoSsomaDto> Filas);
+
+public record CabeceraTimelineSsomaDto(string? Numero, string? Tipo, string? RazonSocial, string? EstadoSsoma);
+
+public record TimelineSsomaDto(CabeceraTimelineSsomaDto Cabecera, int Total, int Pagina, int Tamano, IReadOnlyList<EventoSsomaDto> Eventos);
+
 public record DocProyectoGuardadoDto(long IdDocProyecto, bool Reemplazo);
 
 public record UsuarioAsignadoSsomaDto(long? IdUsuarioAsignado, string? UsuarioAsignado);

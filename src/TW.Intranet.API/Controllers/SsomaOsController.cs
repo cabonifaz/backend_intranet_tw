@@ -17,7 +17,8 @@ namespace TW.Intranet.API.Controllers;
 [ApiController]
 [Route("api/ssoma")]
 [Authorize]
-public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion, FlujoClienteSsomaCasoDeUso flujo) : ControllerBase
+public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion, FlujoClienteSsomaCasoDeUso flujo,
+                               SeguimientoSsomaCasoDeUso seguimiento) : ControllerBase
 {
     private const long LimiteSubida = ExpedientesSsomaCasoDeUso.TamanoMaximoBytes + 1024 * 1024;
 
@@ -219,6 +220,45 @@ public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeU
     [HttpGet("os/{idOs:long}/envios")]
     public async Task<IActionResult> Envios(long idOs, CancellationToken ct = default)
         => Responder(await flujo.EnviosAsync(idOs, IdUsuarioActual, ct));
+
+    // ══════════════════════ HU-70 Vencimientos ══════════════════════
+
+    /// <summary>
+    /// Documentos vencidos o por vencer (umbral PARAMETROS_SSOMA) con resumen por criticidad e impacto en OS.
+    /// Filtros: origen (tecnico · tw · homologacion), criticidad (vencido · hoy · semana · mes), q.
+    /// </summary>
+    [RequierePermiso("ssoma_expediente_ver")]
+    [HttpGet("vencimientos")]
+    public async Task<IActionResult> Vencimientos([FromQuery] string? origen, [FromQuery] string? criticidad, [FromQuery] string? q, CancellationToken ct = default)
+        => Responder(await seguimiento.VencimientosAsync(origen, criticidad, q, IdUsuarioActual, ct));
+
+    [RequierePermiso("ssoma_expediente_ver")]
+    [HttpGet("vencimientos/export-csv")]
+    public async Task<IActionResult> VencimientosCsv([FromQuery] string? origen, [FromQuery] string? criticidad, [FromQuery] string? q, CancellationToken ct = default)
+    {
+        var r = await seguimiento.VencimientosCsvAsync(origen, criticidad, q, IdUsuarioActual, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return Responder(r);
+        return File(r.Datos, "text/csv; charset=utf-8", $"vencimientos-ssoma-{DateTime.Now:yyyyMMdd}.csv");
+    }
+
+    // ══════════════════════ HU-71 Línea de tiempo ══════════════════════
+
+    /// <summary>Línea de tiempo de la OS (más reciente primero). Filtros: tipo (tipo de evento), pagina, tamano (máx. 500).</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("os/{idOs:long}/timeline")]
+    public async Task<IActionResult> Timeline(long idOs, [FromQuery] string? tipo, [FromQuery] int pagina = 1, [FromQuery] int tamano = 50,
+                                              CancellationToken ct = default)
+        => Responder(await seguimiento.TimelineAsync(idOs, tipo, pagina, tamano, IdUsuarioActual, ct));
+
+    /// <summary>PDF de auditoría con toda la línea de tiempo de la OS.</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("os/{idOs:long}/timeline/export-pdf")]
+    public async Task<IActionResult> TimelinePdf(long idOs, CancellationToken ct = default)
+    {
+        var r = await seguimiento.TimelinePdfAsync(idOs, IdUsuarioActual, ct);
+        if (r.IdTipoMensaje != 2) return Responder(r);
+        return File(r.Datos.Pdf, "application/pdf", r.Datos.Nombre);
+    }
 
     private static bool TryFecha(string? v, out DateOnly? fecha)
     {

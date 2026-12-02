@@ -537,6 +537,99 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
         !string.IsNullOrWhiteSpace(v) && v.Length <= 150 && System.Text.RegularExpressions.Regex.IsMatch(v.Trim(), @"^[^@\s]+@[^@\s]+\.[^@\s]+$");
 }
 
+/// <summary>HU-70 Vencimientos (con CSV) · HU-71 Línea de tiempo (con PDF de auditoría armado desde ssoma_evento).</summary>
+public class SeguimientoSsomaCasoDeUso(ISsomaRepositorio repositorio, IGeneradorPdfTabla pdf)
+{
+    public static readonly string[] Origenes     = ["tecnico", "tw", "homologacion"];
+    public static readonly string[] Criticidades = ["vencido", "hoy", "semana", "mes"];
+
+    /// <summary>Nombre legible de cada tipo de evento de la línea de tiempo.</summary>
+    public static readonly IReadOnlyDictionary<string, string> TiposEvento = new Dictionary<string, string>
+    {
+        ["os_recibida"]               = "Orden recibida en SSOMA",
+        ["asignacion_usuario"]        = "Asignación de usuario SSOMA",
+        ["tipo_servicio_asignado"]    = "Tipo de servicio asignado",
+        ["doc_proyecto_subido"]       = "Documento de proyecto cargado",
+        ["doc_proyecto_reemplazado"]  = "Documento de proyecto reemplazado",
+        ["solicitud_contabilidad"]    = "Solicitud a Contabilidad",
+        ["re_validacion_matriz"]      = "Re-validación por cambio en la matriz",
+        ["re_validacion_doc_tecnico"] = "Re-validación por documento del técnico",
+        ["vencimiento_doc_tw"]        = "Re-validación por documento TW",
+        ["re_validacion"]             = "Re-validación",
+        ["habilitada_ssoma"]          = "Habilitada por SSOMA",
+        ["excepcion_autorizada"]      = "Excepción autorizada",
+        ["enviada_cliente"]           = "Enviada al cliente",
+        ["cancelacion_envio"]         = "Envío cancelado",
+        ["aceptacion_cliente"]        = "Aceptada por el cliente",
+        ["observacion_cliente"]       = "Observada por el cliente",
+    };
+
+    public Task<RespuestaDto<VencimientosSsomaDto>> VencimientosAsync(string? origen, string? criticidad, string? q, long idUsuario, CancellationToken ct = default)
+    {
+        var o = ReglasSsoma.Codigo(origen);
+        var c = ReglasSsoma.Codigo(criticidad);
+        var error = ReglasSsoma.ValidarCodigo(o, Origenes, "Origen") ?? ReglasSsoma.ValidarCodigo(c, Criticidades, "Criticidad");
+        if (error is not null) return Task.FromResult(new RespuestaDto<VencimientosSsomaDto>(1, error));
+        var busqueda = string.IsNullOrWhiteSpace(q) ? null : q.Trim()[..Math.Min(q.Trim().Length, 100)];
+        return repositorio.ListarVencimientosAsync(o, c, busqueda, idUsuario, ct);
+    }
+
+    /// <summary>CSV (UTF-8 con BOM, separador «;») de los vencimientos con los filtros aplicados.</summary>
+    public async Task<RespuestaDto<byte[]>> VencimientosCsvAsync(string? origen, string? criticidad, string? q, long idUsuario, CancellationToken ct = default)
+    {
+        var r = await VencimientosAsync(origen, criticidad, q, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Criticidad;Origen;Documento;Titular;Vence;Días;OS afectadas");
+        foreach (var x in r.Datos.Filas)
+            sb.AppendLine(string.Join(';', new object?[] { x.Criticidad, x.Origen, x.Documento, x.Titular, x.FechaVencimiento, x.Dias, x.ImpactoOs }
+                .Select(v => { var s = v?.ToString() ?? ""; return s.IndexOfAny([';', '"', '\n']) >= 0 ? $"\"{s.Replace("\"", "\"\"")}\"" : s; })));
+        return new(2, "OK", [.. System.Text.Encoding.UTF8.GetPreamble(), .. System.Text.Encoding.UTF8.GetBytes(sb.ToString())]);
+    }
+
+    public Task<RespuestaDto<TimelineSsomaDto>> TimelineAsync(long idOs, string? tipo, int pagina, int tamano, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<TimelineSsomaDto>(1, "Orden no encontrada."))
+            : repositorio.ListarTimelineAsync(idOs, ReglasSsoma.Codigo(tipo), Math.Max(pagina, 1), Math.Clamp(tamano, 1, 500), idUsuario, ct);
+
+    /// <summary>PDF de auditoría con toda la línea de tiempo de la OS (sin paginar).</summary>
+    public async Task<RespuestaDto<(byte[] Pdf, string Nombre)>> TimelinePdfAsync(long idOs, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        var r = await repositorio.ListarTimelineAsync(idOs, null, 1, 0, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+        var t = r.Datos;
+
+        var filas = t.Eventos.OrderBy(e => e.RegistradoEn).ThenBy(e => e.IdEvento)
+            .Select(e => (IReadOnlyList<object?>)[e.RegistradoEn.ToString("dd/MM/yyyy HH:mm"),
+                                                 TiposEvento.TryGetValue(e.Tipo, out var n) ? n : e.Tipo,
+                                                 e.Usuario ?? "Sistema", DetalleLegible(e.Payload)]).ToList();
+        var doc = new DocumentoTablaPdf(
+            $"Línea de tiempo SSOMA · {t.Cabecera.Tipo} {t.Cabecera.Numero}",
+            $"{t.Cabecera.RazonSocial} · Estado SSOMA: {t.Cabecera.EstadoSsoma ?? "sin validación"} · {t.Total} eventos",
+            new HojaExcel("Línea de tiempo", ["Fecha", "Evento", "Usuario", "Detalle"], filas),
+            $"Generado el {DateTime.Now:dd/MM/yyyy HH:mm}. Registro de solo inserción (no editable).");
+        return new(2, "OK", (pdf.Generar(doc), $"timeline-ssoma-{t.Cabecera.Numero ?? idOs.ToString()}.pdf"));
+    }
+
+    /// <summary>Convierte el payload JSON del evento en «clave: valor · …» legible.</summary>
+    internal static string DetalleLegible(string? payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload)) return "";
+        try
+        {
+            using var j = System.Text.Json.JsonDocument.Parse(payload);
+            if (j.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) return payload;
+            var partes = j.RootElement.EnumerateObject()
+                .Where(p => p.Value.ValueKind is not (System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined))
+                .Select(p => $"{p.Name}: {(p.Value.ValueKind == System.Text.Json.JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText())}");
+            var texto = string.Join(" · ", partes);
+            return texto.Length > 600 ? texto[..600] + "…" : texto;
+        }
+        catch (System.Text.Json.JsonException) { return payload.Length > 600 ? payload[..600] + "…" : payload; }
+    }
+}
+
 /// <summary>HU-47 — Matriz Cliente × Servicio (dueño Comercial). Validación completa en los SP.</summary>
 public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio, MotorValidacionSsoma motor)
 {

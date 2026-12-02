@@ -852,6 +852,58 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     : new RespuestaDto<SolicitudContabilidadRegistradaDto>(2, mensaje);
             }, ct);
 
+    // ══════════════════════ HU-70 Vencimientos · HU-71 Línea de tiempo ══════════════════════
+
+    public Task<RespuestaDto<VencimientosSsomaDto>> ListarVencimientosAsync(string? origen, string? criticidad, string? busqueda, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<VencimientosSsomaDto>("SP_ListarVencimientosSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_origen",     Valor(origen));
+                p.AddWithValue("p_criticidad", Valor(criticidad));
+                p.AddWithValue("p_busqueda",   Valor(busqueda));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var resumen = new ResumenVencimientosSsomaDto(0, 0, 0, 0, 0, 30);
+                if (await r.ReadAsync(ct))
+                    resumen = new ResumenVencimientosSsomaDto(Entero(r, "total"), Entero(r, "vencidos"), Entero(r, "vencen_hoy"),
+                        Entero(r, "esta_semana"), Entero(r, "proximos_dias"), Entero(r, "umbral_dias"));
+                await r.NextResultAsync(ct);
+                var filas = new List<VencimientoSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    filas.Add(new VencimientoSsomaDto(Texto(r, "origen") ?? "", EnteroLargo(r, "id_doc"), EnteroLargoNulo(r, "id_requisito"),
+                        Texto(r, "documento") ?? "", EnteroLargoNulo(r, "id_titular"), Texto(r, "titular") ?? "", Fecha(r, "fecha_vencimiento"),
+                        Entero(r, "dias"), Texto(r, "criticidad") ?? "", Entero(r, "impacto_os")));
+                return new RespuestaDto<VencimientosSsomaDto>(2, mensaje, new VencimientosSsomaDto(resumen, filas));
+            }, ct);
+
+    public Task<RespuestaDto<TimelineSsomaDto>> ListarTimelineAsync(long idOs, string? tipo, int pagina, int tamano, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<TimelineSsomaDto>("SP_ListarTimelineSsomaOs",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_tipo",       Valor(tipo));
+                p.AddWithValue("p_pagina",     pagina);
+                p.AddWithValue("p_tamano",     tamano);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var cab = new CabeceraTimelineSsomaDto(null, null, null, null);
+                if (await r.ReadAsync(ct))
+                    cab = new CabeceraTimelineSsomaDto(Texto(r, "numero"), Texto(r, "tipo"), Texto(r, "razon_social"), Texto(r, "estado_ssoma"));
+                var total = await LeerTotalAsync(r, ct);
+                await r.NextResultAsync(ct);
+                var eventos = new List<EventoSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    eventos.Add(new EventoSsomaDto(EnteroLargo(r, "id_evento"), Texto(r, "tipo") ?? "", EnteroLargoNulo(r, "id_usuario"),
+                        Texto(r, "usuario"), FechaHora(r, "registrado_en") ?? DateTime.MinValue, Texto(r, "payload")));
+                return new RespuestaDto<TimelineSsomaDto>(2, mensaje, new TimelineSsomaDto(cab, total, pagina, tamano, eventos));
+            }, ct);
+
     private static VersionDocSsomaDto LeerVersion(MySqlDataReader r) => new(
         EnteroLargo(r, "id_version"), Entero(r, "version"), Texto(r, "nombre_archivo") ?? "", Texto(r, "tipo_contenido"),
         EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"), Texto(r, "motivo"),
