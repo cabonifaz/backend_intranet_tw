@@ -86,6 +86,113 @@ public class CatalogoRequisitosSsomaCasoDeUso(ISsomaRepositorio repositorio)
     private static Task<RespuestaDto<RequisitoSsomaDto>> Error(string mensaje) => Task.FromResult(new RespuestaDto<RequisitoSsomaDto>(1, mensaje));
 }
 
+/// <summary>
+/// HU-50 Expediente del Técnico · HU-66 Expediente TW (dueño SSOMA). Archivos: PDF, imagen u Office, hasta 20 MB.
+/// Flujo de subida: el SP valida (solo_validar) → se guarda el archivo → el SP registra la versión; si el registro falla se borra el archivo.
+/// </summary>
+public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen)
+{
+    public const long TamanoMaximoBytes = 20L * 1024 * 1024;
+    public static readonly string[] EstadosTecnico = ["completo", "por_vencer", "incompleto"];
+
+    private static readonly Dictionary<string, string> Tipos = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".pdf"]  = "application/pdf",
+        [".png"]  = "image/png",
+        [".jpg"]  = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".webp"] = "image/webp",
+        [".heic"] = "image/heic",
+        [".doc"]  = "application/msword",
+        [".docx"] = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        [".xls"]  = "application/vnd.ms-excel",
+        [".xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+
+    public record ArchivoEntrada(Stream Contenido, string? NombreArchivo, long TamanoBytes);
+
+    public Task<RespuestaDto<IReadOnlyList<TecnicoSsomaDto>>> ListarTecnicosAsync(string? estado, string? q, long idUsuario, CancellationToken ct = default)
+    {
+        var e = ReglasSsoma.Codigo(estado);
+        var error = ReglasSsoma.ValidarCodigo(e, EstadosTecnico, "Estado");
+        if (error is not null) return Task.FromResult(new RespuestaDto<IReadOnlyList<TecnicoSsomaDto>>(1, error));
+        var busqueda = string.IsNullOrWhiteSpace(q) ? null : q.Trim()[..Math.Min(q.Trim().Length, 100)];
+        return repositorio.ListarTecnicosAsync(e, busqueda, idUsuario, ct);
+    }
+
+    /// <summary>Perfil + documentos + «Habilitado para».</summary>
+    public async Task<RespuestaDto<ExpedienteTecnicoSsomaDto>> ObtenerTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct = default)
+    {
+        if (idTecnico <= 0) return new(1, "Técnico no encontrado.");
+        var exp = await repositorio.ObtenerExpedienteTecnicoAsync(idTecnico, idUsuario, ct);
+        if (exp.IdTipoMensaje != 2) return new(exp.IdTipoMensaje, exp.Mensaje);
+        var hab = await repositorio.ListarClientesHabilitadosTecnicoAsync(idTecnico, idUsuario, ct);
+        return new(2, exp.Mensaje, new ExpedienteTecnicoSsomaDto(exp.Datos.Perfil, exp.Datos.Docs, hab.Datos ?? []));
+    }
+
+    public Task<RespuestaDto<IReadOnlyList<ClienteHabilitadoTecnicoDto>>> ClientesHabilitadosAsync(long idTecnico, long idUsuario, CancellationToken ct = default) =>
+        idTecnico <= 0
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<ClienteHabilitadoTecnicoDto>>(1, "Técnico no encontrado."))
+            : repositorio.ListarClientesHabilitadosTecnicoAsync(idTecnico, idUsuario, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<DocExpedienteSsomaDto>>> ListarDocsTwAsync(long idUsuario, CancellationToken ct = default) =>
+        repositorio.ListarDocsTwAsync(idUsuario, ct);
+
+    public Task<RespuestaDto<ImpactoDocTwDto>> ImpactoDocTwAsync(long idDoc, long idUsuario, CancellationToken ct = default) =>
+        idDoc <= 0
+            ? Task.FromResult(new RespuestaDto<ImpactoDocTwDto>(1, "Documento no encontrado."))
+            : repositorio.ObtenerImpactoDocTwAsync(idDoc, idUsuario, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> HistorialDocAsync(string origen, long? idTecnico, long idDoc, long idUsuario, CancellationToken ct = default) =>
+        idDoc <= 0
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>(1, "Documento no encontrado."))
+            : repositorio.ObtenerHistorialDocExpedienteAsync(origen, idTecnico, idDoc, idUsuario, ct);
+
+    /// <summary>Sube o renueva un documento. origen: "tecnico" (con idTecnico) | "tw".</summary>
+    public async Task<RespuestaDto<DocSsomaGuardadoDto>> SubirDocAsync(string origen, long? idTecnico, long idRequisito, ArchivoEntrada? archivo,
+                                                                      DateOnly? fechaEmision, DateOnly? fechaVencimiento, string? motivo,
+                                                                      long idUsuario, CancellationToken ct = default)
+    {
+        if (origen == "tecnico" && (idTecnico ?? 0) <= 0) return new(1, "Técnico no encontrado.");
+        if (idRequisito <= 0) return new(1, "Indica el requisito.");
+        if (archivo is null) return new(1, "Adjunta el documento.");
+        var ext = Path.GetExtension(archivo.NombreArchivo ?? "");
+        if (!Tipos.TryGetValue(ext, out var tipoContenido)) return new(1, "Tipo de archivo no permitido (PDF, imagen, Word o Excel).");
+        if (archivo.TamanoBytes <= 0 || archivo.TamanoBytes > TamanoMaximoBytes) return new(1, "El archivo debe pesar entre 1 byte y 20 MB.");
+        motivo = string.IsNullOrWhiteSpace(motivo) ? null : motivo.Trim();
+        if (motivo?.Length > 500) return new(1, "El motivo puede tener hasta 500 caracteres.");
+
+        var validacion = await repositorio.GuardarDocExpedienteAsync(origen, idTecnico, idRequisito, null, null, null, 0,
+                                                                     fechaEmision, fechaVencimiento, motivo, true, idUsuario, ct);
+        if (validacion.IdTipoMensaje != 2) return validacion;
+
+        ext = ext.ToLowerInvariant();
+        var nombre = SubirAdjuntosSeguimientoCasoDeUso.NormalizarNombre(archivo.NombreArchivo!, ext);
+        if (nombre.Length > 200) nombre = nombre[..(200 - ext.Length)] + ext;
+        var carpeta = origen == "tecnico" ? $"ssoma/tecnicos/{idTecnico}/{idRequisito}" : $"ssoma/tw/{idRequisito}";
+        var ruta = $"{carpeta}/{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
+
+        await almacen.GuardarAsync(ruta, archivo.Contenido, ct);
+        var registro = await repositorio.GuardarDocExpedienteAsync(origen, idTecnico, idRequisito, ruta, nombre, tipoContenido, archivo.TamanoBytes,
+                                                                   fechaEmision, fechaVencimiento, motivo, false, idUsuario, ct);
+        if (registro.IdTipoMensaje != 2) await almacen.EliminarAsync(ruta, CancellationToken.None);
+        return registro;
+    }
+
+    /// <summary>Abre el archivo de un documento (versión vigente si idVersion es null).</summary>
+    public async Task<RespuestaDto<ArchivoDescargaDto>> AbrirArchivoAsync(string origen, long? idTecnico, long idDoc, long? idVersion,
+                                                                          long idUsuario, CancellationToken ct = default)
+    {
+        if (idDoc <= 0) return new(1, "Documento no encontrado.");
+        var ruta = await repositorio.ObtenerArchivoDocExpedienteAsync(origen, idTecnico, idDoc, idVersion, idUsuario, ct);
+        if (ruta.IdTipoMensaje != 2 || ruta.Datos is null) return new(ruta.IdTipoMensaje, ruta.Mensaje);
+        var contenido = await almacen.AbrirLecturaAsync(ruta.Datos.Ruta, ct);
+        return contenido is null
+            ? new(1, "El documento está registrado pero no se encontró en el almacenamiento.")
+            : new(2, ruta.Mensaje, new ArchivoDescargaDto(contenido, ruta.Datos.NombreArchivo, ruta.Datos.TipoContenido));
+    }
+}
+
 /// <summary>HU-47 — Matriz Cliente × Servicio (dueño Comercial). Validación completa en los SP.</summary>
 public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio)
 {

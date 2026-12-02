@@ -19,4 +19,16 @@ public interface ISsomaRepositorio
     Task<RespuestaDto<MatrizCopiadaDto>> CopiarMatrizAsync(long idClienteOrigen, long idClienteDestino, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<IReadOnlyList<ClienteSinMatrizDto>>> ListarClientesSinMatrizAsync(long idUsuario, CancellationToken ct);
     Task<RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>> ObtenerHistorialCeldaAsync(long idCelda, long idUsuario, CancellationToken ct);
+
+    // HU-50 Expediente del Técnico · HU-66 Expediente TW (origen: "tecnico" | "tw")
+    Task<RespuestaDto<IReadOnlyList<TecnicoSsomaDto>>> ListarTecnicosAsync(string? estado, string? busqueda, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<(PerfilTecnicoSsomaDto Perfil, IReadOnlyList<DocExpedienteSsomaDto> Docs)>> ObtenerExpedienteTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<ClienteHabilitadoTecnicoDto>>> ListarClientesHabilitadosTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<DocExpedienteSsomaDto>>> ListarDocsTwAsync(long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<ImpactoDocTwDto>> ObtenerImpactoDocTwAsync(long idDoc, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<DocSsomaGuardadoDto>> GuardarDocExpedienteAsync(string origen, long? idTecnico, long idRequisito, string? ruta, string? nombreArchivo,
+                                                                     string? tipoContenido, long tamanoBytes, DateOnly? fechaEmision, DateOnly? fechaVencimiento,
+                                                                     string? motivo, bool soloValidar, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> ObtenerHistorialDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct);
 }

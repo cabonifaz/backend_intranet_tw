@@ -211,6 +211,175 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 return new RespuestaDto<IReadOnlyList<HistorialCeldaMatrizDto>>(2, mensaje, lista);
             }, ct);
 
+    // ══════════════════════ HU-50 Expediente del Técnico · HU-66 Expediente TW ══════════════════════
+
+    public Task<RespuestaDto<IReadOnlyList<TecnicoSsomaDto>>> ListarTecnicosAsync(string? estado, string? busqueda, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<TecnicoSsomaDto>>("SP_ListarTecnicosSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_estado",     Valor(estado));
+                p.AddWithValue("p_busqueda",   Valor(busqueda));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<TecnicoSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new TecnicoSsomaDto(EnteroLargo(r, "id_tecnico"), Texto(r, "nombre") ?? "", Texto(r, "numero_documento"),
+                        Texto(r, "correo"), Texto(r, "area"), Texto(r, "cargo"), Entero(r, "n_requeridos"), Entero(r, "n_vigentes"),
+                        Entero(r, "n_por_vencer"), Entero(r, "n_vencidos"), Entero(r, "n_faltantes"), Fecha(r, "proximo_vencimiento"),
+                        Texto(r, "estado_global") ?? ""));
+                return new RespuestaDto<IReadOnlyList<TecnicoSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<(PerfilTecnicoSsomaDto Perfil, IReadOnlyList<DocExpedienteSsomaDto> Docs)>> ObtenerExpedienteTecnicoAsync(
+        long idTecnico, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<(PerfilTecnicoSsomaDto, IReadOnlyList<DocExpedienteSsomaDto>)>("SP_ObtenerExpedienteTecnicoSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_tecnico", idTecnico);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct))
+                    return new RespuestaDto<(PerfilTecnicoSsomaDto, IReadOnlyList<DocExpedienteSsomaDto>)>(3, "No se pudo leer el técnico.");
+                var perfil = new PerfilTecnicoSsomaDto(EnteroLargo(r, "id_tecnico"), Texto(r, "nombre") ?? "", Texto(r, "numero_documento"),
+                    Texto(r, "correo"), Texto(r, "area"), Texto(r, "cargo"), Texto(r, "estado"));
+
+                await r.NextResultAsync(ct);
+                var docs = new List<DocExpedienteSsomaDto>();
+                while (await r.ReadAsync(ct)) docs.Add(LeerDocExpediente(r, tw: false));
+                return new RespuestaDto<(PerfilTecnicoSsomaDto, IReadOnlyList<DocExpedienteSsomaDto>)>(2, mensaje, (perfil, docs));
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<ClienteHabilitadoTecnicoDto>>> ListarClientesHabilitadosTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<ClienteHabilitadoTecnicoDto>>("SP_ListarClientesHabilitadosTecnicoSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_tecnico", idTecnico);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<ClienteHabilitadoTecnicoDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new ClienteHabilitadoTecnicoDto(EnteroLargo(r, "id_cliente"), Texto(r, "razon_social") ?? "",
+                        EnteroLargo(r, "id_tipo_servicio"), Texto(r, "tipo_servicio"), Entero(r, "n_requisitos_personal")));
+                return new RespuestaDto<IReadOnlyList<ClienteHabilitadoTecnicoDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<DocExpedienteSsomaDto>>> ListarDocsTwAsync(long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<DocExpedienteSsomaDto>>("SP_ListarDocsTwSsoma",
+            p => p.AddWithValue("p_id_usuario", idUsuario),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<DocExpedienteSsomaDto>();
+                while (await r.ReadAsync(ct)) lista.Add(LeerDocExpediente(r, tw: true));
+                return new RespuestaDto<IReadOnlyList<DocExpedienteSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<ImpactoDocTwDto>> ObtenerImpactoDocTwAsync(long idDoc, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<ImpactoDocTwDto>("SP_ObtenerImpactoDocTwSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_doc",     idDoc);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                int nClientes = 0, nCeldas = 0, nOs = 0;
+                if (await r.ReadAsync(ct)) { nClientes = Entero(r, "n_clientes"); nCeldas = Entero(r, "n_celdas"); nOs = Entero(r, "n_os_activas"); }
+
+                await r.NextResultAsync(ct);
+                var detalle = new List<ImpactoCeldaDocTwDto>();
+                while (await r.ReadAsync(ct))
+                    detalle.Add(new ImpactoCeldaDocTwDto(EnteroLargo(r, "id_cliente"), Texto(r, "razon_social") ?? "",
+                        EnteroLargo(r, "id_tipo_servicio"), Texto(r, "tipo_servicio"), Entero(r, "n_os_activas")));
+                return new RespuestaDto<ImpactoDocTwDto>(2, mensaje, new ImpactoDocTwDto(nClientes, nCeldas, nOs, detalle));
+            }, ct);
+
+    public Task<RespuestaDto<DocSsomaGuardadoDto>> GuardarDocExpedienteAsync(string origen, long? idTecnico, long idRequisito, string? ruta, string? nombreArchivo,
+                                                                            string? tipoContenido, long tamanoBytes, DateOnly? fechaEmision, DateOnly? fechaVencimiento,
+                                                                            string? motivo, bool soloValidar, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<DocSsomaGuardadoDto>("SP_GuardarDocExpedienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",     idUsuario);
+                p.AddWithValue("p_origen",         origen);
+                p.AddWithValue("p_id_tecnico",     Valor(idTecnico));
+                p.AddWithValue("p_id_requisito",   idRequisito);
+                p.AddWithValue("p_ruta",           Valor(ruta));
+                p.AddWithValue("p_nombre_archivo", Valor(nombreArchivo));
+                p.AddWithValue("p_tipo_contenido", Valor(tipoContenido));
+                p.AddWithValue("p_tamano_bytes",   tamanoBytes);
+                p.AddWithValue("p_fecha_emision",  fechaEmision is null ? DBNull.Value : fechaEmision.Value.ToDateTime(TimeOnly.MinValue));
+                p.AddWithValue("p_fecha_venc",     fechaVencimiento is null ? DBNull.Value : fechaVencimiento.Value.ToDateTime(TimeOnly.MinValue));
+                p.AddWithValue("p_motivo",         Valor(motivo));
+                p.AddWithValue("p_solo_validar",   Bit(soloValidar));
+            },
+            async (r, mensaje) =>
+            {
+                if (soloValidar) return new RespuestaDto<DocSsomaGuardadoDto>(2, mensaje);
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<DocSsomaGuardadoDto>(2, mensaje, new DocSsomaGuardadoDto(EnteroLargo(r, "id_doc"), Entero(r, "version"),
+                        EnteroLargo(r, "id_version"), Fecha(r, "fecha_vencimiento"), Texto(r, "estado") ?? ""))
+                    : new RespuestaDto<DocSsomaGuardadoDto>(3, "No se pudo leer el documento guardado.");
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> ObtenerHistorialDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<VersionDocSsomaDto>>("SP_ObtenerHistorialDocExpedienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_origen",     origen);
+                p.AddWithValue("p_id_tecnico", Valor(idTecnico));
+                p.AddWithValue("p_id_doc",     idDoc);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<VersionDocSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new VersionDocSsomaDto(EnteroLargo(r, "id_version"), Entero(r, "version"), Texto(r, "nombre_archivo") ?? "",
+                        Texto(r, "tipo_contenido"), EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"),
+                        Texto(r, "motivo"), EnteroLargo(r, "id_usuario"), Texto(r, "usuario"), FechaHora(r, "subido_en") ?? DateTime.MinValue));
+                return new RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<RutaDocSsomaDto>("SP_ObtenerArchivoDocExpedienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_origen",     origen);
+                p.AddWithValue("p_id_tecnico", Valor(idTecnico));
+                p.AddWithValue("p_id_doc",     idDoc);
+                p.AddWithValue("p_id_version", Valor(idVersion));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<RutaDocSsomaDto>(2, mensaje, new RutaDocSsomaDto(Texto(r, "ruta_archivo") ?? "", Texto(r, "nombre_archivo") ?? "archivo",
+                        Texto(r, "tipo_contenido") ?? "application/octet-stream"))
+                    : new RespuestaDto<RutaDocSsomaDto>(1, "Documento no encontrado.");
+            }, ct);
+
+    private static DocExpedienteSsomaDto LeerDocExpediente(MySqlDataReader r, bool tw) => new(
+        EnteroLargo(r, "id_requisito"), Texto(r, "requisito") ?? "", tw ? null : Texto(r, "area_responsable"),
+        Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"), Texto(r, "estado_requisito") ?? "",
+        EnteroLargoNulo(r, "id_doc"), EnteroNulo(r, "version"), Texto(r, "nombre_archivo"), Texto(r, "tipo_contenido"),
+        EsNulo(r, "tamano_bytes") ? null : EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"),
+        Texto(r, "estado") ?? "", EnteroNulo(r, "dias_para_vencer"), tw ? Entero(r, "n_clientes") : null,
+        Texto(r, "actualizado_por"), FechaHora(r, "actualizado_en"));
+
     private static RequisitoSsomaDto LeerRequisito(MySqlDataReader r) => new(
         EnteroLargo(r, "id_requisito"), Texto(r, "nombre") ?? "", Texto(r, "tipo") ?? "", Texto(r, "area_responsable") ?? "",
         Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"), Texto(r, "descripcion"), Texto(r, "estado") ?? "",

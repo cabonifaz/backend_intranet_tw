@@ -91,6 +91,44 @@ public record MatrizCopiadaDto(int CeldasCopiadas, int CeldasVaciadas);
 
 public record ClienteSinMatrizDto(long IdCliente, string RazonSocial, string? NombreComercial, string? Ruc, int NOsActivas);
 
+// Fase 3 — HU-50 Expediente del Técnico · HU-66 Expediente TW.
+
+/// <summary>Técnico en la lista del expediente. EstadoGlobal: completo · por_vencer · incompleto.</summary>
+public record TecnicoSsomaDto(long IdTecnico, string Nombre, string? NumeroDocumento, string? Correo, string? Area, string? Cargo,
+                              int NRequeridos, int NVigentes, int NPorVencer, int NVencidos, int NFaltantes,
+                              string? ProximoVencimiento, string EstadoGlobal);
+
+public record PerfilTecnicoSsomaDto(long IdTecnico, string Nombre, string? NumeroDocumento, string? Correo, string? Area, string? Cargo, string? Estado);
+
+/// <summary>
+/// Documento de un expediente (uno por requisito). IdDoc null = aún no cargado.
+/// Estado técnico: vigente · por_vencer · vencido · faltante. Estado TW: vigente · por_vencer · vencido · no_cargado.
+/// AreaResponsable (solo técnico) separa las 2 pestañas: ssoma · contabilidad. NClientes (solo TW): clientes que lo exigen.
+/// </summary>
+public record DocExpedienteSsomaDto(long IdRequisito, string Requisito, string? AreaResponsable, bool TieneVigencia, int? VigenciaMeses,
+                                    string EstadoRequisito, long? IdDoc, int? Version, string? NombreArchivo, string? TipoContenido,
+                                    long? TamanoBytes, string? FechaEmision, string? FechaVencimiento, string Estado, int? DiasParaVencer,
+                                    int? NClientes, string? ActualizadoPor, DateTime? ActualizadoEn);
+
+/// <summary>Celda de la matriz (cliente × servicio) para la que el técnico cumple todos los requisitos personales.</summary>
+public record ClienteHabilitadoTecnicoDto(long IdCliente, string RazonSocial, long IdTipoServicio, string? TipoServicio, int NRequisitosPersonal);
+
+public record ExpedienteTecnicoSsomaDto(PerfilTecnicoSsomaDto Perfil, IReadOnlyList<DocExpedienteSsomaDto> Documentos,
+                                        IReadOnlyList<ClienteHabilitadoTecnicoDto> HabilitadoPara);
+
+public record DocSsomaGuardadoDto(long IdDoc, int Version, long IdVersion, string? FechaVencimiento, string Estado);
+
+public record VersionDocSsomaDto(long IdVersion, int Version, string NombreArchivo, string? TipoContenido, long TamanoBytes,
+                                 string? FechaEmision, string? FechaVencimiento, string? Motivo, long IdUsuario, string? Usuario, DateTime SubidoEn);
+
+public record ImpactoCeldaDocTwDto(long IdCliente, string RazonSocial, long IdTipoServicio, string? TipoServicio, int NOsActivas);
+
+/// <summary>Cuántos clientes / celdas exigen el documento TW y cuántas OS activas se bloquearían si vence.</summary>
+public record ImpactoDocTwDto(int NClientes, int NCeldas, int NOsActivas, IReadOnlyList<ImpactoCeldaDocTwDto> Detalle);
+
+/// <summary>Ruta interna del archivo (no se expone al front).</summary>
+public record RutaDocSsomaDto(string Ruta, string NombreArchivo, string TipoContenido);
+
 /// <summary>Accion: agrego · quito · copio.</summary>
 public record HistorialCeldaMatrizDto(long IdHistorial, string Accion, long? IdRequisito, string? Requisito, string? TipoRequisito, string? Detalle,
                                       long IdUsuario, string? Usuario, DateTime Fecha);
