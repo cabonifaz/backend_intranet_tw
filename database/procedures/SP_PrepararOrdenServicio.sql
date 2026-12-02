@@ -146,6 +146,7 @@ proc: BEGIN
         p.id_sede, sc.nombre                                                   AS sede,
         COALESCE(NULLIF(sc.direccion_exacta, ''), NULLIF(c.direccion_fiscal, ''), c.domicilio_fiscal) AS direccion_operaciones,
         COALESCE(os.id_contacto, p.id_contacto)                                AS id_contacto,
+        os.id_tipo_servicio                                                    AS id_tipo_servicio_os,
         COALESCE(os.id_responsable_comercial, p.id_responsable, p.id_creador)  AS id_responsable,
         CONCAT(ur.nombre, ' ', ur.apellido)                                    AS responsable,
         ur.cargo                                                               AS cargo_responsable,

@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using TW.Intranet.API.Seguridad;
 using TW.Intranet.Aplicacion.CasosDeUso;
 using TW.Intranet.Aplicacion.Dtos;
@@ -8,32 +10,153 @@ using TW.Intranet.Aplicacion.Dtos;
 namespace TW.Intranet.API.Controllers;
 
 /// <summary>
-/// M10 SSOMA (refactor 01/12/2026) — Estado SSOMA por OS/OM (motor de validación automática, fase 5).
-/// No existe «habilitar OS»: el estado lo decide el motor tras cada cambio. Ver: ssoma_os_ver.
-/// La ficha completa, la bandeja y las acciones (excepción, envío al cliente) llegan en las fases 6 y 7.
+/// M10 SSOMA (refactor 01/12/2026) — Estado SSOMA por OS/OM, Bandeja (HU-48) y Ficha (HU-49).
+/// No existe «habilitar OS»: el estado lo decide el motor de validación tras cada cambio.
+/// Ver: ssoma_os_ver. Gestionar (documentos de proyecto, asignación, tipo de servicio): ssoma_os_gestionar.
 /// </summary>
 [ApiController]
-[Route("api/ssoma/os")]
+[Route("api/ssoma")]
 [Authorize]
-public class SsomaOsController(MotorValidacionSsoma motor) : ControllerBase
+public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion) : ControllerBase
 {
+    private const long LimiteSubida = ExpedientesSsomaCasoDeUso.TamanoMaximoBytes + 1024 * 1024;
+
     private long IdUsuarioActual =>
         long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id) ? id : 0;
 
+    private IActionResult Responder<T>(RespuestaDto<T> r) => r.IdTipoMensaje switch
+    {
+        2 => Ok(r),
+        1 when ReglasSsoma.EsConflicto(r.Mensaje) => Conflict(new RespuestaDto<T>(1, ReglasSsoma.QuitarPrefijo(r.Mensaje))),
+        1 => BadRequest(r),
+        _ => StatusCode(500, r),
+    };
+
+    /// <summary>Formulario multipart del documento de proyecto. Fechas yyyy-MM-dd (opcionales).</summary>
+    public class DocProyectoSsomaForm
+    {
+        public long       IdRequisito      { get; set; }
+        public IFormFile? Archivo          { get; set; }
+        public string?    FechaEmision     { get; set; }
+        public string?    FechaVencimiento { get; set; }
+    }
+
+    // ══════════════════════ HU-48 Bandeja ══════════════════════
+
     /// <summary>
-    /// Resumen SSOMA de la OS/OM (resumenSsoma): estadoSsoma, personalOk, proyectoOk, empresaOk, tecnicosHabilitados, sinMatriz, homologación.
+    /// Bandeja SSOMA: kpis + filas paginadas. Filtros: estado (estado SSOMA), idCliente, idTipoServicio, soloMias,
+    /// alerta (sin_matriz · sin_tipo_servicio · sin_asignar), q (número de OS/OM o cliente), pagina, tamano (máx. 500).
+    /// </summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("bandeja")]
+    public async Task<IActionResult> Bandeja([FromQuery] string? estado, [FromQuery] long? idCliente, [FromQuery] long? idTipoServicio,
+                                             [FromQuery] bool soloMias = false, [FromQuery] string? alerta = null, [FromQuery] string? q = null,
+                                             [FromQuery] int pagina = 1, [FromQuery] int tamano = 20, CancellationToken ct = default)
+        => Responder(await operacion.BandejaAsync(new FiltrosBandejaSsomaDto(estado, idCliente, idTipoServicio, soloMias, alerta, q, pagina, tamano),
+                                                  IdUsuarioActual, ct));
+
+    /// <summary>Solo los KPIs de la bandeja (conteo por estado SSOMA y alertas).</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("bandeja/kpis")]
+    public async Task<IActionResult> Kpis(CancellationToken ct = default)
+    {
+        var r = await operacion.BandejaAsync(new FiltrosBandejaSsomaDto(null, null, null, false, null, null, 1, 1), IdUsuarioActual, ct);
+        return Responder(r.IdTipoMensaje == 2 && r.Datos is not null
+            ? new RespuestaDto<KpisBandejaSsomaDto>(2, r.Mensaje, r.Datos.Kpis)
+            : new RespuestaDto<KpisBandejaSsomaDto>(r.IdTipoMensaje, r.Mensaje));
+    }
+
+    /// <summary>Exporta la bandeja a CSV con los mismos filtros (sin paginar).</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("export-csv")]
+    public async Task<IActionResult> ExportarCsv([FromQuery] string? estado, [FromQuery] long? idCliente, [FromQuery] long? idTipoServicio,
+                                                 [FromQuery] bool soloMias = false, [FromQuery] string? alerta = null, [FromQuery] string? q = null,
+                                                 CancellationToken ct = default)
+    {
+        var r = await operacion.ExportarCsvAsync(new FiltrosBandejaSsomaDto(estado, idCliente, idTipoServicio, soloMias, alerta, q), IdUsuarioActual, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return Responder(r);
+        return File(r.Datos, "text/csv; charset=utf-8", $"bandeja-ssoma-{DateTime.Now:yyyyMMdd-HHmm}.csv");
+    }
+
+    // ══════════════════════ HU-49 Ficha OS ══════════════════════
+
+    /// <summary>Ficha SSOMA: cabecera (estado + secciones + homologación + asignado), requisitos de la celda, técnicos habilitados e historial.</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("os/{idOs:long}")]
+    public async Task<IActionResult> Ficha(long idOs, CancellationToken ct = default)
+        => Responder(await operacion.FichaAsync(idOs, IdUsuarioActual, ct));
+
+    /// <summary>Modal Detalle de la bandeja (mismo contenido que la ficha: Resumen = cabecera, Requisitos detallados, Historial).</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("os/{idOs:long}/resumen")]
+    public async Task<IActionResult> Resumen(long idOs, CancellationToken ct = default)
+        => Responder(await operacion.FichaAsync(idOs, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// Resumen SSOMA de la OS/OM para el chip y el tab SSOMA de M9/M13 (resumenSsoma).
     /// tieneValidacion = false → orden anterior al nuevo M10 (ya programada o en curso).
     /// </summary>
     [RequierePermiso("ssoma_os_ver")]
-    [HttpGet("{idOs:long}/validacion")]
+    [HttpGet("os/{idOs:long}/validacion")]
     public async Task<IActionResult> Validacion(long idOs, CancellationToken ct = default)
+        => Responder(await motor.ObtenerAsync(idOs, IdUsuarioActual, ct));
+
+    /// <summary>Sube o reemplaza el documento de proyecto (multipart: idRequisito, archivo, fechaEmision?, fechaVencimiento?). Re-valida la OS.</summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/doc-proyecto")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(LimiteSubida)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimiteSubida)]
+    public async Task<IActionResult> SubirDocProyecto(long idOs, [FromForm] DocProyectoSsomaForm f, CancellationToken ct = default)
     {
-        var r = await motor.ObtenerAsync(idOs, IdUsuarioActual, ct);
-        return r.IdTipoMensaje switch
+        if (!TryFecha(f.FechaEmision, out var emision) || !TryFecha(f.FechaVencimiento, out var vencimiento))
+            return BadRequest(new RespuestaDto<object>(1, "Fecha no válida: usa el formato yyyy-MM-dd."));
+        if (f.Archivo is null || f.Archivo.Length == 0)
+            return BadRequest(new RespuestaDto<object>(1, "Adjunta el documento."));
+
+        await using var s = f.Archivo.OpenReadStream();
+        return Responder(await operacion.SubirDocProyectoAsync(idOs, f.IdRequisito,
+            new ExpedientesSsomaCasoDeUso.ArchivoEntrada(s, f.Archivo.FileName, f.Archivo.Length), emision, vencimiento, IdUsuarioActual, ct));
+    }
+
+    /// <summary>Ver o descargar un documento de proyecto de la OS (vigente o histórico).</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("os/{idOs:long}/doc-proyecto/{idDoc:long}/archivo")]
+    public async Task<IActionResult> ArchivoDocProyecto(long idOs, long idDoc, CancellationToken ct = default)
+    {
+        var r = await operacion.AbrirDocProyectoAsync(idOs, idDoc, IdUsuarioActual, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null)
         {
-            2 => Ok(r),
-            1 => BadRequest(r),
-            _ => StatusCode(500, r),
-        };
+            var error = new RespuestaDto<object>(r.IdTipoMensaje, r.Mensaje);
+            return r.IdTipoMensaje == 1 ? NotFound(error) : StatusCode(500, error);
+        }
+        var disposicion = new ContentDispositionHeaderValue("inline");
+        disposicion.SetHttpFileName(r.Datos.NombreArchivo);
+        Response.Headers[HeaderNames.ContentDisposition] = disposicion.ToString();
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(r.Datos.Contenido, r.Datos.TipoContenido, enableRangeProcessing: true);
+    }
+
+    /// <summary>Asigna el usuario SSOMA que gestiona la OS. Body: { idUsuario } (null o 0 = quitar la asignación).</summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/asignar-usuario")]
+    public async Task<IActionResult> AsignarUsuario(long idOs, [FromBody] AsignarUsuarioSsomaDto? d, CancellationToken ct = default)
+        => Responder(await operacion.AsignarUsuarioAsync(idOs, d, IdUsuarioActual, ct));
+
+    /// <summary>Completa o corrige el tipo de servicio de la OS (órdenes emitidas sin él). Body: { idTipoServicio }. Re-valida la OS.</summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPut("os/{idOs:long}/tipo-servicio")]
+    public async Task<IActionResult> AsignarTipoServicio(long idOs, [FromBody] AsignarTipoServicioSsomaDto? d, CancellationToken ct = default)
+        => Responder(await operacion.AsignarTipoServicioAsync(idOs, d, IdUsuarioActual, ct));
+
+    private static bool TryFecha(string? v, out DateOnly? fecha)
+    {
+        fecha = null;
+        if (string.IsNullOrWhiteSpace(v)) return true;
+        if (!DateOnly.TryParseExact(v.Trim()[..Math.Min(v.Trim().Length, 10)], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+            return false;
+        fecha = d;
+        return true;
     }
 }

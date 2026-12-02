@@ -43,5 +43,15 @@ public interface ISsomaRepositorio
     Task<RespuestaDto<RevalidacionSsomaDto>> RevalidarAsync(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
 
+    // HU-48 Bandeja · HU-49 Ficha
+    Task<RespuestaDto<BandejaSsomaDto>> ListarBandejaAsync(FiltrosBandejaSsomaDto filtros, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<FichaSsomaOsDto>> ObtenerFichaOsAsync(long idOs, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<DocProyectoGuardadoDto>> GuardarDocProyectoAsync(long idOs, long idRequisito, string? ruta, string? nombreArchivo, string? tipoContenido,
+                                                                      long tamanoBytes, DateOnly? fechaEmision, DateOnly? fechaVencimiento, bool soloValidar,
+                                                                      long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocProyectoAsync(long idOs, long idDocProyecto, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<UsuarioAsignadoSsomaDto>> AsignarUsuarioOsAsync(long idOs, long? idAsignado, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<TipoServicioAsignadoSsomaDto>> AsignarTipoServicioOsAsync(long idOs, long idTipoServicio, long idUsuario, CancellationToken ct);
+
     Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct);
 }

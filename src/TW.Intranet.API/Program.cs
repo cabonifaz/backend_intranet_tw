@@ -583,6 +583,7 @@ builder.Services.AddScoped<MotorValidacionSsoma>();           // Motor de valida
 builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
 builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
 builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expediente Técnico · HU-66 Expediente TW
+builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 
 // ── INYECCIÓN DE DEPENDENCIAS — Procedimientos (HU-87) ───────────────────────
 builder.Services.AddScoped<IProcedimientosRepositorio, ProcedimientosRepositorio>();

@@ -151,6 +151,56 @@ public record ValidacionSsomaOsDto(long IdOs, string? Numero, string? Tipo, long
                                    long? IdHomologacion, string? HomologacionVence, long? IdUsuarioAsignado, string? UsuarioAsignado,
                                    DateTime? ValidadoEn, DateTime? EstadoDesde);
 
+// Fase 6 — HU-48 Bandeja · HU-49 Ficha OS SSOMA.
+
+public record FiltrosBandejaSsomaDto(string? Estado, long? IdCliente, long? IdTipoServicio, bool SoloMias, string? Alerta, string? Busqueda,
+                                     int Pagina = 1, int Tamano = 20);
+
+public record KpisBandejaSsomaDto(int Total, int PendienteSsoma, int HabilitadaSsoma, int HabilitadaConExcepcion, int EnviadaCliente,
+                                  int AceptadaCliente, int SinMatriz, int SinTipoServicio, int SinAsignar, int Mias);
+
+public record FilaBandejaSsomaDto(long IdOs, string? Numero, string? Tipo, string? EstadoOs, DateTime? FechaEmision,
+                                  string? FechaProgramadaDesde, string? FechaProgramadaHasta, long IdCliente, string? RazonSocial,
+                                  long? IdTipoServicio, string? TipoServicio, string EstadoSsoma, bool SinMatriz, bool PersonalOk,
+                                  bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados, bool ConHomologacion,
+                                  long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? EstadoDesde, int DiasEnEstado);
+
+public record BandejaSsomaDto(KpisBandejaSsomaDto Kpis, int Total, int Pagina, int Tamano, IReadOnlyList<FilaBandejaSsomaDto> Filas);
+
+public record CabeceraFichaSsomaDto(long IdOs, string? Numero, string? Tipo, string? EstadoOs, DateTime? FechaEmision,
+                                    string? FechaProgramadaDesde, string? FechaProgramadaHasta, long IdCliente, string? RazonSocial, string? Ruc,
+                                    long? IdSede, string? Sede, long? IdTipoServicio, string? TipoServicio, bool TieneValidacion,
+                                    string? EstadoSsoma, bool SinMatriz, bool PersonalOk, bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados,
+                                    long? IdHomologacion, string? HomologacionVence, string? HomologacionArchivo,
+                                    long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? ValidadoEn, DateTime? EstadoDesde);
+
+/// <summary>
+/// Requisito de la celda con su cumplimiento. Estado: personal → cumple · sin_tecnicos; proyecto → cubierto_homologacion · cargado · observado · faltante;
+/// empresa → vigente · por_vencer · vencido · no_cargado. IdDoc: documento de proyecto (proyecto) o documento TW (empresa).
+/// </summary>
+public record RequisitoFichaSsomaDto(long IdRequisito, string Nombre, string Tipo, string? AreaResponsable, bool TieneVigencia, bool Cumple,
+                                     string Estado, int? NTecnicos, long? IdDoc, string? NombreArchivo, string? FechaVencimiento,
+                                     DateTime? SubidoEn, string? ComentarioObservacion, string? FechaObservacion);
+
+public record TecnicoHabilitadoSsomaDto(long IdTecnico, string Nombre, string? Cargo, string? Area);
+
+/// <summary>Evento de la línea de tiempo. Payload: JSON con el contexto del evento.</summary>
+public record EventoSsomaDto(long IdEvento, string Tipo, long? IdUsuario, string? Usuario, DateTime RegistradoEn, string? Payload);
+
+/// <summary>Ficha SSOMA de la OS (también el Modal Detalle de la bandeja: Resumen = Cabecera, Requisitos detallados, Historial).</summary>
+public record FichaSsomaOsDto(CabeceraFichaSsomaDto Cabecera, IReadOnlyList<RequisitoFichaSsomaDto> Requisitos,
+                              IReadOnlyList<TecnicoHabilitadoSsomaDto> TecnicosHabilitados, IReadOnlyList<EventoSsomaDto> Historial);
+
+public record DocProyectoGuardadoDto(long IdDocProyecto, bool Reemplazo);
+
+public record UsuarioAsignadoSsomaDto(long? IdUsuarioAsignado, string? UsuarioAsignado);
+
+public record TipoServicioAsignadoSsomaDto(long IdTipoServicio, string? TipoServicio);
+
+public class AsignarUsuarioSsomaDto { public long? IdUsuario { get; set; } }
+
+public class AsignarTipoServicioSsomaDto { public long IdTipoServicio { get; set; } }
+
 /// <summary>Ruta interna del archivo (no se expone al front).</summary>
 public record RutaDocSsomaDto(string Ruta, string NombreArchivo, string TipoContenido);
 

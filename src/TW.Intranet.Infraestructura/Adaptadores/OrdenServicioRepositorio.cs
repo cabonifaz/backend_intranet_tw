@@ -315,6 +315,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     Sede                   = Texto(r, "sede"),
                     DireccionOperaciones   = Texto(r, "direccion_operaciones"),
                     IdContacto             = EnteroLargoNulo(r, "id_contacto"),
+                    IdTipoServicio         = Tiene(r, "id_tipo_servicio_os") ? EnteroNulo(r, "id_tipo_servicio_os") : null,
                     IdResponsable          = EnteroLargoNulo(r, "id_responsable"),
                     Responsable            = Texto(r, "responsable"),
                     CargoResponsable       = Texto(r, "cargo_responsable"),
@@ -378,6 +379,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                 p.AddWithValue("p_datos", Json(new Dictionary<string, object?>
                 {
                     ["idContacto"]           = d.IdContacto,
+                    ["idTipoServicio"]       = d.IdTipoServicio,
                     ["fechaProgramadaDesde"] = d.FechaProgramadaDesde?.ToString("yyyy-MM-dd"),
                     ["fechaProgramadaHasta"] = d.FechaProgramadaHasta?.ToString("yyyy-MM-dd"),
                     ["observaciones"]        = d.Observaciones,

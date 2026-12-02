@@ -222,6 +222,8 @@ public record FichaOrdenServicioDto
     public string?   Sede                 { get; init; }
     public string?   DireccionOperaciones { get; init; }
     public long?     IdContacto           { get; init; }
+    /// <summary>M10 SSOMA: tipo de servicio guardado en la orden (null = aún no definido).</summary>
+    public int?      IdTipoServicio       { get; init; }
     public long?     IdResponsable        { get; init; }
     public string?   Responsable          { get; init; }
     public string?   CargoResponsable     { get; init; }
@@ -284,6 +286,8 @@ public class GuardarOrdenServicioDto
     /// <summary>Obligatorio en una orden nueva.</summary>
     public long?      IdPropuesta          { get; set; }
     public long?      IdContacto           { get; set; }
+    /// <summary>M10 SSOMA: tipo de servicio (catálogo TIPO_SERVICIO) para cruzar con la matriz Cliente × Servicio. Opcional por ahora.</summary>
+    public int?       IdTipoServicio       { get; set; }
     public DateTime?  FechaProgramadaDesde { get; set; }
     public DateTime?  FechaProgramadaHasta { get; set; }
     public string?    Observaciones        { get; set; }

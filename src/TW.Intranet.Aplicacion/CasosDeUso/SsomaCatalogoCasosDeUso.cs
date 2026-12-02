@@ -261,7 +261,7 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
 
     // ── Auxiliares de archivos ──
 
-    private static string? ValidarArchivo(ArchivoEntrada? archivo)
+    internal static string? ValidarArchivo(ArchivoEntrada? archivo)
     {
         if (archivo is null) return "Adjunta el documento.";
         if (!Tipos.ContainsKey(Path.GetExtension(archivo.NombreArchivo ?? ""))) return "Tipo de archivo no permitido (PDF, imagen, Word o Excel).";
@@ -270,7 +270,7 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
     }
 
     /// <summary>Guarda el archivo y lo registra; si el registro falla, borra el archivo.</summary>
-    private async Task<RespuestaDto<T>> GuardarYRegistrarAsync<T>(ArchivoEntrada archivo, string carpeta,
+    internal async Task<RespuestaDto<T>> GuardarYRegistrarAsync<T>(ArchivoEntrada archivo, string carpeta,
                                                                   Func<string, string, string, Task<RespuestaDto<T>>> registrar, CancellationToken ct)
     {
         var ext    = Path.GetExtension(archivo.NombreArchivo!).ToLowerInvariant();
@@ -284,7 +284,7 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
         return registro;
     }
 
-    private async Task<RespuestaDto<ArchivoDescargaDto>> AbrirAsync(RespuestaDto<RutaDocSsomaDto> ruta, CancellationToken ct)
+    internal async Task<RespuestaDto<ArchivoDescargaDto>> AbrirAsync(RespuestaDto<RutaDocSsomaDto> ruta, CancellationToken ct)
     {
         if (ruta.IdTipoMensaje != 2 || ruta.Datos is null) return new(ruta.IdTipoMensaje, ruta.Mensaje);
         var contenido = await almacen.AbrirLecturaAsync(ruta.Datos.Ruta, ct);
@@ -299,6 +299,98 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
     {
         if (idDoc <= 0) return new(1, "Documento no encontrado.");
         return await AbrirAsync(await repositorio.ObtenerArchivoDocExpedienteAsync(origen, idTecnico, idDoc, idVersion, idUsuario, ct), ct);
+    }
+}
+
+/// <summary>HU-48 Bandeja · HU-49 Ficha OS SSOMA (dueño SSOMA). Los archivos usan las reglas de ExpedientesSsomaCasoDeUso.</summary>
+public class OperacionSsomaCasoDeUso(ISsomaRepositorio repositorio, ExpedientesSsomaCasoDeUso archivos, MotorValidacionSsoma motor)
+{
+    public static readonly string[] EstadosSsoma = ["pendiente_ssoma", "habilitada_ssoma", "habilitada_con_excepcion", "enviada_cliente", "aceptada_cliente"];
+    public static readonly string[] Alertas      = ["sin_matriz", "sin_tipo_servicio", "sin_asignar"];
+
+    public Task<RespuestaDto<BandejaSsomaDto>> BandejaAsync(FiltrosBandejaSsomaDto f, long idUsuario, CancellationToken ct = default)
+    {
+        var estado = ReglasSsoma.Codigo(f.Estado);
+        var alerta = ReglasSsoma.Codigo(f.Alerta);
+        var error  = ReglasSsoma.ValidarCodigo(estado, EstadosSsoma, "Estado SSOMA") ?? ReglasSsoma.ValidarCodigo(alerta, Alertas, "Alerta");
+        if (error is not null) return Task.FromResult(new RespuestaDto<BandejaSsomaDto>(1, error));
+        var q = string.IsNullOrWhiteSpace(f.Busqueda) ? null : f.Busqueda.Trim()[..Math.Min(f.Busqueda.Trim().Length, 100)];
+        return repositorio.ListarBandejaAsync(f with
+        {
+            Estado = estado, Alerta = alerta, Busqueda = q,
+            IdCliente = f.IdCliente is > 0 ? f.IdCliente : null, IdTipoServicio = f.IdTipoServicio is > 0 ? f.IdTipoServicio : null,
+            Pagina = Math.Max(f.Pagina, 1), Tamano = Math.Clamp(f.Tamano, 1, 500),
+        }, idUsuario, ct);
+    }
+
+    /// <summary>CSV (UTF-8 con BOM, separador «;») de la bandeja con los filtros aplicados, sin paginar.</summary>
+    public async Task<RespuestaDto<byte[]>> ExportarCsvAsync(FiltrosBandejaSsomaDto f, long idUsuario, CancellationToken ct = default)
+    {
+        var estado = ReglasSsoma.Codigo(f.Estado);
+        var alerta = ReglasSsoma.Codigo(f.Alerta);
+        var error  = ReglasSsoma.ValidarCodigo(estado, EstadosSsoma, "Estado SSOMA") ?? ReglasSsoma.ValidarCodigo(alerta, Alertas, "Alerta");
+        if (error is not null) return new(1, error);
+        var r = await repositorio.ListarBandejaAsync(f with { Estado = estado, Alerta = alerta, Pagina = 1, Tamano = 0 }, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+
+        static string C(object? v)
+        {
+            var s = v switch { null => "", bool b => b ? "Sí" : "No", DateTime d => d.ToString("yyyy-MM-dd HH:mm"), _ => v.ToString() ?? "" };
+            return s.IndexOfAny([';', '"', '\n', '\r']) >= 0 ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+        }
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Orden;Tipo;Cliente;Tipo de servicio;Estado SSOMA;Personal;Proyecto;Empresa;Técnicos habilitados;Homologación;Sin matriz;Asignado a;Programada desde;Programada hasta;Estado OS;Días en estado");
+        foreach (var x in r.Datos.Filas)
+            sb.AppendLine(string.Join(';', new object?[] { x.Numero, x.Tipo, x.RazonSocial, x.TipoServicio, x.EstadoSsoma, x.PersonalOk, x.ProyectoOk,
+                x.EmpresaOk, x.TecnicosHabilitados, x.ConHomologacion, x.SinMatriz, x.UsuarioAsignado, x.FechaProgramadaDesde,
+                x.FechaProgramadaHasta, x.EstadoOs, x.DiasEnEstado }.Select(C)));
+        return new(2, "OK", [.. System.Text.Encoding.UTF8.GetPreamble(), .. System.Text.Encoding.UTF8.GetBytes(sb.ToString())]);
+    }
+
+    public Task<RespuestaDto<FichaSsomaOsDto>> FichaAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<FichaSsomaOsDto>(1, "Orden no encontrada."))
+            : repositorio.ObtenerFichaOsAsync(idOs, idUsuario, ct);
+
+    /// <summary>Sube o reemplaza el documento de proyecto y re-valida la OS.</summary>
+    public async Task<RespuestaDto<DocProyectoGuardadoDto>> SubirDocProyectoAsync(long idOs, long idRequisito, ExpedientesSsomaCasoDeUso.ArchivoEntrada? archivo,
+                                                                                 DateOnly? fechaEmision, DateOnly? fechaVencimiento, long idUsuario,
+                                                                                 CancellationToken ct = default)
+    {
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        if (idRequisito <= 0) return new(1, "Indica el requisito.");
+        var error = ExpedientesSsomaCasoDeUso.ValidarArchivo(archivo);
+        if (error is not null) return new(1, error);
+
+        var validacion = await repositorio.GuardarDocProyectoAsync(idOs, idRequisito, null, null, null, 0, fechaEmision, fechaVencimiento, true, idUsuario, ct);
+        if (validacion.IdTipoMensaje != 2) return validacion;
+
+        var r = await archivos.GuardarYRegistrarAsync(archivo!, $"ssoma/os/{idOs}/{idRequisito}", (ruta, nombre, tipo) =>
+            repositorio.GuardarDocProyectoAsync(idOs, idRequisito, ruta, nombre, tipo, archivo!.TamanoBytes, fechaEmision, fechaVencimiento, false, idUsuario, ct), ct);
+        if (r.IdTipoMensaje == 2) await motor.PorOsAsync(idOs, "doc_proyecto", idUsuario, ct);
+        return r;
+    }
+
+    public async Task<RespuestaDto<ArchivoDescargaDto>> AbrirDocProyectoAsync(long idOs, long idDocProyecto, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0 || idDocProyecto <= 0) return new(1, "Documento no encontrado.");
+        return await archivos.AbrirAsync(await repositorio.ObtenerArchivoDocProyectoAsync(idOs, idDocProyecto, idUsuario, ct), ct);
+    }
+
+    public Task<RespuestaDto<UsuarioAsignadoSsomaDto>> AsignarUsuarioAsync(long idOs, AsignarUsuarioSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<UsuarioAsignadoSsomaDto>(1, "Orden no encontrada."))
+            : repositorio.AsignarUsuarioOsAsync(idOs, d?.IdUsuario is > 0 ? d.IdUsuario : null, idUsuario, ct);
+
+    /// <summary>Completa o corrige el tipo de servicio de la OS y la re-valida contra su celda.</summary>
+    public async Task<RespuestaDto<TipoServicioAsignadoSsomaDto>> AsignarTipoServicioAsync(long idOs, AsignarTipoServicioSsomaDto? d, long idUsuario,
+                                                                                          CancellationToken ct = default)
+    {
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        if (d is null || d.IdTipoServicio <= 0) return new(1, "Indica el tipo de servicio.");
+        var r = await repositorio.AsignarTipoServicioOsAsync(idOs, d.IdTipoServicio, idUsuario, ct);
+        if (r.IdTipoMensaje == 2) await motor.PorOsAsync(idOs, "matriz", idUsuario, ct);
+        return r;
     }
 }
 
