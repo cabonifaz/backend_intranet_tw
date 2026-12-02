@@ -228,6 +228,20 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- M10 SSOMA (regla madre, PARAMETROS_SSOMA.exigir_aceptacion_programacion): solo con aceptación formal del cliente
+    IF FN_SsomaPermiteProgramar(p_id_os) = 0 THEN
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+        DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+        DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+        CALL SP_LimpiarSsomaProgramacion();
+        SELECT 1 AS IdTipoMensaje,
+               CONCAT('La orden ', v_numero, ' aún no tiene la aceptación del cliente en SSOMA (estado SSOMA: ',
+                      IFNULL((SELECT REPLACE(estado_ssoma, '_', ' ') FROM ssoma_validacion_os WHERE id_os = p_id_os), 'sin registro'),
+                      '). No se puede programar.') AS Mensaje;
+        LEAVE proc;
+    END IF;
+
     SET v_codigo = NULL;
     SELECT codigo INTO v_codigo
     FROM programacion

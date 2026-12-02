@@ -177,6 +177,8 @@ BEGIN
             t.id_requerimiento, t.numero_requerimiento,
             t.id_expediente,
             t.id_responsable, t.responsable,
+            -- M10 SSOMA nuevo: chip del estado SSOMA (NULL = orden anterior al nuevo M10)
+            (SELECT v.estado_ssoma FROM ssoma_validacion_os v WHERE v.id_os = t.id_os)   AS estado_ssoma,
             (SELECT COUNT(*) FROM os_equipo oe
              WHERE oe.id_os = t.id_os AND oe.eliminado_en IS NULL)                       AS n_equipos,
             (SELECT COUNT(*) FROM os_concepto oc

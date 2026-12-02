@@ -5,7 +5,8 @@
 --                Propuesta — VB; se genera al descargar), evidencias del seguimiento (Seguimiento — Comunicación /
 --                Aceptación / Rechazo) y correos de seguimiento enviados (Seguimiento — Correo, se descargan como .eml)
 --   operativos   PDF de las OC recibidas del cliente (OC — Recibida / OC — Corrección) y adjuntos de las OS (OS — Generada)
---   ssoma        documentos SSOMA del personal de las OS (SSOMA — Habilitación / SSOMA — Inducción)
+--   ssoma        documentos SSOMA del personal de las OS (SSOMA — Habilitación / SSOMA — Inducción) y, del M10 nuevo, los
+--                documentos de proyecto que SSOMA sube por OS (SSOMA — Proyecto, clave ssomap-<id>)
 --   tecnicos     informes técnicos y evidencias de ejecución, certificados y adjuntos de metrología
 -- Los documentos internos adjuntados al expediente antes del refinamiento se siguen listando con su visibilidad
 -- (VISIBILIDAD_DOCUMENTO 35: 1 interno y 5 cliente los ven todos; 2-4 solo el área, quien lo subió y Gerencia/TI).
@@ -207,6 +208,23 @@ BEGIN
     LEFT JOIN tabla_maestra t36 ON t36.IdMaestro = 36 AND t36.IdEmpresa = 1 AND t36.Num1 = sd.id_requisito
     LEFT JOIN usuario u ON u.id_usuario = sd.id_usuario
     WHERE os.id_expediente = p_id_expediente AND sd.eliminado_en IS NULL;
+
+    -- M10 SSOMA nuevo: documentos de proyecto que SSOMA sube por OS (el vigente y los reemplazados, como HISTÓRICO)
+    INSERT INTO tmp_exp_doc
+    SELECT CONCAT('ssomap-', dp.id_doc_proyecto),
+           CONCAT(r.nombre, ' - ', os.numero), dp.nombre_archivo, LEFT(r.nombre, 150), 'ssoma', 'SSOMA', 'Proyecto', 'ssoma', 1,
+           CASE WHEN dp.vigente = 0          THEN 'HISTÓRICO'
+                WHEN dp.observado_cliente = 1 THEN 'OBSERVADO'
+                WHEN dp.fecha_vencimiento IS NOT NULL AND dp.fecha_vencimiento < CURDATE() THEN 'VENCIDO'
+                ELSE 'CARGADO' END,
+           dp.subido_en, dp.subido_por, dp.tamano_bytes, dp.tipo_contenido,
+           LEFT(CONCAT_WS(' · ', IF(dp.fecha_vencimiento IS NULL, NULL, CONCAT('Vence el ', DATE_FORMAT(dp.fecha_vencimiento, '%d/%m/%Y'))),
+                          IF(dp.observado_cliente = 1, CONCAT('Observado por el cliente: ', IFNULL(dp.comentario_observacion, '')), NULL)), 1000),
+           NULL, 0, dp.ruta_archivo, NULL, NULL
+    FROM ssoma_doc_proyecto_os dp
+    JOIN orden_servicio os ON os.id_os = dp.id_os AND os.eliminado_en IS NULL
+    JOIN ssoma_requisito r ON r.id_requisito = dp.id_requisito
+    WHERE os.id_expediente = p_id_expediente;
 
     -- Adjuntos de las OS (operativos) y OM (técnicos)
     INSERT INTO tmp_exp_doc

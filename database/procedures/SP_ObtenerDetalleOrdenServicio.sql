@@ -78,7 +78,14 @@ proc: BEGIN
            ma.String1 AS motivo_anulacion, os.comentario_anulacion, os.anulado_en, CONCAT(uan.nombre, ' ', uan.apellido) AS anulado_por,
            -- Footer: última actualización
            COALESCE(os.modificado_en, os.creado_en) AS ultima_actualizacion,
-           IFNULL(CONCAT(um.nombre, ' ', um.apellido), 'Sistema') AS actualizado_por
+           IFNULL(CONCAT(um.nombre, ' ', um.apellido), 'Sistema') AS actualizado_por,
+           -- M10 SSOMA nuevo: estadoSsoma + resumenSsoma (NULL = orden anterior al nuevo M10)
+           os.id_tipo_servicio,
+           (SELECT v.estado_ssoma FROM ssoma_validacion_os v WHERE v.id_os = os.id_os)           AS estado_ssoma,
+           (SELECT v.personal_ok FROM ssoma_validacion_os v WHERE v.id_os = os.id_os)            AS ssoma_personal_ok,
+           (SELECT v.proyecto_ok FROM ssoma_validacion_os v WHERE v.id_os = os.id_os)            AS ssoma_proyecto_ok,
+           (SELECT v.empresa_ok FROM ssoma_validacion_os v WHERE v.id_os = os.id_os)             AS ssoma_empresa_ok,
+           (SELECT v.n_tecnicos_habilitados FROM ssoma_validacion_os v WHERE v.id_os = os.id_os) AS ssoma_tecnicos_habilitados
     FROM orden_servicio os
     LEFT JOIN cliente c             ON c.id_cliente = os.id_cliente
     LEFT JOIN expediente_digital e  ON e.id_expediente = os.id_expediente

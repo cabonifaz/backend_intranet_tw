@@ -1,7 +1,8 @@
 -- HU-36 (Sprint 5) Ficha "Programar Servicio": datos heredados de la OS/OM (OS, expediente, propuesta origen, cliente, sede,
 -- ubicación, tipo de servicio), equipos a intervenir, requisitos SSOMA del cliente/zona y conceptos del servicio. Solo lectura.
 -- Acceso: prog_gestionar (módulo operaciones).
--- Resultados: 1 mensaje, 2 orden (datos heredados, y si se puede programar o por qué no), 3 equipos de la OS,
+-- Resultados: 1 mensaje, 2 orden (datos heredados, y si se puede programar o por qué no; estado_ssoma del M10 nuevo,
+--   que bloquea si PARAMETROS_SSOMA.exigir_aceptacion_programacion = 1 y no es aceptada_cliente), 3 equipos de la OS,
 --   4 requisitos SSOMA del cliente / sede / tipo de servicio con el documento del técnico que lo acredita
 --     (se verifican contra cada técnico en SP_BuscarTecnicosProgramacion y SP_CrearProgramacion),
 --   5 conceptos del servicio (os_concepto).
@@ -51,12 +52,16 @@ proc: BEGIN
            (SELECT COUNT(*) FROM os_concepto oc WHERE oc.id_os = os.id_os AND oc.eliminado_en IS NULL) AS n_conceptos,
            pr.id_programacion                                           AS id_programacion_activa,
            pr.codigo                                                    AS codigo_programacion_activa,
-           IF(os.estado = 'emitida' AND pr.id_programacion IS NULL, 1, 0) AS puede_programar,
+           IF(os.estado = 'emitida' AND pr.id_programacion IS NULL AND FN_SsomaPermiteProgramar(os.id_os) = 1, 1, 0) AS puede_programar,
            CASE WHEN os.estado <> 'emitida'
                     THEN CONCAT('La orden está ', os.estado, ': solo se programa una orden emitida.')
                 WHEN pr.id_programacion IS NOT NULL
                     THEN CONCAT('La orden ya tiene la programación activa ', pr.codigo, '.')
-           END                                                          AS motivo_no_programable
+                WHEN FN_SsomaPermiteProgramar(os.id_os) = 0
+                    THEN CONCAT('La orden aún no tiene la aceptación del cliente en SSOMA (estado SSOMA: ',
+                                REPLACE(vs.estado_ssoma, '_', ' '), ').')
+           END                                                          AS motivo_no_programable,
+           vs.estado_ssoma                                              AS estado_ssoma
     FROM orden_servicio os
     LEFT JOIN cliente c             ON c.id_cliente = os.id_cliente
     LEFT JOIN sede_cliente sc       ON sc.id_sede = os.id_sede
@@ -67,6 +72,7 @@ proc: BEGIN
     LEFT JOIN tabla_maestra ts      ON ts.IdMaestro = 3  AND ts.IdEmpresa = 1 AND ts.Num1 = os.id_tipo_servicio
     LEFT JOIN programacion pr       ON pr.id_programacion = (SELECT MAX(x.id_programacion) FROM programacion x
                                                              WHERE x.id_os = os.id_os AND x.estado <> 'cancelada' AND x.eliminado_en IS NULL)
+    LEFT JOIN ssoma_validacion_os vs ON vs.id_os = os.id_os
     WHERE os.id_os = p_id_os;
 
     -- 3. Equipos a intervenir (heredados de la OS)
