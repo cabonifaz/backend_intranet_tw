@@ -16,6 +16,7 @@ public static class ReglasLecturaInformeFisico
     public const int MaxPatron = 120;
     public const int MaxObservaciones = 500;
     public static readonly string[] Legibilidades = ["BUENA", "REGULAR", "MALA"];
+    public static readonly string[] Unidades = ["mg", "g", "kg", "t"];
 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -58,13 +59,15 @@ public static class ReglasLecturaInformeFisico
         foreach (var p in e.Pesaje ?? [])
         {
             n++;
-            if (p is null || (p.Carga is null && p.Indicacion is null)) continue;
+            if (p is null || (p.Carga is null && p.Indicacion is null && p.IndicacionAntes is null)) continue;
             var carga = p.Carga is > 0 and <= maxV ? Math.Round(p.Carga.Value, 4) : (decimal?)null;
             var ind = p.Indicacion is >= 0 and <= maxV ? Math.Round(p.Indicacion.Value, 4) : (decimal?)null;
             if (p.Carga is not null && carga is null) avisos.Add($"Pesaje fila {n}: la carga leída no es válida.");
             if (p.Indicacion is not null && ind is null) avisos.Add($"Pesaje fila {n}: la indicación leída no es válida.");
-            if (carga is null && ind is null) continue;
-            pesaje.Add(new CargaPesajeLeidaDto(carga, ind));
+            var antes = p.IndicacionAntes is >= 0 and <= maxV ? Math.Round(p.IndicacionAntes.Value, 4) : (decimal?)null;
+            if (p.IndicacionAntes is not null && antes is null) avisos.Add($"Pesaje fila {n}: la indicación «Antes» leída no es válida.");
+            if (carga is null && ind is null && antes is null) continue;
+            pesaje.Add(new CargaPesajeLeidaDto(carga, ind, antes));
         }
         if (pesaje.Count > EntradaEnsayosMovil.MaxCargasPesaje)
         {
@@ -85,7 +88,9 @@ public static class ReglasLecturaInformeFisico
         if (grupos.Count > EntradaEnsayosMovil.MaxCargasExcentricidad) grupos = grupos.Take(EntradaEnsayosMovil.MaxCargasExcentricidad).ToList();
 
         var legibilidad = Legibilidades.Contains(c.Legibilidad?.Trim().ToUpperInvariant()) ? c.Legibilidad!.Trim().ToUpperInvariant() : "REGULAR";
-        return new ContenidoInformeFisicoDto(legibilidad, variables, new EnsayosLeidosDto(Texto(e.Patron, MaxPatron), forma, pesaje, grupos),
+        var unidad = Texto(e.Unidad, 10)?.ToLowerInvariant().TrimEnd('.');
+        if (!Unidades.Contains(unidad)) unidad = null;
+        return new ContenidoInformeFisicoDto(legibilidad, variables, new EnsayosLeidosDto(Texto(e.Patron, MaxPatron), forma, pesaje, grupos, unidad),
             Texto(c.Observaciones, MaxObservaciones), avisos.Distinct().Take(20).ToList());
     }
 

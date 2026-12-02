@@ -7,14 +7,14 @@ namespace TW.Intranet.Aplicacion.Dtos;
 /// <summary>Variables ambientales escritas a mano (inicial y final). Null = no se leyó con seguridad.</summary>
 public record VariablesLeidasDto(decimal? TemperaturaInicial, decimal? TemperaturaFinal, decimal? HumedadInicial, decimal? HumedadFinal, string? Procedencia);
 
-/// <summary>Una fila de pesaje: carga L e indicación I (error, EMP y resultado los calcula el sistema, no se leen).</summary>
-public record CargaPesajeLeidaDto(decimal? Carga, decimal? Indicacion);
+/// <summary>Una carga de pesaje: carga L e indicación I (si la hoja trae «Antes» y «Después», es la de «Después»; IndicacionAntes = la de «Antes»). Error, EMP y resultado no se leen.</summary>
+public record CargaPesajeLeidaDto(decimal? Carga, decimal? Indicacion, decimal? IndicacionAntes = null);
 
 /// <summary>Una carga de excentricidad: Lecturas = indicaciones por posición (1 centro, 2 a 5 esquinas); null = casilla vacía o ilegible.</summary>
 public record GrupoExcentricidadLeidoDto(decimal? Carga, List<decimal?> Lecturas);
 
-/// <summary>FormaPlato: rectangular | circular | triangular, o null si no se marcó.</summary>
-public record EnsayosLeidosDto(string? Patron, string? FormaPlato, List<CargaPesajeLeidaDto> Pesaje, List<GrupoExcentricidadLeidoDto> Excentricidad);
+/// <summary>FormaPlato: rectangular | circular | triangular, o null si no se marcó. Unidad en que se escribieron las cargas (mg | g | kg | t), o null.</summary>
+public record EnsayosLeidosDto(string? Patron, string? FormaPlato, List<CargaPesajeLeidaDto> Pesaje, List<GrupoExcentricidadLeidoDto> Excentricidad, string? Unidad = null);
 
 /// <summary>Lo leído y saneado. Legibilidad: BUENA | REGULAR | MALA. Avisos = valores descartados o dudosos, para que el técnico los revise.</summary>
 public record ContenidoInformeFisicoDto(string Legibilidad, VariablesLeidasDto Variables, EnsayosLeidosDto Ensayos, string? Observaciones, List<string> Avisos);
