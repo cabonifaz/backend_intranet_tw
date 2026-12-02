@@ -53,5 +53,20 @@ public interface ISsomaRepositorio
     Task<RespuestaDto<UsuarioAsignadoSsomaDto>> AsignarUsuarioOsAsync(long idOs, long? idAsignado, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<TipoServicioAsignadoSsomaDto>> AsignarTipoServicioOsAsync(long idOs, long idTipoServicio, long idUsuario, CancellationToken ct);
 
+    // HU-68 Excepción · HU-69 Solicitud a Contabilidad · HU-73 Envío al cliente (accion: aceptacion · observacion · cancelacion)
+    Task<RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>> ListarMotivosExcepcionAsync(long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<ExcepcionAutorizadaDto>> AutorizarExcepcionAsync(long idOs, string? motivo, string? sustento, string? requisitosJson, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<PreparacionEnvioSsomaDto>> PrepararEnvioClienteAsync(long idOs, string docsJson, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<EnvioClienteRegistradoDto>> RegistrarEnvioClienteAsync(long idOs, string destinatariosJson, string docsJson, string? mensaje, string? idMensaje,
+                                                                            long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> RegistrarRespuestaClienteAsync(long idOs, string accion, DateOnly? fecha, string? texto, string? docsJson,
+                                                                                    long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> ListarEnviosClienteAsync(long idOs, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<PreparacionSolicitudContabilidadDto>> PrepararSolicitudContabilidadAsync(long idSolicitud, string? tecnicosJson, long idRequisito, long? idOs,
+                                                                                              string? nota, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<SolicitudContabilidadRegistradaDto>> RegistrarSolicitudContabilidadAsync(long idSolicitud, string? tecnicosJson, long idRequisito, long? idOs,
+                                                                                              string? nota, string correoDestino, string? idMensaje,
+                                                                                              long idUsuario, CancellationToken ct);
+
     Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct);
 }

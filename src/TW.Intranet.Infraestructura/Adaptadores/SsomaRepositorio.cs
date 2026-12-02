@@ -598,7 +598,17 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     historial.Add(new EventoSsomaDto(EnteroLargo(r, "id_evento"), Texto(r, "tipo") ?? "", EnteroLargoNulo(r, "id_usuario"),
                         Texto(r, "usuario"), FechaHora(r, "registrado_en") ?? DateTime.MinValue, Texto(r, "payload")));
 
-                return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial));
+                ExcepcionSsomaDto? excepcion = null;
+                if (await r.NextResultAsync(ct) && await r.ReadAsync(ct))
+                    excepcion = new ExcepcionSsomaDto(EnteroLargo(r, "id_excepcion"), Texto(r, "motivo") ?? "", Texto(r, "sustento") ?? "",
+                        Texto(r, "requisitos_incumplidos"), FechaHora(r, "registrado_en") ?? DateTime.MinValue, Texto(r, "autorizado_por"));
+
+                EnvioActivoSsomaDto? envio = null;
+                if (await r.NextResultAsync(ct) && await r.ReadAsync(ct))
+                    envio = new EnvioActivoSsomaDto(EnteroLargo(r, "id_envio"), FechaHora(r, "fecha_envio") ?? DateTime.MinValue,
+                        Texto(r, "destinatarios"), Texto(r, "docs_adjuntos"), Texto(r, "estado_previo"), Texto(r, "enviado_por"));
+
+                return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial, excepcion, envio));
             }, ct);
 
     public Task<RespuestaDto<DocProyectoGuardadoDto>> GuardarDocProyectoAsync(long idOs, long idRequisito, string? ruta, string? nombreArchivo, string? tipoContenido,
@@ -674,6 +684,172 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 return await r.ReadAsync(ct)
                     ? new RespuestaDto<TipoServicioAsignadoSsomaDto>(2, mensaje, new TipoServicioAsignadoSsomaDto(EnteroLargo(r, "id_tipo_servicio"), Texto(r, "tipo_servicio")))
                     : new RespuestaDto<TipoServicioAsignadoSsomaDto>(2, mensaje);
+            }, ct);
+
+    // ══════════════════════ HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente ══════════════════════
+
+    public Task<RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>> ListarMotivosExcepcionAsync(long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<MotivoExcepcionSsomaDto>>("SP_ListarMotivosExcepcionSsoma",
+            p => p.AddWithValue("p_id_usuario", idUsuario),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<MotivoExcepcionSsomaDto>();
+                while (await r.ReadAsync(ct)) lista.Add(new MotivoExcepcionSsomaDto(Texto(r, "codigo") ?? "", Texto(r, "nombre") ?? ""));
+                return new RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<ExcepcionAutorizadaDto>> AutorizarExcepcionAsync(long idOs, string? motivo, string? sustento, string? requisitosJson,
+                                                                             long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<ExcepcionAutorizadaDto>("SP_AutorizarExcepcionSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_motivo",     Valor(motivo));
+                p.AddWithValue("p_sustento",   Valor(sustento));
+                p.AddWithValue("p_requisitos", Valor(requisitosJson));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<ExcepcionAutorizadaDto>(2, mensaje, new ExcepcionAutorizadaDto(EnteroLargo(r, "id_excepcion"), Texto(r, "estado_ssoma") ?? ""))
+                    : new RespuestaDto<ExcepcionAutorizadaDto>(2, mensaje);
+            }, ct);
+
+    public Task<RespuestaDto<PreparacionEnvioSsomaDto>> PrepararEnvioClienteAsync(long idOs, string docsJson, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<PreparacionEnvioSsomaDto>("SP_PrepararEnvioClienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_docs",       docsJson);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<PreparacionEnvioSsomaDto>(1, "Orden no encontrada.");
+                string? numero = Texto(r, "numero"), tipo = Texto(r, "tipo"), razon = Texto(r, "razon_social"),
+                        usuario = Texto(r, "usuario"), correo = Texto(r, "correo_usuario");
+                await r.NextResultAsync(ct);
+                var docs = new List<DocAdjuntoEnvioSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    docs.Add(new DocAdjuntoEnvioSsomaDto(EnteroLargo(r, "id_doc_proyecto"), Texto(r, "ruta_archivo") ?? "", Texto(r, "nombre_archivo") ?? "documento",
+                        Texto(r, "tipo_contenido"), EnteroLargo(r, "tamano_bytes"), Texto(r, "requisito")));
+                return new RespuestaDto<PreparacionEnvioSsomaDto>(2, mensaje, new PreparacionEnvioSsomaDto(numero, tipo, razon, usuario, correo, docs));
+            }, ct);
+
+    public Task<RespuestaDto<EnvioClienteRegistradoDto>> RegistrarEnvioClienteAsync(long idOs, string destinatariosJson, string docsJson, string? mensajeCorreo,
+                                                                                   string? idMensaje, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<EnvioClienteRegistradoDto>("SP_RegistrarEnvioClienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",    idUsuario);
+                p.AddWithValue("p_id_os",         idOs);
+                p.AddWithValue("p_destinatarios", destinatariosJson);
+                p.AddWithValue("p_docs",          docsJson);
+                p.AddWithValue("p_mensaje",       Valor(mensajeCorreo));
+                p.AddWithValue("p_id_mensaje",    Valor(idMensaje));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<EnvioClienteRegistradoDto>(2, mensaje, new EnvioClienteRegistradoDto(EnteroLargo(r, "id_envio"), Texto(r, "estado_ssoma") ?? ""))
+                    : new RespuestaDto<EnvioClienteRegistradoDto>(2, mensaje);
+            }, ct);
+
+    public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> RegistrarRespuestaClienteAsync(long idOs, string accion, DateOnly? fecha, string? texto, string? docsJson,
+                                                                                           long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<RespuestaClienteSsomaRegistradaDto>("SP_RegistrarRespuestaClienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_accion",     accion);
+                p.AddWithValue("p_fecha",      fecha is null ? DBNull.Value : fecha.Value.ToDateTime(TimeOnly.MinValue));
+                p.AddWithValue("p_texto",      Valor(texto));
+                p.AddWithValue("p_docs",       Valor(docsJson));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(2, mensaje, new RespuestaClienteSsomaRegistradaDto(EnteroLargo(r, "id_envio"),
+                        Texto(r, "estado_anterior") ?? "", Texto(r, "estado_ssoma") ?? ""))
+                    : new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(2, mensaje);
+            }, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> ListarEnviosClienteAsync(long idOs, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<EnvioClienteSsomaDto>>("SP_ListarEnviosClienteSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<EnvioClienteSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new EnvioClienteSsomaDto(EnteroLargo(r, "id_envio"), FechaHora(r, "fecha_envio") ?? DateTime.MinValue,
+                        Texto(r, "destinatarios"), Texto(r, "docs_adjuntos"), Texto(r, "mensaje"), Texto(r, "estado_previo"),
+                        Texto(r, "estado_respuesta") ?? "", Fecha(r, "fecha_respuesta"), Texto(r, "nota_respuesta"), Texto(r, "motivo_cancelacion"),
+                        FechaHora(r, "respondido_en"), Texto(r, "enviado_por"), Texto(r, "respondido_por"), Texto(r, "docs_observados"),
+                        Texto(r, "comentario_observacion")));
+                return new RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<PreparacionSolicitudContabilidadDto>> PrepararSolicitudContabilidadAsync(long idSolicitud, string? tecnicosJson, long idRequisito,
+                                                                                                     long? idOs, string? nota, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<PreparacionSolicitudContabilidadDto>("SP_PrepararSolicitudContabilidadSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_solicitud", idSolicitud);
+                p.AddWithValue("p_tecnicos",     Valor(tecnicosJson));
+                p.AddWithValue("p_id_requisito", idRequisito);
+                p.AddWithValue("p_id_os",        Valor(idOs));
+                p.AddWithValue("p_nota",         Valor(nota));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<PreparacionSolicitudContabilidadDto>(1, "Requisito no encontrado.");
+                string correo = Texto(r, "correo_destino") ?? "";
+                string? requisito = Texto(r, "requisito"), numeroOs = Texto(r, "numero_os"), notaR = Texto(r, "nota"),
+                        usuario = Texto(r, "usuario"), correoUsuario = Texto(r, "correo_usuario");
+                long idReq = EnteroLargo(r, "id_requisito");
+                long? idOsR = EnteroLargoNulo(r, "id_os");
+                await r.NextResultAsync(ct);
+                var tecnicos = new List<(long, string, string?)>();
+                while (await r.ReadAsync(ct)) tecnicos.Add((EnteroLargo(r, "id_tecnico"), Texto(r, "nombre") ?? "", Texto(r, "numero_documento")));
+                return new RespuestaDto<PreparacionSolicitudContabilidadDto>(2, mensaje,
+                    new PreparacionSolicitudContabilidadDto(correo, requisito, idReq, numeroOs, idOsR, notaR, usuario, correoUsuario, tecnicos));
+            }, ct);
+
+    public Task<RespuestaDto<SolicitudContabilidadRegistradaDto>> RegistrarSolicitudContabilidadAsync(long idSolicitud, string? tecnicosJson, long idRequisito,
+                                                                                                     long? idOs, string? nota, string correoDestino, string? idMensaje,
+                                                                                                     long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<SolicitudContabilidadRegistradaDto>("SP_RegistrarSolicitudContabilidadSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",     idUsuario);
+                p.AddWithValue("p_id_solicitud",   idSolicitud);
+                p.AddWithValue("p_tecnicos",       Valor(tecnicosJson));
+                p.AddWithValue("p_id_requisito",   idRequisito);
+                p.AddWithValue("p_id_os",          Valor(idOs));
+                p.AddWithValue("p_nota",           Valor(nota));
+                p.AddWithValue("p_correo_destino", correoDestino);
+                p.AddWithValue("p_id_mensaje",     Valor(idMensaje));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<SolicitudContabilidadRegistradaDto>(2, mensaje, new SolicitudContabilidadRegistradaDto(EnteroLargo(r, "id_solicitud"), Entero(r, "n_envios")))
+                    : new RespuestaDto<SolicitudContabilidadRegistradaDto>(2, mensaje);
             }, ct);
 
     private static VersionDocSsomaDto LeerVersion(MySqlDataReader r) => new(

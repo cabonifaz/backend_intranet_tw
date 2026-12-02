@@ -394,6 +394,149 @@ public class OperacionSsomaCasoDeUso(ISsomaRepositorio repositorio, ExpedientesS
     }
 }
 
+/// <summary>
+/// HU-68 Excepción · HU-69 Solicitud a Contabilidad · HU-73 Envío al cliente y su ciclo de respuesta.
+/// Correos por Brevo (IEnviadorCorreo). Flujo de los envíos: el SP valida y devuelve los datos → se envía el correo →
+/// solo si salió, el SP registra (así un correo fallido no cambia el estado de la OS).
+/// </summary>
+public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen, IEnviadorCorreo correo)
+{
+    public const long MaxAdjuntosBytes = 15L * 1024 * 1024;
+    private const string Remitente = "Total Weight · SSOMA";
+
+    public Task<RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>> MotivosExcepcionAsync(long idUsuario, CancellationToken ct = default) =>
+        repositorio.ListarMotivosExcepcionAsync(idUsuario, ct);
+
+    public Task<RespuestaDto<ExcepcionAutorizadaDto>> AutorizarExcepcionAsync(long idOs, AutorizarExcepcionSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0) return Task.FromResult(new RespuestaDto<ExcepcionAutorizadaDto>(1, "Orden no encontrada."));
+        if (d is null || string.IsNullOrWhiteSpace(d.Motivo)) return Task.FromResult(new RespuestaDto<ExcepcionAutorizadaDto>(1, "Selecciona el motivo de la excepción."));
+        if (string.IsNullOrWhiteSpace(d.Sustento) || d.Sustento.Trim().Length < 10)
+            return Task.FromResult(new RespuestaDto<ExcepcionAutorizadaDto>(1, "El sustento debe tener al menos 10 caracteres."));
+        var reqs = d.RequisitosIncumplidos is { Count: > 0 }
+            ? System.Text.Json.JsonSerializer.Serialize(d.RequisitosIncumplidos.Select(x => new { idRequisito = x.IdRequisito, tipo = x.Tipo, nombre = x.Nombre }))
+            : null;
+        return repositorio.AutorizarExcepcionAsync(idOs, d.Motivo.Trim(), d.Sustento.Trim(), reqs, idUsuario, ct);
+    }
+
+    /// <summary>Envía la documentación al cliente por correo (con los documentos de proyecto adjuntos) y deja la OS en enviada_cliente.</summary>
+    public async Task<RespuestaDto<EnvioClienteRegistradoDto>> EnviarClienteAsync(long idOs, EnviarClienteSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        var destinatarios = (d?.Destinatarios ?? []).Where(x => !string.IsNullOrWhiteSpace(x.Email))
+            .Select(x => new DestinatarioEnvioSsomaDto { IdContacto = x.IdContacto, Email = x.Email!.Trim(), Nombre = x.Nombre?.Trim() })
+            .DistinctBy(x => x.Email!.ToLowerInvariant()).ToList();
+        if (destinatarios.Count == 0) return new(1, "Indica al menos un destinatario.");
+        if (destinatarios.Count > 10) return new(1, "Máximo 10 destinatarios.");
+        if (destinatarios.Any(x => !EsCorreo(x.Email))) return new(1, "Hay un correo de destinatario no válido.");
+        var mensaje = string.IsNullOrWhiteSpace(d?.Mensaje) ? null : d!.Mensaje!.Trim();
+        if (mensaje?.Length > 4000) return new(1, "El mensaje puede tener hasta 4000 caracteres.");
+        var docsIds  = (d?.DocsAdjuntos ?? []).Where(x => x > 0).Distinct().ToList();
+        var docsJson = System.Text.Json.JsonSerializer.Serialize(docsIds);
+
+        var prep = await repositorio.PrepararEnvioClienteAsync(idOs, docsJson, idUsuario, ct);
+        if (prep.IdTipoMensaje != 2 || prep.Datos is null) return new(prep.IdTipoMensaje, prep.Mensaje);
+        var p = prep.Datos;
+        if (p.Docs.Sum(x => x.TamanoBytes) > MaxAdjuntosBytes) return new(1, "Los adjuntos superan 15 MB: envía menos documentos.");
+
+        var adjuntos = new List<AdjuntoCorreoDto>();
+        foreach (var doc in p.Docs)
+        {
+            await using var s = await almacen.AbrirLecturaAsync(doc.Ruta, ct);
+            if (s is null) return new(1, $"No se encontró el archivo de «{doc.NombreArchivo}» en el almacenamiento.");
+            using var ms = new MemoryStream();
+            await s.CopyToAsync(ms, ct);
+            adjuntos.Add(new AdjuntoCorreoDto(doc.NombreArchivo, Convert.ToBase64String(ms.ToArray())));
+        }
+
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var asunto = $"Documentación SSOMA · {p.Tipo} {p.Numero} · Total Weight";
+        var lista  = p.Docs.Count == 0 ? "" :
+            "<p>Documentos adjuntos:</p><ul>" + string.Concat(p.Docs.Select(x => $"<li>{H(x.Requisito)}: {H(x.NombreArchivo)}</li>")) + "</ul>";
+        var html = $"<p>Estimados {H(p.RazonSocial)}:</p>" +
+                   (mensaje is null ? $"<p>Les compartimos la documentación SSOMA de la orden {H(p.Numero)} para su revisión y aprobación.</p>"
+                                    : $"<p>{H(mensaje).Replace("\n", "<br>")}</p>") +
+                   lista + $"<p>Quedamos atentos a su conformidad.</p><p>{H(p.Usuario)}<br>SSOMA · Total Weight</p>";
+        var texto = $"Estimados {p.RazonSocial}:\n\n{mensaje ?? $"Les compartimos la documentación SSOMA de la orden {p.Numero} para su revisión y aprobación."}\n\n" +
+                    string.Concat(p.Docs.Select(x => $"- {x.Requisito}: {x.NombreArchivo}\n")) + $"\n{p.Usuario}\nSSOMA · Total Weight";
+
+        var primero = destinatarios[0];
+        var envio = await correo.EnviarAsync(new MensajeCorreoDto(primero.Email!, primero.Nombre, asunto, html, texto,
+            ParaAdicionales: destinatarios.Skip(1).Select(x => new DestinatarioCorreoDto(x.Email!, x.Nombre)).ToList(),
+            ResponderA: EsCorreo(p.CorreoUsuario) ? p.CorreoUsuario : null, NombreResponderA: p.Usuario, NombreRemitente: Remitente,
+            Adjuntos: adjuntos), ct);
+        if (!envio.Enviado) return new(1, $"No se pudo enviar el correo al cliente: {envio.Error}. La orden no cambió de estado.");
+
+        var destJson = System.Text.Json.JsonSerializer.Serialize(destinatarios.Select(x => new { idContacto = x.IdContacto, email = x.Email, nombre = x.Nombre }));
+        return await repositorio.RegistrarEnvioClienteAsync(idOs, destJson, docsJson, mensaje, envio.IdMensaje, idUsuario, ct);
+    }
+
+    public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> AceptacionAsync(long idOs, AceptacionClienteSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Orden no encontrada."))
+            : repositorio.RegistrarRespuestaClienteAsync(idOs, "aceptacion", d?.FechaAceptacion is { } f ? DateOnly.FromDateTime(f) : null,
+                                                         d?.Nota, null, idUsuario, ct);
+
+    public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> ObservacionAsync(long idOs, ObservacionClienteSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0) return Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Orden no encontrada."));
+        if (d?.FechaObservacion is null) return Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Indica la fecha de la observación."));
+        var docs = System.Text.Json.JsonSerializer.Serialize((d.DocsObservados ?? []).Where(x => x > 0).Distinct());
+        return repositorio.RegistrarRespuestaClienteAsync(idOs, "observacion", DateOnly.FromDateTime(d.FechaObservacion.Value), d.Comentario, docs, idUsuario, ct);
+    }
+
+    public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> CancelarEnvioAsync(long idOs, CancelarEnvioSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Orden no encontrada."))
+            : repositorio.RegistrarRespuestaClienteAsync(idOs, "cancelacion", null, d?.Motivo, null, idUsuario, ct);
+
+    public Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> EnviosAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
+        idOs <= 0
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>(1, "Orden no encontrada."))
+            : repositorio.ListarEnviosClienteAsync(idOs, idUsuario, ct);
+
+    /// <summary>Nueva solicitud a Contabilidad (idSolicitud 0) o reenvío (idSolicitud > 0, se ignora d).</summary>
+    public async Task<RespuestaDto<SolicitudContabilidadRegistradaDto>> SolicitarContabilidadAsync(long idSolicitud, SolicitudContabilidadSsomaDto? d, long idUsuario,
+                                                                                                  CancellationToken ct = default)
+    {
+        string? tecnicosJson = null;
+        if (idSolicitud <= 0)
+        {
+            if (d is null || d.IdRequisito <= 0) return new(1, "Indica el requisito.");
+            var tecnicos = (d.Tecnicos ?? []).Where(x => x > 0).Distinct().ToList();
+            if (tecnicos.Count == 0) return new(1, "Indica al menos un técnico.");
+            tecnicosJson = System.Text.Json.JsonSerializer.Serialize(tecnicos);
+        }
+
+        var prep = await repositorio.PrepararSolicitudContabilidadAsync(Math.Max(idSolicitud, 0), tecnicosJson, d?.IdRequisito ?? 0,
+                                                                        d?.IdOs is > 0 ? d.IdOs : null, d?.Nota, idUsuario, ct);
+        if (prep.IdTipoMensaje != 2 || prep.Datos is null) return new(prep.IdTipoMensaje, prep.Mensaje);
+        var p = prep.Datos;
+
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var asunto = $"{(idSolicitud > 0 ? "Recordatorio: " : "")}Solicitud de documentos del personal · {p.Requisito}";
+        var filas  = string.Concat(p.Tecnicos.Select(t => $"<li>{H(t.Nombre)}{(string.IsNullOrWhiteSpace(t.Documento) ? "" : $" (DNI {H(t.Documento)})")}</li>"));
+        var html = $"<p>Hola:</p><p>SSOMA solicita el documento <b>{H(p.Requisito)}</b> de los siguientes técnicos:</p><ul>{filas}</ul>" +
+                   (p.NumeroOs is null ? "" : $"<p>Para la orden {H(p.NumeroOs)}.</p>") +
+                   (p.Nota is null ? "" : $"<p>Nota: {H(p.Nota)}</p>") +
+                   $"<p>Gracias.<br>{H(p.Usuario)}<br>SSOMA · Total Weight</p>";
+        var texto = $"SSOMA solicita el documento {p.Requisito} de los siguientes técnicos:\n" +
+                    string.Concat(p.Tecnicos.Select(t => $"- {t.Nombre}{(string.IsNullOrWhiteSpace(t.Documento) ? "" : $" (DNI {t.Documento})")}\n")) +
+                    (p.NumeroOs is null ? "" : $"\nPara la orden {p.NumeroOs}.\n") + (p.Nota is null ? "" : $"\nNota: {p.Nota}\n") +
+                    $"\n{p.Usuario}\nSSOMA · Total Weight";
+
+        var envio = await correo.EnviarAsync(new MensajeCorreoDto(p.CorreoDestino, "Contabilidad", asunto, html, texto,
+            ResponderA: EsCorreo(p.CorreoUsuario) ? p.CorreoUsuario : null, NombreResponderA: p.Usuario, NombreRemitente: Remitente), ct);
+        if (!envio.Enviado) return new(1, $"No se pudo enviar el correo a Contabilidad: {envio.Error}.");
+
+        return await repositorio.RegistrarSolicitudContabilidadAsync(Math.Max(idSolicitud, 0), tecnicosJson, p.IdRequisito, p.IdOs, p.Nota,
+                                                                     p.CorreoDestino, envio.IdMensaje, idUsuario, ct);
+    }
+
+    private static bool EsCorreo(string? v) =>
+        !string.IsNullOrWhiteSpace(v) && v.Length <= 150 && System.Text.RegularExpressions.Regex.IsMatch(v.Trim(), @"^[^@\s]+@[^@\s]+\.[^@\s]+$");
+}
+
 /// <summary>HU-47 — Matriz Cliente × Servicio (dueño Comercial). Validación completa en los SP.</summary>
 public class MatrizSsomaCasoDeUso(ISsomaRepositorio repositorio, MotorValidacionSsoma motor)
 {

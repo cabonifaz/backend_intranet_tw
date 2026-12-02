@@ -17,7 +17,7 @@ namespace TW.Intranet.API.Controllers;
 [ApiController]
 [Route("api/ssoma")]
 [Authorize]
-public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion) : ControllerBase
+public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion, FlujoClienteSsomaCasoDeUso flujo) : ControllerBase
 {
     private const long LimiteSubida = ExpedientesSsomaCasoDeUso.TamanoMaximoBytes + 1024 * 1024;
 
@@ -149,6 +149,76 @@ public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeU
     [HttpPut("os/{idOs:long}/tipo-servicio")]
     public async Task<IActionResult> AsignarTipoServicio(long idOs, [FromBody] AsignarTipoServicioSsomaDto? d, CancellationToken ct = default)
         => Responder(await operacion.AsignarTipoServicioAsync(idOs, d, IdUsuarioActual, ct));
+
+    // ══════════════════════ HU-68 Excepción ══════════════════════
+
+    /// <summary>Motivos de excepción (catálogo MOTIVO_EXCEPCION_SSOMA): codigo + nombre.</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("catalogo/motivos-excepcion")]
+    public async Task<IActionResult> MotivosExcepcion(CancellationToken ct = default)
+        => Responder(await flujo.MotivosExcepcionAsync(IdUsuarioActual, ct));
+
+    /// <summary>
+    /// Autoriza una excepción (solo desde pendiente_ssoma → habilitada_con_excepcion). Body: { motivo, sustento, requisitosIncumplidos:[{idRequisito,tipo,nombre}] }.
+    /// Inmutable. La OS igual debe enviarse y ser aceptada por el cliente.
+    /// </summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/excepcion")]
+    public async Task<IActionResult> Excepcion(long idOs, [FromBody] AutorizarExcepcionSsomaDto? d, CancellationToken ct = default)
+        => Responder(await flujo.AutorizarExcepcionAsync(idOs, d, IdUsuarioActual, ct));
+
+    // ══════════════════════ HU-69 Solicitud a Contabilidad ══════════════════════
+
+    /// <summary>Pide por correo a Contabilidad un documento personal. Body: { tecnicos:[idTecnico], idRequisito, nota?, idOs? }.</summary>
+    [RequierePermiso("ssoma_expediente_gestionar")]
+    [HttpPost("solicitud-contabilidad")]
+    public async Task<IActionResult> SolicitarContabilidad([FromBody] SolicitudContabilidadSsomaDto? d, CancellationToken ct = default)
+        => Responder(await flujo.SolicitarContabilidadAsync(0, d, IdUsuarioActual, ct));
+
+    /// <summary>Reenvía (recordatorio) una solicitud a Contabilidad.</summary>
+    [RequierePermiso("ssoma_expediente_gestionar")]
+    [HttpPost("solicitud-contabilidad/{id:long}/reenviar")]
+    public async Task<IActionResult> ReenviarSolicitudContabilidad(long id, CancellationToken ct = default)
+        => id <= 0 ? BadRequest(new RespuestaDto<object>(1, "Solicitud no encontrada."))
+                   : Responder(await flujo.SolicitarContabilidadAsync(id, null, IdUsuarioActual, ct));
+
+    // ══════════════════════ HU-73 Envío al cliente ══════════════════════
+
+    /// <summary>
+    /// Envía la documentación al cliente por correo (Brevo) con los documentos de proyecto adjuntos (máx. 15 MB) y deja la OS en enviada_cliente.
+    /// Body: { destinatarios:[{idContacto,email,nombre}], docsAdjuntos:[idDocProyecto], mensaje? }. Si el correo falla, la OS no cambia.
+    /// </summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/enviar-cliente")]
+    public async Task<IActionResult> EnviarCliente(long idOs, [FromBody] EnviarClienteSsomaDto? d, CancellationToken ct = default)
+        => Responder(await flujo.EnviarClienteAsync(idOs, d, IdUsuarioActual, ct));
+
+    /// <summary>El cliente aceptó: la OS pasa a aceptada_cliente (lista para programar). Body: { fechaAceptacion?, nota? }.</summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/respuesta-cliente/aceptacion")]
+    public async Task<IActionResult> Aceptacion(long idOs, [FromBody] AceptacionClienteSsomaDto? d, CancellationToken ct = default)
+        => Responder(await flujo.AceptacionAsync(idOs, d, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// El cliente observó: marca los documentos observados y la OS vuelve a pendiente_ssoma (se re-evalúa).
+    /// Body: { docsObservados:[idDocProyecto], comentario?, fechaObservacion }.
+    /// </summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/respuesta-cliente/observacion")]
+    public async Task<IActionResult> Observacion(long idOs, [FromBody] ObservacionClienteSsomaDto? d, CancellationToken ct = default)
+        => Responder(await flujo.ObservacionAsync(idOs, d, IdUsuarioActual, ct));
+
+    /// <summary>Cancela el envío activo: la OS vuelve a habilitada_ssoma o habilitada_con_excepcion. Body: { motivo }.</summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/cancelar-envio")]
+    public async Task<IActionResult> CancelarEnvio(long idOs, [FromBody] CancelarEnvioSsomaDto? d, CancellationToken ct = default)
+        => Responder(await flujo.CancelarEnvioAsync(idOs, d, IdUsuarioActual, ct));
+
+    /// <summary>Historial de envíos al cliente de la OS (todas las rondas) con sus respuestas.</summary>
+    [RequierePermiso("ssoma_os_ver")]
+    [HttpGet("os/{idOs:long}/envios")]
+    public async Task<IActionResult> Envios(long idOs, CancellationToken ct = default)
+        => Responder(await flujo.EnviosAsync(idOs, IdUsuarioActual, ct));
 
     private static bool TryFecha(string? v, out DateOnly? fecha)
     {

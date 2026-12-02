@@ -187,9 +187,101 @@ public record TecnicoHabilitadoSsomaDto(long IdTecnico, string Nombre, string? C
 /// <summary>Evento de la línea de tiempo. Payload: JSON con el contexto del evento.</summary>
 public record EventoSsomaDto(long IdEvento, string Tipo, long? IdUsuario, string? Usuario, DateTime RegistradoEn, string? Payload);
 
-/// <summary>Ficha SSOMA de la OS (también el Modal Detalle de la bandeja: Resumen = Cabecera, Requisitos detallados, Historial).</summary>
+/// <summary>
+/// Ficha SSOMA de la OS (también el Modal Detalle de la bandeja: Resumen = Cabecera, Requisitos detallados, Historial).
+/// Excepcion: la última autorizada (null si no hubo). EnvioActivo: el envío al cliente esperando respuesta (null si no hay).
+/// </summary>
 public record FichaSsomaOsDto(CabeceraFichaSsomaDto Cabecera, IReadOnlyList<RequisitoFichaSsomaDto> Requisitos,
-                              IReadOnlyList<TecnicoHabilitadoSsomaDto> TecnicosHabilitados, IReadOnlyList<EventoSsomaDto> Historial);
+                              IReadOnlyList<TecnicoHabilitadoSsomaDto> TecnicosHabilitados, IReadOnlyList<EventoSsomaDto> Historial,
+                              ExcepcionSsomaDto? Excepcion = null, EnvioActivoSsomaDto? EnvioActivo = null);
+
+// Fase 7 — HU-68 Excepción · HU-69 Solicitud a Contabilidad · HU-73 Envío al cliente.
+
+/// <summary>RequisitosIncumplidos: JSON [{idRequisito, tipo, nombre}].</summary>
+public record ExcepcionSsomaDto(long IdExcepcion, string Motivo, string Sustento, string? RequisitosIncumplidos, DateTime RegistradoEn, string? AutorizadoPor);
+
+/// <summary>Destinatarios: JSON [{idContacto, email, nombre}] · DocsAdjuntos: JSON [idDocProyecto].</summary>
+public record EnvioActivoSsomaDto(long IdEnvio, DateTime FechaEnvio, string? Destinatarios, string? DocsAdjuntos, string? EstadoPrevio, string? EnviadoPor);
+
+public record MotivoExcepcionSsomaDto(string Codigo, string Nombre);
+
+public class RequisitoIncumplidoDto
+{
+    public long    IdRequisito { get; set; }
+    public string? Tipo        { get; set; }
+    public string? Nombre      { get; set; }
+}
+
+public class AutorizarExcepcionSsomaDto
+{
+    /// <summary>Código o nombre del catálogo MOTIVO_EXCEPCION_SSOMA.</summary>
+    public string?                       Motivo                { get; set; }
+    public string?                       Sustento              { get; set; }
+    public List<RequisitoIncumplidoDto>? RequisitosIncumplidos { get; set; }
+}
+
+public record ExcepcionAutorizadaDto(long IdExcepcion, string EstadoSsoma);
+
+public class DestinatarioEnvioSsomaDto
+{
+    public long?   IdContacto { get; set; }
+    public string? Email      { get; set; }
+    public string? Nombre     { get; set; }
+}
+
+public class EnviarClienteSsomaDto
+{
+    public List<DestinatarioEnvioSsomaDto>? Destinatarios { get; set; }
+    /// <summary>id_doc_proyecto de la OS (vigentes y no observados) que se adjuntan al correo.</summary>
+    public List<long>?                      DocsAdjuntos  { get; set; }
+    public string?                          Mensaje       { get; set; }
+}
+
+public record EnvioClienteRegistradoDto(long IdEnvio, string EstadoSsoma);
+
+/// <summary>Datos que devuelve la preparación del envío (uso interno del back para armar el correo).</summary>
+public record PreparacionEnvioSsomaDto(string? Numero, string? Tipo, string? RazonSocial, string? Usuario, string? CorreoUsuario,
+                                       IReadOnlyList<DocAdjuntoEnvioSsomaDto> Docs);
+
+public record DocAdjuntoEnvioSsomaDto(long IdDocProyecto, string Ruta, string NombreArchivo, string? TipoContenido, long TamanoBytes, string? Requisito);
+
+public class AceptacionClienteSsomaDto
+{
+    public DateTime? FechaAceptacion { get; set; }
+    public string?   Nota            { get; set; }
+}
+
+public class ObservacionClienteSsomaDto
+{
+    public List<long>? DocsObservados   { get; set; }
+    public string?     Comentario       { get; set; }
+    public DateTime?   FechaObservacion { get; set; }
+}
+
+public class CancelarEnvioSsomaDto { public string? Motivo { get; set; } }
+
+public record RespuestaClienteSsomaRegistradaDto(long IdEnvio, string EstadoAnterior, string EstadoSsoma);
+
+/// <summary>Envío al cliente (una ronda) con su respuesta. Destinatarios, DocsAdjuntos y DocsObservados en JSON.</summary>
+public record EnvioClienteSsomaDto(long IdEnvio, DateTime FechaEnvio, string? Destinatarios, string? DocsAdjuntos, string? Mensaje,
+                                   string? EstadoPrevio, string EstadoRespuesta, string? FechaRespuesta, string? NotaRespuesta,
+                                   string? MotivoCancelacion, DateTime? RespondidoEn, string? EnviadoPor, string? RespondidoPor,
+                                   string? DocsObservados, string? ComentarioObservacion);
+
+public class SolicitudContabilidadSsomaDto
+{
+    public List<long>? Tecnicos    { get; set; }
+    public long        IdRequisito { get; set; }
+    public string?     Nota        { get; set; }
+    public long?       IdOs        { get; set; }
+}
+
+/// <summary>Datos que devuelve la preparación de la solicitud (uso interno del back para armar el correo).</summary>
+public record PreparacionSolicitudContabilidadDto(string CorreoDestino, string? Requisito, long IdRequisito, string? NumeroOs, long? IdOs,
+                                                  string? Nota, string? Usuario, string? CorreoUsuario,
+                                                  IReadOnlyList<(long Id, string Nombre, string? Documento)> Tecnicos);
+
+public record SolicitudContabilidadRegistradaDto(long IdSolicitud, int NEnvios);
 
 public record DocProyectoGuardadoDto(long IdDocProyecto, bool Reemplazo);
 

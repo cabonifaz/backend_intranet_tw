@@ -8,6 +8,7 @@
 --       empresa  → vigente | por_vencer | vencido | no_cargado (documento TW)
 --   4 técnicos habilitados (cumplen todos los requisitos personales de la celda)
 --   5 historial (ssoma_evento), del más reciente al más antiguo (últimos 200)
+--   6 última excepción autorizada (0 o 1 fila) · 7 envío al cliente esperando respuesta (0 o 1 fila)
 -- Sin registro SSOMA (OS anterior al nuevo M10): tiene_validacion = 0 y los conjuntos 3 a 5 vienen vacíos. Acción ssoma_os_ver.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerFichaSsomaOs;
@@ -121,6 +122,24 @@ proc: BEGIN
     WHERE  e.id_os = p_id_os
     ORDER BY e.registrado_en DESC, e.id_evento DESC
     LIMIT 200;
+
+    -- 6. Última excepción autorizada (0 o 1 fila)
+    SELECT x.id_excepcion, x.motivo, x.sustento, CAST(x.requisitos_incumplidos AS CHAR) AS requisitos_incumplidos, x.registrado_en,
+           NULLIF(TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))), '') AS autorizado_por
+    FROM   ssoma_excepcion x
+    LEFT JOIN usuario u ON u.id_usuario = x.id_usuario
+    WHERE  x.id_os = p_id_os
+    ORDER BY x.registrado_en DESC, x.id_excepcion DESC
+    LIMIT 1;
+
+    -- 7. Envío al cliente esperando respuesta (0 o 1 fila)
+    SELECT e.id_envio, e.fecha_envio, CAST(e.destinatarios AS CHAR) AS destinatarios, CAST(e.docs_adjuntos AS CHAR) AS docs_adjuntos,
+           e.estado_previo, NULLIF(TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))), '') AS enviado_por
+    FROM   ssoma_envio_cliente e
+    LEFT JOIN usuario u ON u.id_usuario = e.id_usuario
+    WHERE  e.id_os = p_id_os AND e.estado_respuesta = 'esperando'
+    ORDER BY e.id_envio DESC
+    LIMIT 1;
 END$$
 
 DELIMITER ;
