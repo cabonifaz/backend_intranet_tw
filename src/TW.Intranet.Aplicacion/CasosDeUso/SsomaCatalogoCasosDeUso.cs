@@ -29,34 +29,87 @@ public static class ReglasSsoma
 /// Motor de validación automática SSOMA (fase 5). Reemplaza al botón «Habilitar OS»: cada acción que afecta la validación
 /// re-evalúa las OS/OM afectadas. Un fallo del motor NUNCA anula la acción que lo disparó (ya quedó guardada):
 /// la siguiente re-validación o el job diario corrige el estado.
-/// Los eventos SignalR (ssoma.os_cambio_estado, ssoma.matriz_modificada…) se emitirán desde aquí en la fase 9.
+/// Cada transición emite ssoma.os_cambio_estado (y, al tocar la matriz, ssoma.matriz_modificada).
 /// </summary>
-public class MotorValidacionSsoma(ISsomaRepositorio repositorio)
+public class MotorValidacionSsoma(ISsomaRepositorio repositorio, INotificadorTiempoReal notificador)
 {
     /// <summary>Tras emitir o re-emitir una OS/OM.</summary>
-    public Task<RespuestaDto<CambioEstadoSsomaDto>> AlEmitirAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
-        repositorio.IniciarValidacionOsAsync(idOs, idUsuario, ct);
+    public async Task<RespuestaDto<CambioEstadoSsomaDto>> AlEmitirAsync(long idOs, long idUsuario, CancellationToken ct = default)
+    {
+        var r = await repositorio.IniciarValidacionOsAsync(idOs, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { EstadoNuevo: not null } c && c.EstadoAnterior != c.EstadoNuevo)
+            await notificador.SsomaOsCambioEstadoAsync(c, "emision");
+        return r;
+    }
 
-    public Task<RespuestaDto<RevalidacionSsomaDto>> PorCeldaAsync(long idCliente, long idTipoServicio, string causa, long idUsuario, CancellationToken ct = default) =>
-        repositorio.RevalidarAsync("celda", idCliente, idTipoServicio, causa, idUsuario, ct);
+    public async Task<RespuestaDto<RevalidacionSsomaDto>> PorCeldaAsync(long idCliente, long idTipoServicio, string causa, long idUsuario, CancellationToken ct = default)
+    {
+        var r = await Revalidar("celda", idCliente, idTipoServicio, causa, idUsuario, ct);
+        if (causa == "matriz" && r.IdTipoMensaje == 2)
+            await notificador.SsomaMatrizModificadaAsync(idCliente, idTipoServicio, r.Datos?.Cambios.Select(c => c.IdOs).ToList() ?? []);
+        return r;
+    }
 
-    public Task<RespuestaDto<RevalidacionSsomaDto>> PorClienteAsync(long idCliente, string causa, long idUsuario, CancellationToken ct = default) =>
-        repositorio.RevalidarAsync("cliente", idCliente, null, causa, idUsuario, ct);
+    public async Task<RespuestaDto<RevalidacionSsomaDto>> PorClienteAsync(long idCliente, string causa, long idUsuario, CancellationToken ct = default)
+    {
+        var r = await Revalidar("cliente", idCliente, null, causa, idUsuario, ct);
+        if (causa == "matriz" && r.IdTipoMensaje == 2)
+            await notificador.SsomaMatrizModificadaAsync(idCliente, null, r.Datos?.Cambios.Select(c => c.IdOs).ToList() ?? []);
+        return r;
+    }
 
     public Task<RespuestaDto<RevalidacionSsomaDto>> PorRequisitoAsync(long idRequisito, string causa, long idUsuario, CancellationToken ct = default) =>
-        repositorio.RevalidarAsync("requisito", idRequisito, null, causa, idUsuario, ct);
+        Revalidar("requisito", idRequisito, null, causa, idUsuario, ct);
 
     public Task<RespuestaDto<RevalidacionSsomaDto>> PorOsAsync(long idOs, string causa, long idUsuario, CancellationToken ct = default) =>
-        repositorio.RevalidarAsync("os", idOs, null, causa, idUsuario, ct);
+        Revalidar("os", idOs, null, causa, idUsuario, ct);
 
     /// <summary>Todas las OS con registro SSOMA activo (job diario de vencimientos).</summary>
     public Task<RespuestaDto<RevalidacionSsomaDto>> TodasAsync(string causa, CancellationToken ct = default) =>
-        repositorio.RevalidarAsync("todas", null, null, causa, 0, ct);
+        Revalidar("todas", null, null, causa, 0, ct);
+
+    /// <summary>Emite ssoma.os_cambio_estado por un cambio hecho fuera del motor (excepción, envío, respuesta del cliente).</summary>
+    public Task NotificarCambioAsync(long idOs, string? estadoAnterior, string? estadoNuevo, string causa) =>
+        estadoAnterior == estadoNuevo
+            ? Task.CompletedTask
+            : notificador.SsomaOsCambioEstadoAsync(new CambioEstadoSsomaDto(idOs, null, null, estadoAnterior, estadoNuevo, false), causa);
+
+    /// <summary>ssoma.requisito_actualizado: se subió o reemplazó un documento de proyecto de la OS.</summary>
+    public Task NotificarRequisitoActualizadoAsync(long idOs) => notificador.SsomaRequisitoActualizadoAsync(idOs);
+
+    private async Task<RespuestaDto<RevalidacionSsomaDto>> Revalidar(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct)
+    {
+        var r = await repositorio.RevalidarAsync(alcance, id, id2, causa, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is not null)
+            foreach (var c in r.Datos.Cambios)
+                await notificador.SsomaOsCambioEstadoAsync(c, causa);
+        return r;
+    }
 
     public Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
         idOs <= 0
             ? Task.FromResult(new RespuestaDto<ValidacionSsomaOsDto>(1, "Orden no encontrada."))
             : repositorio.ObtenerValidacionOsAsync(idOs, idUsuario, ct);
+}
+
+/// <summary>
+/// Job diario de vencimientos (fase 9): notificaciones de «por vencer» y «vencido» (SP), re-validación de todas las OS en validación
+/// (causa vencimiento) y eventos ssoma.doc_vencido + ssoma.os_cambio_estado. Corre una sola vez por día (lo garantiza el SP).
+/// </summary>
+public class ProcesarVencimientosSsomaCasoDeUso(ISsomaRepositorio repositorio, MotorValidacionSsoma motor, INotificadorTiempoReal notificador)
+{
+    public async Task<RespuestaDto<JobVencimientosSsomaDto>> EjecutarAsync(bool forzar = false, CancellationToken ct = default)
+    {
+        var r = await repositorio.ProcesarVencimientosAsync(forzar, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null || r.Datos.YaEjecutado) return r;
+
+        var reval = await motor.TodasAsync("vencimiento", ct);
+        var cambiaron = reval.Datos?.Cambios.Select(c => c.IdOs).ToList() ?? [];
+        foreach (var (origen, idDoc) in r.Datos.Vencidos)
+            await notificador.SsomaDocVencidoAsync(idDoc, origen, cambiaron);
+
+        return new(2, r.Mensaje, r.Datos with { NOsReevaluadas = reval.Datos?.NEvaluadas ?? 0, NOsCambiaron = reval.Datos?.NCambios ?? 0 });
+    }
 }
 
 /// <summary>HU-46 — Catálogo de requisitos SSOMA (dueño Comercial). La validación completa está en SP_GuardarRequisitoSsoma; aquí solo la de forma.</summary>
@@ -367,7 +420,11 @@ public class OperacionSsomaCasoDeUso(ISsomaRepositorio repositorio, ExpedientesS
 
         var r = await archivos.GuardarYRegistrarAsync(archivo!, $"ssoma/os/{idOs}/{idRequisito}", (ruta, nombre, tipo) =>
             repositorio.GuardarDocProyectoAsync(idOs, idRequisito, ruta, nombre, tipo, archivo!.TamanoBytes, fechaEmision, fechaVencimiento, false, idUsuario, ct), ct);
-        if (r.IdTipoMensaje == 2) await motor.PorOsAsync(idOs, "doc_proyecto", idUsuario, ct);
+        if (r.IdTipoMensaje == 2)
+        {
+            await motor.PorOsAsync(idOs, "doc_proyecto", idUsuario, ct);
+            await motor.NotificarRequisitoActualizadoAsync(idOs);
+        }
         return r;
     }
 
@@ -399,7 +456,8 @@ public class OperacionSsomaCasoDeUso(ISsomaRepositorio repositorio, ExpedientesS
 /// Correos por Brevo (IEnviadorCorreo). Flujo de los envíos: el SP valida y devuelve los datos → se envía el correo →
 /// solo si salió, el SP registra (así un correo fallido no cambia el estado de la OS).
 /// </summary>
-public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen, IEnviadorCorreo correo)
+public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen, IEnviadorCorreo correo,
+                                        MotorValidacionSsoma motor, INotificadorTiempoReal notificador)
 {
     public const long MaxAdjuntosBytes = 15L * 1024 * 1024;
     private const string Remitente = "Total Weight · SSOMA";
@@ -407,16 +465,17 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
     public Task<RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>> MotivosExcepcionAsync(long idUsuario, CancellationToken ct = default) =>
         repositorio.ListarMotivosExcepcionAsync(idUsuario, ct);
 
-    public Task<RespuestaDto<ExcepcionAutorizadaDto>> AutorizarExcepcionAsync(long idOs, AutorizarExcepcionSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    public async Task<RespuestaDto<ExcepcionAutorizadaDto>> AutorizarExcepcionAsync(long idOs, AutorizarExcepcionSsomaDto? d, long idUsuario, CancellationToken ct = default)
     {
-        if (idOs <= 0) return Task.FromResult(new RespuestaDto<ExcepcionAutorizadaDto>(1, "Orden no encontrada."));
-        if (d is null || string.IsNullOrWhiteSpace(d.Motivo)) return Task.FromResult(new RespuestaDto<ExcepcionAutorizadaDto>(1, "Selecciona el motivo de la excepción."));
-        if (string.IsNullOrWhiteSpace(d.Sustento) || d.Sustento.Trim().Length < 10)
-            return Task.FromResult(new RespuestaDto<ExcepcionAutorizadaDto>(1, "El sustento debe tener al menos 10 caracteres."));
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        if (d is null || string.IsNullOrWhiteSpace(d.Motivo)) return new(1, "Selecciona el motivo de la excepción.");
+        if (string.IsNullOrWhiteSpace(d.Sustento) || d.Sustento.Trim().Length < 10) return new(1, "El sustento debe tener al menos 10 caracteres.");
         var reqs = d.RequisitosIncumplidos is { Count: > 0 }
             ? System.Text.Json.JsonSerializer.Serialize(d.RequisitosIncumplidos.Select(x => new { idRequisito = x.IdRequisito, tipo = x.Tipo, nombre = x.Nombre }))
             : null;
-        return repositorio.AutorizarExcepcionAsync(idOs, d.Motivo.Trim(), d.Sustento.Trim(), reqs, idUsuario, ct);
+        var r = await repositorio.AutorizarExcepcionAsync(idOs, d.Motivo.Trim(), d.Sustento.Trim(), reqs, idUsuario, ct);
+        if (r.IdTipoMensaje == 2) await motor.NotificarCambioAsync(idOs, "pendiente_ssoma", "habilitada_con_excepcion", "excepcion");
+        return r;
     }
 
     /// <summary>Envía la documentación al cliente por correo (con los documentos de proyecto adjuntos) y deja la OS en enviada_cliente.</summary>
@@ -468,27 +527,44 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
         if (!envio.Enviado) return new(1, $"No se pudo enviar el correo al cliente: {envio.Error}. La orden no cambió de estado.");
 
         var destJson = System.Text.Json.JsonSerializer.Serialize(destinatarios.Select(x => new { idContacto = x.IdContacto, email = x.Email, nombre = x.Nombre }));
-        return await repositorio.RegistrarEnvioClienteAsync(idOs, destJson, docsJson, mensaje, envio.IdMensaje, idUsuario, ct);
+        var r = await repositorio.RegistrarEnvioClienteAsync(idOs, destJson, docsJson, mensaje, envio.IdMensaje, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } e)
+        {
+            await notificador.SsomaEnvioClienteAsync(idOs, e.IdEnvio);
+            await motor.NotificarCambioAsync(idOs, null, "enviada_cliente", "envio_cliente");
+        }
+        return r;
     }
 
     public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> AceptacionAsync(long idOs, AceptacionClienteSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
         idOs <= 0
             ? Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Orden no encontrada."))
-            : repositorio.RegistrarRespuestaClienteAsync(idOs, "aceptacion", d?.FechaAceptacion is { } f ? DateOnly.FromDateTime(f) : null,
-                                                         d?.Nota, null, idUsuario, ct);
+            : ResponderAsync(idOs, "aceptacion", d?.FechaAceptacion is { } f ? DateOnly.FromDateTime(f) : null, d?.Nota, null, idUsuario, ct);
 
     public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> ObservacionAsync(long idOs, ObservacionClienteSsomaDto? d, long idUsuario, CancellationToken ct = default)
     {
         if (idOs <= 0) return Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Orden no encontrada."));
         if (d?.FechaObservacion is null) return Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Indica la fecha de la observación."));
         var docs = System.Text.Json.JsonSerializer.Serialize((d.DocsObservados ?? []).Where(x => x > 0).Distinct());
-        return repositorio.RegistrarRespuestaClienteAsync(idOs, "observacion", DateOnly.FromDateTime(d.FechaObservacion.Value), d.Comentario, docs, idUsuario, ct);
+        return ResponderAsync(idOs, "observacion", DateOnly.FromDateTime(d.FechaObservacion.Value), d.Comentario, docs, idUsuario, ct);
     }
 
     public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> CancelarEnvioAsync(long idOs, CancelarEnvioSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
         idOs <= 0
             ? Task.FromResult(new RespuestaDto<RespuestaClienteSsomaRegistradaDto>(1, "Orden no encontrada."))
-            : repositorio.RegistrarRespuestaClienteAsync(idOs, "cancelacion", null, d?.Motivo, null, idUsuario, ct);
+            : ResponderAsync(idOs, "cancelacion", null, d?.Motivo, null, idUsuario, ct);
+
+    private async Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> ResponderAsync(long idOs, string accion, DateOnly? fecha, string? texto, string? docs,
+                                                                                       long idUsuario, CancellationToken ct)
+    {
+        var r = await repositorio.RegistrarRespuestaClienteAsync(idOs, accion, fecha, texto, docs, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } x)
+        {
+            await notificador.SsomaRespuestaClienteAsync(idOs, accion);
+            await motor.NotificarCambioAsync(idOs, x.EstadoAnterior, x.EstadoSsoma, accion == "cancelacion" ? "cancelacion_envio" : accion + "_cliente");
+        }
+        return r;
+    }
 
     public Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> EnviosAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
         idOs <= 0

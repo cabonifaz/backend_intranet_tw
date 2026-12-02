@@ -904,6 +904,23 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 return new RespuestaDto<TimelineSsomaDto>(2, mensaje, new TimelineSsomaDto(cab, total, pagina, tamano, eventos));
             }, ct);
 
+    // ══════════════════════ Job diario de vencimientos ══════════════════════
+
+    public Task<RespuestaDto<JobVencimientosSsomaDto>> ProcesarVencimientosAsync(bool forzar, CancellationToken ct) =>
+        EjecutarAsync<JobVencimientosSsomaDto>("SP_ProcesarVencimientosSsoma",
+            p => p.AddWithValue("p_forzar", Bit(forzar)),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                bool ya = true; int npv = 0, nv = 0, nn = 0;
+                if (await r.ReadAsync(ct)) { ya = Booleano(r, "ya_ejecutado"); npv = Entero(r, "n_por_vencer"); nv = Entero(r, "n_vencidos"); nn = Entero(r, "n_notificaciones"); }
+                var vencidos = new List<(string, long)>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        if (!EsNulo(r, "id_doc")) vencidos.Add((Texto(r, "origen") ?? "", EnteroLargo(r, "id_doc")));
+                return new RespuestaDto<JobVencimientosSsomaDto>(2, mensaje, new JobVencimientosSsomaDto(ya, npv, nv, nn, vencidos));
+            }, ct);
+
     private static VersionDocSsomaDto LeerVersion(MySqlDataReader r) => new(
         EnteroLargo(r, "id_version"), Entero(r, "version"), Texto(r, "nombre_archivo") ?? "", Texto(r, "tipo_contenido"),
         EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"), Texto(r, "motivo"),

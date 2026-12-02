@@ -14,6 +14,14 @@ public static class EventosTiempoReal
     public const string OsEmitida               = "os.emitida";
     public const string OsEstadoCambiado        = "os.estado_cambiado";
     public const string PrecotizacionRecibida   = "precotizacion.recibida";
+
+    // M10 SSOMA (refactor 01/12/2026) — nombres pedidos por el front (§7 del pedido de Jazir)
+    public const string SsomaOsCambioEstado       = "ssoma.os_cambio_estado";
+    public const string SsomaRequisitoActualizado = "ssoma.requisito_actualizado";
+    public const string SsomaMatrizModificada     = "ssoma.matriz_modificada";
+    public const string SsomaDocVencido           = "ssoma.doc_vencido";
+    public const string SsomaEnvioCliente         = "ssoma.envio_cliente";
+    public const string SsomaRespuestaCliente     = "ssoma.respuesta_cliente";
 }
 
 /// <summary>
@@ -25,13 +33,13 @@ public static class GruposTiempoReal
 {
     /// <summary>Acciones (tabla_maestra 88) que dan un grupo permiso_{accion}: las bandejas que se refrescan con eventos de dominio.</summary>
     public static readonly IReadOnlyList<string> AccionesConGrupo =
-        ["oc_bandeja", "propuesta_vb_bandeja", "os_bandeja", "os_bandeja_operaciones", "precot_ver"];
+        ["oc_bandeja", "propuesta_vb_bandeja", "os_bandeja", "os_bandeja_operaciones", "precot_ver", "ssoma_os_ver", "ssoma_catalogo_ver"];
 
     /// <summary>Entidades a las que el front se puede suscribir y las acciones que permiten verlas (basta una).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> EntidadesSuscribibles = new Dictionary<string, string[]>
     {
         ["oc"]        = ["oc_bandeja"],
-        ["os"]        = ["os_bandeja", "os_bandeja_operaciones"],
+        ["os"]        = ["os_bandeja", "os_bandeja_operaciones", "ssoma_os_ver"],
         ["propuesta"] = ["propuesta_ver", "propuesta_vb_bandeja"],
     };
 
@@ -68,6 +76,26 @@ public record OsEventoDto(long IdOs, string Numero, string? Tipo, string Estado,
 
 /// <summary>precotizacion.recibida → permiso_precot_ver.</summary>
 public record PrecotizacionEventoDto(long IdPrecotizacion, string Numero, string Estado, long IdInforme);
+
+// ── M10 SSOMA → permiso_ssoma_os_ver + permiso_os_bandeja_operaciones + os_{idOs} ──
+
+/// <summary>ssoma.os_cambio_estado: transición del estado SSOMA (automática o manual). Alerta = enviada al cliente y dejó de cumplir.</summary>
+public record SsomaOsCambioEstadoEventoDto(long IdOs, string? Numero, string? EstadoAnterior, string? EstadoNuevo, string Causa, bool Alerta);
+
+/// <summary>ssoma.requisito_actualizado: se subió o reemplazó un documento de proyecto de la OS.</summary>
+public record SsomaRequisitoActualizadoEventoDto(long IdOs);
+
+/// <summary>ssoma.matriz_modificada: se guardó una celda (o se copió la matriz). OsAfectadas: las que cambiaron de estado.</summary>
+public record SsomaMatrizModificadaEventoDto(long IdCliente, long? IdTipoServicio, List<long> OsAfectadas);
+
+/// <summary>ssoma.doc_vencido (job diario). Tipo: tecnico · tw · homologacion. OsAfectadas: las que cambiaron de estado ese día.</summary>
+public record SsomaDocVencidoEventoDto(long IdDoc, string Tipo, List<long> OsAfectadas);
+
+/// <summary>ssoma.envio_cliente: se envió la documentación al cliente.</summary>
+public record SsomaEnvioClienteEventoDto(long IdOs, long IdEnvio);
+
+/// <summary>ssoma.respuesta_cliente. Tipo: aceptacion · observacion · cancelacion.</summary>
+public record SsomaRespuestaClienteEventoDto(long IdOs, string Tipo);
 
 /// <summary>Notificación nueva detectada por el worker de tiempo real (una fila por destinatario).</summary>
 public record NotificacionNuevaDto(long IdUsuarioDestino, FilaNotificacionDto Fila, int NoLeidas);

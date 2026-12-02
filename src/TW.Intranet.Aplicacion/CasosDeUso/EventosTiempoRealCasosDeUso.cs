@@ -33,6 +33,37 @@ public static class EventosTiempoRealCasosDeUso
         => n.EnviarAGruposAsync(GruposVb(d.IdPropuesta), EventosTiempoReal.VbResuelto,
                                 new VbEventoDto(d.IdPropuesta, null, d.Estado, d.EstadoVb, accion), CancellationToken.None);
 
+    // ── M10 SSOMA ──
+
+    private static readonly string[] GruposSsomaBase =
+        [GruposTiempoReal.Permiso("ssoma_os_ver"), GruposTiempoReal.Permiso("os_bandeja_operaciones")];
+
+    private static IEnumerable<string> GruposSsomaOs(long idOs) => [.. GruposSsomaBase, GruposTiempoReal.Entidad("os", idOs)];
+
+    public static Task SsomaOsCambioEstadoAsync(this INotificadorTiempoReal n, CambioEstadoSsomaDto c, string causa)
+        => n.EnviarAGruposAsync(GruposSsomaOs(c.IdOs), EventosTiempoReal.SsomaOsCambioEstado,
+                                new SsomaOsCambioEstadoEventoDto(c.IdOs, c.Numero, c.EstadoAnterior, c.EstadoNuevo, causa, c.Alerta), CancellationToken.None);
+
+    public static Task SsomaRequisitoActualizadoAsync(this INotificadorTiempoReal n, long idOs)
+        => n.EnviarAGruposAsync(GruposSsomaOs(idOs), EventosTiempoReal.SsomaRequisitoActualizado,
+                                new SsomaRequisitoActualizadoEventoDto(idOs), CancellationToken.None);
+
+    public static Task SsomaMatrizModificadaAsync(this INotificadorTiempoReal n, long idCliente, long? idTipoServicio, List<long> osAfectadas)
+        => n.EnviarAGruposAsync([.. GruposSsomaBase, GruposTiempoReal.Permiso("ssoma_catalogo_ver")], EventosTiempoReal.SsomaMatrizModificada,
+                                new SsomaMatrizModificadaEventoDto(idCliente, idTipoServicio, osAfectadas), CancellationToken.None);
+
+    public static Task SsomaDocVencidoAsync(this INotificadorTiempoReal n, long idDoc, string tipo, List<long> osAfectadas)
+        => n.EnviarAGruposAsync(GruposSsomaBase, EventosTiempoReal.SsomaDocVencido,
+                                new SsomaDocVencidoEventoDto(idDoc, tipo, osAfectadas), CancellationToken.None);
+
+    public static Task SsomaEnvioClienteAsync(this INotificadorTiempoReal n, long idOs, long idEnvio)
+        => n.EnviarAGruposAsync(GruposSsomaOs(idOs), EventosTiempoReal.SsomaEnvioCliente,
+                                new SsomaEnvioClienteEventoDto(idOs, idEnvio), CancellationToken.None);
+
+    public static Task SsomaRespuestaClienteAsync(this INotificadorTiempoReal n, long idOs, string tipo)
+        => n.EnviarAGruposAsync(GruposSsomaOs(idOs), EventosTiempoReal.SsomaRespuestaCliente,
+                                new SsomaRespuestaClienteEventoDto(idOs, tipo), CancellationToken.None);
+
     public static Task OsEmitidaAsync(this INotificadorTiempoReal n, OrdenServicioGuardadaDto d, bool reemitida)
         => n.EnviarAGruposAsync(GruposOs(d.IdOs), EventosTiempoReal.OsEmitida,
                                 new OsEventoDto(d.IdOs, d.Numero, d.Tipo, d.Estado, reemitida), CancellationToken.None);

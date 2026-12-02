@@ -586,6 +586,9 @@ builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expedient
 builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
 builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo
+builder.Services.AddScoped<ProcesarVencimientosSsomaCasoDeUso>();
+// Job diario de vencimientos SSOMA (SsomaVencimientos:Habilitado / Hora, por defecto 00:30 Lima)
+builder.Services.AddHostedService<TW.Intranet.API.Configuracion.SsomaVencimientosWorker>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Procedimientos (HU-87) ───────────────────────
 builder.Services.AddScoped<IProcedimientosRepositorio, ProcedimientosRepositorio>();

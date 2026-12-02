@@ -72,5 +72,8 @@ public interface ISsomaRepositorio
     Task<RespuestaDto<VencimientosSsomaDto>> ListarVencimientosAsync(string? origen, string? criticidad, string? busqueda, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<TimelineSsomaDto>> ListarTimelineAsync(long idOs, string? tipo, int pagina, int tamano, long idUsuario, CancellationToken ct);
 
+    // Job diario de vencimientos (forzar = ignora la marca del día)
+    Task<RespuestaDto<JobVencimientosSsomaDto>> ProcesarVencimientosAsync(bool forzar, CancellationToken ct);
+
     Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct);
 }

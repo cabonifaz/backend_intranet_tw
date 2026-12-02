@@ -298,6 +298,12 @@ public record VencimientosSsomaDto(ResumenVencimientosSsomaDto Resumen, IReadOnl
 
 public record CabeceraTimelineSsomaDto(string? Numero, string? Tipo, string? RazonSocial, string? EstadoSsoma);
 
+// Fase 9 — Job diario de vencimientos.
+
+/// <summary>Resultado del job diario. YaEjecutado: ya corrió hoy (o lo corre otra instancia). Vencidos: documentos que vencieron ayer.</summary>
+public record JobVencimientosSsomaDto(bool YaEjecutado, int NPorVencer, int NVencidos, int NNotificaciones, IReadOnlyList<(string Origen, long IdDoc)> Vencidos,
+                                      int NOsReevaluadas = 0, int NOsCambiaron = 0);
+
 public record TimelineSsomaDto(CabeceraTimelineSsomaDto Cabecera, int Total, int Pagina, int Tamano, IReadOnlyList<EventoSsomaDto> Eventos);
 
 public record DocProyectoGuardadoDto(long IdDocProyecto, bool Reemplazo);
