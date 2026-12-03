@@ -4,7 +4,7 @@
 --   Supervisor y administrador (con os_guardar) editan directamente, sin solicitud (queda en la auditoría como edición directa).
 --   p_id_os = 0: crea la orden desde la propuesta aceptada p_id_propuesta. Una propuesta puede ejecutarse en varias
 --     OS/OM (los equipos se dividen en lotes) mientras le queden equipos cotizados sin OS/OM activa.
---   p_datos: { idContacto, idTipoServicio (TIPO_SERVICIO, para la matriz SSOMA; opcional por ahora), fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
+--   p_datos: { idContacto, idTipoServicio (TIPO_SERVICIO, para la matriz SSOMA; opcional por ahora; si no viene, 1 = Mantenimiento Preventivo), fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
 --              certRazonSocial, certRuc, certDireccion, certContacto (solo OM; editables solo si es tercerizado) }
 --   p_conceptos: [{ idSuministro, alcance?, idOsConcepto?, idItem? }]  (idItem = línea de la propuesta, #4435)  suministros de clase servicio, sin precios, en orden. Se
 --     admite el mismo suministro varias veces (otro alcance = otro concepto). Sin alcance, se toma el del concepto
@@ -346,7 +346,7 @@ proc: BEGIN
         SELECT v_numero, v_tipo, FN_ExpedienteDePropuesta(p.id_propuesta), p.id_propuesta, p.id_requerimiento, p.id_cliente,
                p.id_sede, v_contacto, v_resp, 'emitida', v_desde, v_hasta, v_obs, v_tercero,
                v_c_razon, v_c_ruc, v_c_dir, v_c_cont, 0, NOW(), p_id_usuario, NOW(), NOW(), p_id_usuario,
-               v_tipo_serv
+               IFNULL(v_tipo_serv, 1)  -- Workaround demo 03/12/2026: sin tipo → 1 (Mantenimiento Preventivo)
         FROM propuesta_comercial p WHERE p.id_propuesta = v_id_prop;
         SET v_id_os = LAST_INSERT_ID();
     ELSE
@@ -359,7 +359,7 @@ proc: BEGIN
             cert_ruc               = v_c_ruc,
             cert_direccion         = v_c_dir,
             cert_contacto          = v_c_cont,
-            id_tipo_servicio       = IFNULL(v_tipo_serv, id_tipo_servicio),
+            id_tipo_servicio       = COALESCE(v_tipo_serv, id_tipo_servicio, 1),  -- Workaround demo: 1 = Mantenimiento Preventivo
             id_expediente          = IFNULL(id_expediente, FN_ExpedienteDePropuesta(v_id_prop)),
             estado                 = IF(estado = 'borrador', 'emitida', estado),
             fecha_emision          = IFNULL(fecha_emision, NOW()),
