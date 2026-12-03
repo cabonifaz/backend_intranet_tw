@@ -71,7 +71,7 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
                   + "Aprueba si se ven las pesas o el instrumento patrón junto al equipo en prueba. Rechaza si no hay pesas ni instrumento patrón, o si el equipo está desarmado.",
         "final" => "Evidencia: ESTADO FINAL del equipo, terminado el trabajo. Referencia aprobada: la misma vista general de la foto inicial pero con el equipo ARMADO, CERRADO y en su lugar, ordenado y sin partes sueltas. "
                  + "Aprueba si se ve el equipo entero, cerrado y ordenado. Rechaza si sigue abierto o desarmado, si hay partes o herramientas sueltas sobre él o si es un acercamiento que no muestra el equipo completo.",
-        "informe" => "Evidencia: FOTO DEL INFORME A MANO. Referencia aprobada: la hoja del formato de campo, escrita a mano por el técnico, tomada de frente y completa, apoyada en una superficie o sobre una tablilla. "
+        "informe" => "Evidencia: FOTO DEL INFORME A MANO. Referencia aprobada: una hoja de informe de servicio llenada a mano por el técnico (el formato de campo u otro; el diseño puede variar), tomada de frente y completa, apoyada en una superficie o sobre una tablilla. "
                    + "Aprueba solo si el texto es legible, la hoja completa está en el encuadre y se ve la firma del técnico. "
                    + "Llena datos.legibilidad (BUENA, REGULAR o MALA), datos.hojaCompleta y datos.firmaVisible.",
         "encendido" => "Evidencia: CUADRO DE UN MICROVIDEO DEL ENCENDIDO del equipo. Aprueba si se ve el display o indicador de la balanza encendido. "

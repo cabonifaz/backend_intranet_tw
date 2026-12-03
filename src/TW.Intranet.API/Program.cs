@@ -320,6 +320,10 @@ builder.Services.AddScoped<RegistrarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<QuitarEvidenciaAdicionalMovilCasoDeUso>();
 builder.Services.AddScoped<ForzarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoEvidenciaMovilCasoDeUso>();
+// App Mobile: lectura con IA de la foto del informe a mano (propone Variables ambientales y Ensayos; el técnico revisa y guarda)
+builder.Services.AddScoped<IInformeFisicoMovilRepositorio, InformeFisicoMovilRepositorio>();
+builder.Services.AddScoped<LeerInformeFisicoMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerLecturaInformeFisicoMovilCasoDeUso>();
 // App Mobile HU-15 / HU-16 — cabecera del informe (Datos · Detalle Serv. · Observación y pruebas) y Hard Stop de cierre del trabajo en el equipo
 builder.Services.AddScoped<IInformeEquipoMovilRepositorio, InformeEquipoMovilRepositorio>();
 builder.Services.AddScoped<ObtenerCabeceraInformeMovilCasoDeUso>();
@@ -329,6 +333,8 @@ builder.Services.AddScoped<ValidarCierreEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarInformeEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarPreInformeMovilCasoDeUso>();
 builder.Services.AddSingleton<IGeneradorPreInformePdf, GeneradorPreInformePdf>();
+builder.Services.AddScoped<GenerarFormatoCampoMovilCasoDeUso>();
+builder.Services.AddSingleton<IGeneradorFormatoCampoPdf, GeneradorFormatoCampoPdf>();
 // HU-55 — registrar el informe de un equipo desde la intranet (en nombre del técnico). Reutiliza los casos de uso móviles registrados arriba y abajo.
 builder.Services.AddScoped<IRegistroInformeIntranetRepositorio, RegistroInformeIntranetRepositorio>();
 builder.Services.AddScoped<IEnvioDiferidoMovilRepositorio, EnvioDiferidoMovilRepositorio>();
@@ -571,6 +577,19 @@ builder.Services.AddScoped<ObtenerSuministroPorIdCasoDeUso>();
 builder.Services.AddScoped<GuardarSuministroCasoDeUso>();
 builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 
+// M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos
+builder.Services.AddScoped<ISsomaRepositorio, SsomaRepositorio>();
+builder.Services.AddScoped<MotorValidacionSsoma>();           // Motor de validación automática (fase 5)
+builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
+builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
+builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expediente Técnico · HU-66 Expediente TW
+builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
+builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
+builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo
+builder.Services.AddScoped<ProcesarVencimientosSsomaCasoDeUso>();
+// Job diario de vencimientos SSOMA (SsomaVencimientos:Habilitado / Hora, por defecto 00:30 Lima)
+builder.Services.AddHostedService<TW.Intranet.API.Configuracion.SsomaVencimientosWorker>();
+
 // ── INYECCIÓN DE DEPENDENCIAS — Procedimientos (HU-87) ───────────────────────
 builder.Services.AddScoped<IProcedimientosRepositorio, ProcedimientosRepositorio>();
 builder.Services.AddScoped<ObtenerProcedimientosCasoDeUso>();
@@ -740,6 +759,13 @@ if (configuracionGemini.Configurado)
         c.Timeout     = TimeSpan.FromSeconds(configuracionGemini.TimeoutSegundos);
         c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     });
+    // App Mobile: lectura del informe a mano (hasta 4 hojas en una consulta: mínimo 60 s)
+    builder.Services.AddHttpClient<ILectorInformeFisicoIa, GeminiLectorInformeFisico>(c =>
+    {
+        c.BaseAddress = new Uri(configuracionGemini.UrlBase);
+        c.Timeout     = TimeSpan.FromSeconds(Math.Max(60, configuracionGemini.TimeoutSegundos));
+        c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    });
     // App Mobile HU-19: Asistente IA y Procedimientos. Lee PDF y puede tardar más: mínimo 90 s. Modelo propio opcional: Gemini__ModeloAsistente.
     builder.Services.AddSingleton(new ConfiguracionAsistenteGemini(seccionGemini["ModeloAsistente"]));
     builder.Services.AddHttpClient<IAsistenteManuales, GeminiAsistenteManuales>(c =>
@@ -755,6 +781,7 @@ else
     builder.Services.AddSingleton<IAsistenteIaEquipos, AsistenteIaEquiposNoConfigurado>();
     builder.Services.AddSingleton<IValidadorEvidenciaIa, ValidadorEvidenciaIaNoConfigurado>();
     builder.Services.AddSingleton<ILectorComprobanteIa, LectorComprobanteIaNoConfigurado>();
+    builder.Services.AddSingleton<ILectorInformeFisicoIa, LectorInformeFisicoIaNoConfigurado>();
     builder.Services.AddSingleton<IAsistenteManuales, AsistenteManualesNoConfigurado>();
 }
 

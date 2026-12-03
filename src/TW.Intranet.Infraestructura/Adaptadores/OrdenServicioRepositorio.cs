@@ -65,6 +65,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                         Responsable            = Texto(r, "responsable"),
                         NumeroEquipos          = Ent(r, "n_equipos"),
                         NumeroConceptos        = Ent(r, "n_conceptos"),
+                        EstadoSsoma            = Tiene(r, "estado_ssoma") ? Texto(r, "estado_ssoma") : null,
                         SolicitudPendiente     = Booleano(r, "solicitud_pendiente"),
                         IdSolicitudPendiente   = EnteroLargoNulo(r, "id_solicitud_pendiente"),
                         EdicionAprobada        = Booleano(r, "edicion_aprobada"),
@@ -315,6 +316,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     Sede                   = Texto(r, "sede"),
                     DireccionOperaciones   = Texto(r, "direccion_operaciones"),
                     IdContacto             = EnteroLargoNulo(r, "id_contacto"),
+                    IdTipoServicio         = Tiene(r, "id_tipo_servicio_os") ? EnteroNulo(r, "id_tipo_servicio_os") : null,
                     IdResponsable          = EnteroLargoNulo(r, "id_responsable"),
                     Responsable            = Texto(r, "responsable"),
                     CargoResponsable       = Texto(r, "cargo_responsable"),
@@ -378,6 +380,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                 p.AddWithValue("p_datos", Json(new Dictionary<string, object?>
                 {
                     ["idContacto"]           = d.IdContacto,
+                    ["idTipoServicio"]       = d.IdTipoServicio,
                     ["fechaProgramadaDesde"] = d.FechaProgramadaDesde?.ToString("yyyy-MM-dd"),
                     ["fechaProgramadaHasta"] = d.FechaProgramadaHasta?.ToString("yyyy-MM-dd"),
                     ["observaciones"]        = d.Observaciones,
@@ -571,6 +574,12 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     AnuladoPor             = Texto(r, "anulado_por"),
                     UltimaActualizacion    = FechaHora(r, "ultima_actualizacion"),
                     ActualizadoPor         = Texto(r, "actualizado_por"),
+                    IdTipoServicio         = Tiene(r, "id_tipo_servicio") ? EnteroNulo(r, "id_tipo_servicio") : null,
+                    EstadoSsoma            = Tiene(r, "estado_ssoma") ? Texto(r, "estado_ssoma") : null,
+                    ResumenSsoma           = Tiene(r, "estado_ssoma") && !EsNulo(r, "estado_ssoma")
+                        ? new ResumenSsomaOsDto(Booleano(r, "ssoma_personal_ok"), Booleano(r, "ssoma_proyecto_ok"), Booleano(r, "ssoma_empresa_ok"),
+                                                Entero(r, "ssoma_tecnicos_habilitados"))
+                        : null,
                 };
 
                 await r.NextResultAsync(ct);

@@ -78,13 +78,17 @@ public class PrepararOrdenServicioCasoDeUso(IOrdenServicioRepositorio repositori
 }
 
 /// <summary>Guardar borrador, Emitir, o Guardar cambios y re-emitir (con edición aprobada). idOs = 0: nueva.</summary>
-public class GuardarOrdenServicioCasoDeUso(IOrdenServicioRepositorio repositorio, INotificadorTiempoReal notificador)
+public class GuardarOrdenServicioCasoDeUso(IOrdenServicioRepositorio repositorio, INotificadorTiempoReal notificador, MotorValidacionSsoma motorSsoma)
 {
     public async Task<RespuestaDto<OrdenServicioGuardadaDto>> EjecutarAsync(long idOs, GuardarOrdenServicioDto? d, long idUsuario, CancellationToken ct = default)
     {
         var r = await ValidarYGuardarAsync(idOs, d, idUsuario, ct);
         if (r.IdTipoMensaje == 2 && r.Datos is { } os)
+        {
+            // M10 SSOMA: registra la orden en pendiente_ssoma y corre la primera validación (no anula la emisión si falla)
+            await motorSsoma.AlEmitirAsync(os.IdOs, idUsuario, ct);
             await notificador.OsEmitidaAsync(os, reemitida: idOs > 0);
+        }
         return r;
     }
 

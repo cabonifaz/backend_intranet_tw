@@ -18,6 +18,11 @@
 --   incompleto : SSOMA_EXIGIR_DOCUMENTO = 0 y le falta el documento de algún requisito del cliente (no bloquea: se avisa).
 --   por_vencer : algún documento vence pronto. conforme: ninguna de las anteriores.
 -- Solo lee datos. No crea funciones (exigen el privilegio SUPER) ni abre transacciones.
+-- M10 SSOMA nuevo (fase 10, 02/12/2026): si el cliente + tipo de servicio de la orden tiene una celda CONFIGURADA en la matriz
+--   (ssoma_celda_matriz), los requisitos son los de tipo personal activos de esa celda y se comparan con el expediente nuevo del
+--   técnico (ssoma_doc_tecnico). En ese modo la falta del documento siempre bloquea (estado pendiente), como exige el M10 nuevo.
+--   Sin celda configurada se aplica el modelo anterior (requisito_ssoma_cliente / ssoma_documento) sin cambios.
+--   Las tablas de salida (tmp_ssoma_det, tmp_ssoma_res) mantienen sus columnas: la Programación y la app móvil no cambian.
 DROP PROCEDURE IF EXISTS SP_EvaluarSsomaProgramacion;
 
 DELIMITER $$
@@ -35,6 +40,7 @@ BEGIN
     DECLARE v_por_vencer   INT;
     DECLARE v_exigir       INT;
     DECLARE v_con_req      INT DEFAULT 0;
+    DECLARE v_id_celda     BIGINT DEFAULT NULL;
 
     CALL SP_LimpiarSsomaProgramacion();
 
@@ -47,6 +53,42 @@ BEGIN
     SET v_por_vencer = GREATEST(CAST(v_param AS SIGNED), 0);
     CALL SP_LeerParametroProgramacion('SSOMA_EXIGIR_DOCUMENTO', 0, v_param);
     SET v_exigir = IF(v_param = 1, 1, 0);
+
+    -- M10 nuevo: celda configurada de la matriz para el cliente + tipo de servicio de la orden
+    SELECT MAX(id_celda) INTO v_id_celda
+    FROM   ssoma_celda_matriz WHERE id_cliente = v_id_cliente AND id_tipo_servicio = v_tipo_serv AND configurada = 1;
+
+    CREATE TEMPORARY TABLE tmp_ssoma_det (
+        id_usuario        BIGINT       NOT NULL,
+        id_requisito      INT          NULL,
+        id_tipo_documento INT          NULL,
+        requisito         VARCHAR(255) NOT NULL,
+        requerido         TINYINT      NOT NULL,
+        bloquea           TINYINT      NOT NULL,
+        estado_doc        VARCHAR(20)  NULL,
+        fecha_vencimiento DATE         NULL,
+        situacion         VARCHAR(20)  NOT NULL,
+        KEY (id_usuario)
+    );
+
+    IF v_id_celda IS NOT NULL THEN
+        SET v_exigir = 1;
+        INSERT INTO tmp_ssoma_det (id_usuario, id_requisito, id_tipo_documento, requisito, requerido, bloquea,
+                                   estado_doc, fecha_vencimiento, situacion)
+        SELECT i.id_usuario, r.id_requisito, NULL, r.nombre, 1, 1,
+               IF(d.id_doc IS NULL, NULL, FN_EstadoVigenciaSsoma(d.fecha_vencimiento)), d.fecha_vencimiento,
+               CASE WHEN d.id_doc IS NULL                                                         THEN 'sin_documento'
+                    WHEN d.fecha_vencimiento IS NOT NULL AND d.fecha_vencimiento < v_fecha       THEN 'bloqueado'
+                    WHEN d.fecha_vencimiento IS NOT NULL
+                         AND d.fecha_vencimiento <= DATE_ADD(v_fecha, INTERVAL v_por_vencer DAY)  THEN 'por_vencer'
+                    ELSE 'conforme'
+               END
+        FROM   tmp_ssoma_in i
+        CROSS JOIN ssoma_celda_matriz_requisito cr
+        JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'personal' AND r.estado = 'activo' AND r.eliminado_en IS NULL
+        LEFT JOIN ssoma_doc_tecnico d ON d.id_tecnico = i.id_usuario AND d.id_requisito = r.id_requisito
+        WHERE  cr.id_celda = v_id_celda;
+    ELSE
 
     -- Requisitos del cliente / zona que aplican a personas
     CREATE TEMPORARY TABLE tmp_ssoma_req (
@@ -91,19 +133,6 @@ BEGIN
                             WHERE d2.id_usuario = d.id_usuario AND d2.id_requisito = d.id_requisito
                               AND d2.eliminado_en IS NULL);
 
-    CREATE TEMPORARY TABLE tmp_ssoma_det (
-        id_usuario        BIGINT       NOT NULL,
-        id_requisito      INT          NULL,
-        id_tipo_documento INT          NULL,
-        requisito         VARCHAR(255) NOT NULL,
-        requerido         TINYINT      NOT NULL,
-        bloquea           TINYINT      NOT NULL,
-        estado_doc        VARCHAR(20)  NULL,
-        fecha_vencimiento DATE         NULL,
-        situacion         VARCHAR(20)  NOT NULL,
-        KEY (id_usuario)
-    );
-
     -- a) Lo que pide el cliente / zona
     INSERT INTO tmp_ssoma_det (id_usuario, id_requisito, id_tipo_documento, requisito, requerido, bloquea,
                                estado_doc, fecha_vencimiento, situacion)
@@ -137,6 +166,8 @@ BEGIN
     FROM tmp_ssoma_doc d
     LEFT JOIN tabla_maestra t36 ON t36.IdMaestro = 36 AND t36.IdEmpresa = 1 AND t36.Num1 = d.id_tipo_documento
     WHERE NOT EXISTS (SELECT 1 FROM tmp_ssoma_req q WHERE q.id_tipo_documento = d.id_tipo_documento);
+
+    END IF;  -- fin del modelo anterior
 
     -- Resumen por técnico (una sola lectura de tmp_ssoma_det: MySQL no reabre una temporal en la misma consulta)
     CREATE TEMPORARY TABLE tmp_ssoma_agg AS

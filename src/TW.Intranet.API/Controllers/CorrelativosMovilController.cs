@@ -31,6 +31,17 @@ public class CorrelativosMovilController(
     public async Task<IActionResult> Solicitar(long idOs, long idOsEquipo, [FromBody] SolicitarCorrelativoDto? d, CancellationToken ct)
         => Responder(await tecnico.SolicitarAsync(IdUsuarioActual, idOs, idOsEquipo, d, ct));
 
+    /// <summary>"Pedir correlativo anticipado" (Servicio Programado): objetivos de la OS (seleccionable o por qué no), tipos de certificado y si ya se puede pedir. Solo lectura.</summary>
+    [HttpGet("servicios/{idOs:long}/anticipado")]
+    public async Task<IActionResult> ObtenerAnticipado(long idOs, CancellationToken ct)
+        => Responder(await tecnico.ObtenerAnticipadoAsync(IdUsuarioActual, idOs, ct));
+
+    /// <summary>Pide en ruta a la planta el correlativo del objetivo elegido (ticket TK-MET-##### marcado como anticipado; avisa al Jefe de Metrología).</summary>
+    [HttpPost("servicios/{idOs:long}/anticipado/equipos/{idOsEquipo:long}/tickets")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> SolicitarAnticipado(long idOs, long idOsEquipo, [FromBody] SolicitarCorrelativoDto? d, CancellationToken ct)
+        => Responder(await tecnico.SolicitarAnticipadoAsync(IdUsuarioActual, idOs, idOsEquipo, d, ct));
+
     /// <summary>Guarda el N° de certificado del equipo (el correlativo asignado o uno de la reserva del técnico) en su informe técnico y marca el correlativo como usado.</summary>
     [HttpPut("servicios/{idOs:long}/equipos/{idOsEquipo:long}/certificado")]
     [RequestSizeLimit(1024)]

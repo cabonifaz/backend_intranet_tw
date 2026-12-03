@@ -4,7 +4,7 @@
 --   Supervisor y administrador (con os_guardar) editan directamente, sin solicitud (queda en la auditoría como edición directa).
 --   p_id_os = 0: crea la orden desde la propuesta aceptada p_id_propuesta. Una propuesta puede ejecutarse en varias
 --     OS/OM (los equipos se dividen en lotes) mientras le queden equipos cotizados sin OS/OM activa.
---   p_datos: { idContacto, fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
+--   p_datos: { idContacto, idTipoServicio (TIPO_SERVICIO, para la matriz SSOMA; opcional por ahora; si no viene, 1 = Mantenimiento Preventivo), fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
 --              certRazonSocial, certRuc, certDireccion, certContacto (solo OM; editables solo si es tercerizado) }
 --   p_conceptos: [{ idSuministro, alcance?, idOsConcepto?, idItem? }]  (idItem = línea de la propuesta, #4435)  suministros de clase servicio, sin precios, en orden. Se
 --     admite el mismo suministro varias veces (otro alcance = otro concepto). Sin alcance, se toma el del concepto
@@ -63,6 +63,7 @@ proc: BEGIN
     DECLARE v_os_activas INT DEFAULT 0;
     DECLARE v_eq_cot     INT DEFAULT 0;
     DECLARE v_eq_pend    INT DEFAULT 0;
+    DECLARE v_tipo_serv  INT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -160,6 +161,9 @@ proc: BEGIN
     SET p_datos    = IFNULL(p_datos, JSON_OBJECT());
     SET v_contacto = CAST(NULLIF(FN_JsonTexto(p_datos, '$.idContacto'), '') AS UNSIGNED);
     SET v_obs      = NULLIF(TRIM(FN_JsonTexto(p_datos, '$.observaciones')), '');
+    -- M10 SSOMA (02/12/2026): tipo de servicio (catálogo TIPO_SERVICIO) para cruzar con la matriz Cliente × Servicio.
+    -- Opcional por compatibilidad con el front actual; en la edición, si no viene, se conserva el que tenía.
+    SET v_tipo_serv = CAST(NULLIF(FN_JsonTexto(p_datos, '$.idTipoServicio'), '') AS UNSIGNED);
     IF v_tipo = 'OS' THEN
         SET v_desde = STR_TO_DATE(LEFT(FN_JsonTexto(p_datos, '$.fechaProgramadaDesde'), 10), '%Y-%m-%d');
         SET v_hasta = STR_TO_DATE(LEFT(FN_JsonTexto(p_datos, '$.fechaProgramadaHasta'), 10), '%Y-%m-%d');
@@ -168,6 +172,9 @@ proc: BEGIN
     IF v_contacto IS NOT NULL AND NOT EXISTS (SELECT 1 FROM contacto_cliente WHERE id_contacto = v_contacto
                                                 AND id_cliente = v_id_cliente AND SoftDelete = 0) THEN
         SET v_error = 'El contacto no pertenece al cliente.';
+    ELSEIF v_tipo_serv IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tabla_maestra WHERE Descripcion = 'TIPO_SERVICIO' AND IdEmpresa = 1
+                                                     AND Num1 = v_tipo_serv) THEN
+        SET v_error = 'El tipo de servicio no es válido.';
     ELSEIF v_desde IS NOT NULL AND v_hasta IS NOT NULL AND v_desde > v_hasta THEN
         SET v_error = 'La fecha programada "Desde" no puede ser posterior a "Hasta".';
     ELSEIF CHAR_LENGTH(IFNULL(v_obs, '')) > 2000 THEN
@@ -334,10 +341,12 @@ proc: BEGIN
         INSERT INTO orden_servicio (numero, tipo, id_expediente, id_propuesta, id_requerimiento, id_cliente, id_sede, id_contacto,
                                     id_responsable_comercial, estado, fecha_programada_desde, fecha_programada_hasta,
                                     observaciones, es_tercerizado, cert_razon_social, cert_ruc, cert_direccion, cert_contacto,
-                                    confirmacion_cliente, fecha_emision, emitido_por, fecha_creacion, creado_en, creado_por)
+                                    confirmacion_cliente, fecha_emision, emitido_por, fecha_creacion, creado_en, creado_por,
+                                    id_tipo_servicio)
         SELECT v_numero, v_tipo, FN_ExpedienteDePropuesta(p.id_propuesta), p.id_propuesta, p.id_requerimiento, p.id_cliente,
                p.id_sede, v_contacto, v_resp, 'emitida', v_desde, v_hasta, v_obs, v_tercero,
-               v_c_razon, v_c_ruc, v_c_dir, v_c_cont, 0, NOW(), p_id_usuario, NOW(), NOW(), p_id_usuario
+               v_c_razon, v_c_ruc, v_c_dir, v_c_cont, 0, NOW(), p_id_usuario, NOW(), NOW(), p_id_usuario,
+               IFNULL(v_tipo_serv, 1)  -- Workaround demo 03/12/2026: sin tipo → 1 (Mantenimiento Preventivo)
         FROM propuesta_comercial p WHERE p.id_propuesta = v_id_prop;
         SET v_id_os = LAST_INSERT_ID();
     ELSE
@@ -350,6 +359,7 @@ proc: BEGIN
             cert_ruc               = v_c_ruc,
             cert_direccion         = v_c_dir,
             cert_contacto          = v_c_cont,
+            id_tipo_servicio       = COALESCE(v_tipo_serv, id_tipo_servicio, 1),  -- Workaround demo: 1 = Mantenimiento Preventivo
             id_expediente          = IFNULL(id_expediente, FN_ExpedienteDePropuesta(v_id_prop)),
             estado                 = IF(estado = 'borrador', 'emitida', estado),
             fecha_emision          = IFNULL(fecha_emision, NOW()),

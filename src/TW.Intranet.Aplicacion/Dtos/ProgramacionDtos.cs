@@ -50,6 +50,8 @@ public class OrdenParaProgramarDto
     /// <summary>Solo una orden EMITIDA sin programación activa se puede programar.</summary>
     public bool      PuedeProgramar            { get; init; }
     public string?   MotivoNoProgramable       { get; init; }
+    /// <summary>M10 SSOMA: estado SSOMA de la orden (null = sin registro, orden anterior al nuevo M10).</summary>
+    public string?   EstadoSsoma               { get; init; }
 }
 
 public record EquipoProgramacionDto(

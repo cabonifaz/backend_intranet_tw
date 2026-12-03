@@ -18,6 +18,7 @@ public class InformeEquipoMovilController(
     ValidarCierreEquipoMovilCasoDeUso       validarCierre,
     GenerarInformeEquipoMovilCasoDeUso      generar,
     GenerarPreInformeMovilCasoDeUso         preInforme,
+    GenerarFormatoCampoMovilCasoDeUso       formatoCampo,
     ILogger<InformeEquipoMovilController>   logger) : ControladorAppMovil(logger)
 {
     private const long TamanoMaximoPeticionFoto = 8 * 1024 * 1024;
@@ -59,6 +60,19 @@ public class InformeEquipoMovilController(
         if (r.IdTipoMensaje != 2 || r.Datos is null)
             return r.IdTipoMensaje == 1 ? BadRequest(new RespuestaDto<object>(1, r.Mensaje)) : StatusCode(500, new RespuestaDto<object>(3, r.Mensaje));
         return File(r.Datos, "application/pdf", $"pre-informe-{idOs}-{idOsEquipo}.pdf");
+    }
+
+    /// <summary>
+    /// CABECERA DEL INFORME · FORMATO DE CAMPO (Servicio Programado): PDF con los datos de la cabecera ya conocidos y las Variables ambientales y los Ensayos y calibración en
+    /// blanco para llenar a mano al imprimirlo. No exige la cabecera completa (lectura previa: OS programada, en ruta, en ejecución o pausada). No cambia nada.
+    /// </summary>
+    [HttpGet("cabecera-informe/formato-campo/pdf")]
+    public async Task<IActionResult> FormatoCampoPdf(long idOs, long idOsEquipo, CancellationToken ct)
+    {
+        var r = await formatoCampo.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null)
+            return r.IdTipoMensaje == 1 ? BadRequest(new RespuestaDto<object>(1, r.Mensaje)) : StatusCode(500, new RespuestaDto<object>(3, r.Mensaje));
+        return File(r.Datos, "application/pdf", $"cabecera-informe-{idOs}-{idOsEquipo}.pdf");
     }
 
     /// <summary>Foto de una falla (JPEG de la cámara de la app). Devuelve su id: se envía en "fotos" de la falla al guardar la cabecera. Se ve con /evidencias/{id}/archivo.</summary>

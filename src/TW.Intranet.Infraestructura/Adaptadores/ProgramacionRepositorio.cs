@@ -54,6 +54,7 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     CodigoProgramacionActiva = Texto(r, "codigo_programacion_activa"),
                     PuedeProgramar           = Booleano(r, "puede_programar"),
                     MotivoNoProgramable      = Texto(r, "motivo_no_programable"),
+                    EstadoSsoma              = Texto(r, "estado_ssoma"),
                 };
 
                 await r.NextResultAsync(ct);

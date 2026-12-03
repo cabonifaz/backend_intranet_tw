@@ -74,6 +74,8 @@ public record ItemBandejaOrdenServicioDto
     public string?   Responsable            { get; init; }
     public int       NumeroEquipos          { get; init; }
     public int       NumeroConceptos        { get; init; }
+    /// <summary>M10 SSOMA: estado SSOMA (pendiente_ssoma · habilitada_ssoma · habilitada_con_excepcion · enviada_cliente · aceptada_cliente). null = orden anterior al nuevo M10.</summary>
+    public string?   EstadoSsoma            { get; init; }
     /// <summary>Hay una solicitud de edición esperando al Jefe Comercial.</summary>
     public bool      SolicitudPendiente     { get; init; }
     public long?     IdSolicitudPendiente   { get; init; }
@@ -222,6 +224,8 @@ public record FichaOrdenServicioDto
     public string?   Sede                 { get; init; }
     public string?   DireccionOperaciones { get; init; }
     public long?     IdContacto           { get; init; }
+    /// <summary>M10 SSOMA: tipo de servicio guardado en la orden (null = aún no definido).</summary>
+    public int?      IdTipoServicio       { get; init; }
     public long?     IdResponsable        { get; init; }
     public string?   Responsable          { get; init; }
     public string?   CargoResponsable     { get; init; }
@@ -284,6 +288,8 @@ public class GuardarOrdenServicioDto
     /// <summary>Obligatorio en una orden nueva.</summary>
     public long?      IdPropuesta          { get; set; }
     public long?      IdContacto           { get; set; }
+    /// <summary>M10 SSOMA: tipo de servicio (catálogo TIPO_SERVICIO) para cruzar con la matriz Cliente × Servicio. Opcional por ahora.</summary>
+    public int?       IdTipoServicio       { get; set; }
     public DateTime?  FechaProgramadaDesde { get; set; }
     public DateTime?  FechaProgramadaHasta { get; set; }
     public string?    Observaciones        { get; set; }
@@ -428,7 +434,16 @@ public record DetalleOrdenServicioDto
     public DateTime? UltimaActualizacion    { get; init; }
     public string?   ActualizadoPor         { get; init; }
     public AvanceOrdenServicioDto Avance    { get; init; } = new(0, 0, 0, 0, 0, 0, []);
+    /// <summary>M10 SSOMA: tipo de servicio de la orden (para la matriz Cliente × Servicio).</summary>
+    public int?      IdTipoServicio         { get; init; }
+    /// <summary>M10 SSOMA: estado SSOMA (null = orden anterior al nuevo M10).</summary>
+    public string?   EstadoSsoma            { get; init; }
+    /// <summary>M10 SSOMA: resumen para el tab SSOMA del Modal Detalle (null si no tiene validación SSOMA).</summary>
+    public ResumenSsomaOsDto? ResumenSsoma  { get; init; }
 }
+
+/// <summary>M10 SSOMA — resumenSsoma de la OS/OM: secciones de la validación y técnicos habilitados.</summary>
+public record ResumenSsomaOsDto(bool PersonalOk, bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados);
 
 public record ProgramacionOrdenServicioDto(
     string Estado, bool TieneProgramacion, long? IdTecnico, string? Tecnico, DateTime? FechaEjecucion,

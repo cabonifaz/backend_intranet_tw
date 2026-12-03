@@ -47,3 +47,22 @@ public class GenerarPreInformeMovilCasoDeUso(IInformeEquipoMovilRepositorio repo
         return new(2, "Éxito.", pdf.Generar(new DatosPreInformePdf(r.Datos, AhoraLima())));
     }
 }
+
+/// <summary>
+/// "Cabecera del informe" desde Servicio Programado: PDF en formato de campo para imprimir ANTES o DURANTE el trabajo. Lleva los datos de la cabecera ya conocidos
+/// (cliente, servicio, equipo; lo que aún no se capturó sale como línea para escribir) y las Variables ambientales y los Ensayos y calibración EN BLANCO para llenar a mano.
+/// No exige la cabecera completa: lee con p_previo = 1 (OS del técnico programada, reprogramada, en ruta, en ejecución o pausada; el equipo debe ser un objetivo de la OS).
+/// Solo lectura: no escribe nada ni asigna el N° de informe.
+/// </summary>
+public class GenerarFormatoCampoMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio, IGeneradorFormatoCampoPdf pdf)
+{
+    private static DateTime AhoraLima() => DateTime.UtcNow.AddHours(-5);
+
+    public async Task<RespuestaDto<byte[]>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        var r = await repositorio.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct, previo: true);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+        return new(2, "Éxito.", pdf.Generar(new DatosPreInformePdf(r.Datos, AhoraLima())));
+    }
+}
