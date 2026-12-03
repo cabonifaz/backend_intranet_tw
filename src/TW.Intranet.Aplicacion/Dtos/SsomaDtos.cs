@@ -200,8 +200,9 @@ public record FichaSsomaOsDto(CabeceraFichaSsomaDto Cabecera, IReadOnlyList<Requ
 /// <summary>RequisitosIncumplidos: JSON [{idRequisito, tipo, nombre}].</summary>
 public record ExcepcionSsomaDto(long IdExcepcion, string Motivo, string Sustento, string? RequisitosIncumplidos, DateTime RegistradoEn, string? AutorizadoPor);
 
-/// <summary>Destinatarios: JSON [{idContacto, email, nombre}] · DocsAdjuntos: JSON [idDocProyecto].</summary>
-public record EnvioActivoSsomaDto(long IdEnvio, DateTime FechaEnvio, string? Destinatarios, string? DocsAdjuntos, string? EstadoPrevio, string? EnviadoPor);
+/// <summary>Destinatarios: arreglo [{idContacto, email, nombre}] · DocsAdjuntos: arreglo [idDocProyecto] (viajan como arreglo JSON, no como texto).</summary>
+public record EnvioActivoSsomaDto(long IdEnvio, DateTime FechaEnvio, System.Text.Json.JsonElement? Destinatarios,
+                                  System.Text.Json.JsonElement? DocsAdjuntos, string? EstadoPrevio, string? EnviadoPor);
 
 public record MotivoExcepcionSsomaDto(string Codigo, string Nombre);
 
@@ -262,8 +263,9 @@ public class CancelarEnvioSsomaDto { public string? Motivo { get; set; } }
 
 public record RespuestaClienteSsomaRegistradaDto(long IdEnvio, string EstadoAnterior, string EstadoSsoma);
 
-/// <summary>Envío al cliente (una ronda) con su respuesta. Destinatarios, DocsAdjuntos y DocsObservados en JSON.</summary>
-public record EnvioClienteSsomaDto(long IdEnvio, DateTime FechaEnvio, string? Destinatarios, string? DocsAdjuntos, string? Mensaje,
+/// <summary>Envío al cliente (una ronda) con su respuesta. Destinatarios y DocsAdjuntos viajan como arreglo JSON; DocsObservados como texto JSON.</summary>
+public record EnvioClienteSsomaDto(long IdEnvio, DateTime FechaEnvio, System.Text.Json.JsonElement? Destinatarios,
+                                   System.Text.Json.JsonElement? DocsAdjuntos, string? Mensaje,
                                    string? EstadoPrevio, string EstadoRespuesta, string? FechaRespuesta, string? NotaRespuesta,
                                    string? MotivoCancelacion, DateTime? RespondidoEn, string? EnviadoPor, string? RespondidoPor,
                                    string? DocsObservados, string? ComentarioObservacion);
