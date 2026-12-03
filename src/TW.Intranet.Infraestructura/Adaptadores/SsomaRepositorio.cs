@@ -606,7 +606,7 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 EnvioActivoSsomaDto? envio = null;
                 if (await r.NextResultAsync(ct) && await r.ReadAsync(ct))
                     envio = new EnvioActivoSsomaDto(EnteroLargo(r, "id_envio"), FechaHora(r, "fecha_envio") ?? DateTime.MinValue,
-                        Texto(r, "destinatarios"), Texto(r, "docs_adjuntos"), Texto(r, "estado_previo"), Texto(r, "enviado_por"));
+                        Arreglo(Texto(r, "destinatarios")), Arreglo(Texto(r, "docs_adjuntos")), Texto(r, "estado_previo"), Texto(r, "enviado_por"));
 
                 return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial, excepcion, envio));
             }, ct);
@@ -794,7 +794,7 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 var lista = new List<EnvioClienteSsomaDto>();
                 while (await r.ReadAsync(ct))
                     lista.Add(new EnvioClienteSsomaDto(EnteroLargo(r, "id_envio"), FechaHora(r, "fecha_envio") ?? DateTime.MinValue,
-                        Texto(r, "destinatarios"), Texto(r, "docs_adjuntos"), Texto(r, "mensaje"), Texto(r, "estado_previo"),
+                        Arreglo(Texto(r, "destinatarios")), Arreglo(Texto(r, "docs_adjuntos")), Texto(r, "mensaje"), Texto(r, "estado_previo"),
                         Texto(r, "estado_respuesta") ?? "", Fecha(r, "fecha_respuesta"), Texto(r, "nota_respuesta"), Texto(r, "motivo_cancelacion"),
                         FechaHora(r, "respondido_en"), Texto(r, "enviado_por"), Texto(r, "respondido_por"), Texto(r, "docs_observados"),
                         Texto(r, "comentario_observacion")));
@@ -939,4 +939,20 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
         Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"), Texto(r, "descripcion"), Texto(r, "estado") ?? "",
         Entero(r, "n_celdas"), Booleano(r, "en_uso"),
         Texto(r, "creado_por"), FechaHora(r, "creado_en"), Texto(r, "modificado_por"), FechaHora(r, "modificado_en"));
+
+    /// <summary>Columna JSON de la BD → arreglo JSON real en la respuesta (no texto). Vacío o inválido → arreglo vacío.</summary>
+    private static System.Text.Json.JsonElement Arreglo(string? json)
+    {
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                using var d = System.Text.Json.JsonDocument.Parse(json);
+                if (d.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array) return d.RootElement.Clone();
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        using var vacio = System.Text.Json.JsonDocument.Parse("[]");
+        return vacio.RootElement.Clone();
+    }
 }
