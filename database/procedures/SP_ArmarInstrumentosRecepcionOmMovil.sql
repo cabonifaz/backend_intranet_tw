@@ -42,7 +42,7 @@ BEGIN
     SELECT oe.id_os, oe.id, oe.id_equipo,
            ROW_NUMBER() OVER (PARTITION BY oe.id_os ORDER BY IFNULL(oe.orden, oe.id), oe.id),
            LEFT(REPLACE(COALESCE(NULLIF(TRIM(su.descripcion), ''), tc.String1, ec.clasificacion, 'Equipo'), '|', ' '), 150),
-           ec.marca, ec.modelo, NULLIF(TRIM(ec.num_serie), ''), FN_CapacidadEquipo(ec.id_equipo), NULLIF(ec.codigo_cliente, ''), ec.codigo_tw,
+           ec.marca, ec.modelo, NULLIF(TRIM(ec.num_serie), ''), NULL, NULLIF(ec.codigo_cliente, ''), ec.codigo_tw,
            IF(re.id_recepcion_equipo IS NULL, 0, 1), re.id_recepcion, re.id_recepcion_equipo, re.estado_fisico, re.observaciones, re.accesorios,
            (SELECT COUNT(*) FROM om_recepcion_foto f WHERE f.id_recepcion_equipo = re.id_recepcion_equipo AND f.eliminado_en IS NULL),
            r.recibido_utc
@@ -59,6 +59,13 @@ BEGIN
     LEFT JOIN om_recepcion_equipo re ON re.id_recepcion_equipo = pr.id_recepcion_equipo
     LEFT JOIN om_recepcion r ON r.id_recepcion = re.id_recepcion
     WHERE  oe.eliminado_en IS NULL;
+
+    -- Capacidad de cada instrumento, siempre en kg
+    CALL SP_PrepararPesosEquipos();
+    INSERT IGNORE INTO tmp_pesos_equipo (id_equipo) SELECT id_equipo FROM tmp_rom_inst;
+    CALL SP_CalcularPesosEquipos();
+    UPDATE tmp_rom_inst i JOIN tmp_pesos_equipo p ON p.id_equipo = i.id_equipo SET i.capacidad = p.capacidad;
+    DROP TEMPORARY TABLE IF EXISTS tmp_pesos_equipo;
 END$$
 
 DELIMITER ;

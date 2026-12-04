@@ -50,6 +50,14 @@ proc: BEGIN
     FROM   tabla_maestra m WHERE m.Descripcion = 'PARAMETRO_PROGRAMACION' AND m.String2 = 'CORRELATIVO_RESERVA_DIARIA' AND m.eliminado_en IS NULL;
     IF v_reserva < 0 OR v_reserva > 10 THEN SET v_reserva = 2; END IF;
     CALL SP_ArmarTecnicosMetrologiaMovil();
+    -- Capacidad de los equipos de los tickets que se listan, siempre en kg
+    CALL SP_PrepararPesosEquipos();
+    INSERT IGNORE INTO tmp_pesos_equipo (id_equipo)
+    SELECT t.id_equipo FROM ticket_metrologia t
+    WHERE  t.eliminado_en IS NULL AND t.id_equipo IS NOT NULL
+      AND  (t.estado = 'solicitado'
+            OR (t.estado IN ('asignado', 'despachado') AND DATE(CONVERT_TZ(t.fecha_asignacion, '+00:00', '-05:00')) = v_hoy));
+    CALL SP_CalcularPesosEquipos();
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
@@ -67,7 +75,7 @@ proc: BEGIN
            TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))) AS tecnico,
            os.numero AS numero_os,
            COALESCE(NULLIF(TRIM(su.descripcion), ''), ec.clasificacion) AS equipo,
-           COALESCE(ec.codigo_cliente, ec.codigo_tw) AS codigo_equipo, FN_CapacidadEquipo(ec.id_equipo) AS capacidad,
+           COALESCE(ec.codigo_cliente, ec.codigo_tw) AS codigo_equipo, pe.capacidad AS capacidad,
            tc.String1 AS tipo_certificado, t.notas AS observacion,
            (SELECT NULLIF(TRIM(it.patron_ensayo), '') FROM informe_tecnico it
             WHERE it.id_os = t.id_os AND it.id_equipo = t.id_equipo AND it.eliminado_en IS NULL ORDER BY it.id_informe DESC LIMIT 1) AS patron,
@@ -84,6 +92,7 @@ proc: BEGIN
     JOIN   orden_servicio os ON os.id_os = t.id_os
     LEFT JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo
     LEFT JOIN suministros su ON su.id_suministro = ec.id_suministro
+    LEFT JOIN tmp_pesos_equipo pe ON pe.id_equipo = t.id_equipo
     LEFT JOIN tabla_maestra tc ON tc.Descripcion = 'TIPO_CERTIFICADO_MET' AND tc.IdEmpresa = 1 AND tc.Num1 = t.id_tipo_certificado
     LEFT JOIN usuario ut ON ut.id_usuario = t.id_tecnico_solicitante
     LEFT JOIN usuario uj ON uj.id_usuario = t.id_metrologo_asignado
@@ -108,6 +117,7 @@ proc: BEGIN
     LIMIT 50;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_tm_tec;
+    DROP TEMPORARY TABLE IF EXISTS tmp_pesos_equipo;
 END$$
 
 DELIMITER ;

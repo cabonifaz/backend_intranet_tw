@@ -39,6 +39,8 @@ BEGIN
     DECLARE v_clase    VARCHAR(10)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_alcance  VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_es_tec   TINYINT DEFAULT 0;
+    DECLARE v_d        VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_verif    VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     CALL SP_ContextoEquipoMovil(p_id_usuario, p_id_os, p_id_os_equipo, v_msg, v_id_eq, v_est_eq, v_hab, v_numero, v_nombre, v_num_os, v_servicio);
 
@@ -56,9 +58,10 @@ BEGIN
         WHERE  it.id_os = p_id_os AND it.id_equipo = v_id_eq AND it.eliminado_en IS NULL
         ORDER BY it.id_informe DESC LIMIT 1;
 
-        SELECT ec.num_serie, ec.codigo_cliente, ec.codigo_tw, ec.clase_exactitud, FN_CapacidadEquipo(ec.id_equipo)
-        INTO   v_serie, v_cod_cli, v_cod_tw, v_clase, v_alcance
+        SELECT ec.num_serie, ec.codigo_cliente, ec.codigo_tw, ec.clase_exactitud
+        INTO   v_serie, v_cod_cli, v_cod_tw, v_clase
         FROM   equipo_cliente ec WHERE ec.id_equipo = v_id_eq LIMIT 1;
+        CALL SP_PesosEquipo(v_id_eq, v_alcance, v_d, v_verif);
 
         CALL SP_ArmarTecnicosMetrologiaMovil();
         SELECT COUNT(*) INTO v_es_tec FROM tmp_tm_tec WHERE id_usuario = p_id_usuario;

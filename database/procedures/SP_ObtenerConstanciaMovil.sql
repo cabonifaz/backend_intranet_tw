@@ -39,6 +39,11 @@ proc: BEGIN
 
     CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
 
+    -- Capacidad, d y e de los equipos de la constancia, siempre en kg
+    CALL SP_PrepararPesosEquipos();
+    INSERT IGNORE INTO tmp_pesos_equipo (id_equipo) SELECT e.id_equipo FROM tmp_fm_inf e WHERE e.completo = 1 AND e.id_equipo IS NOT NULL;
+    CALL SP_CalcularPesosEquipos();
+
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     SELECT os.id_os AS id_os, v_num AS numero_os, COALESCE(NULLIF(c.nombre_comercial, ''), c.razon_social) AS cliente, c.direccion_fiscal AS direccion,
@@ -58,12 +63,13 @@ proc: BEGIN
     LEFT JOIN os_constancia k ON k.id_os = os.id_os
     WHERE  os.id_os = p_id_os;
 
-    SELECT e.equipo AS equipo, ec.marca AS marca, ec.modelo AS modelo, NULLIF(TRIM(ec.num_serie), '') AS serie, FN_CapacidadEquipo(ec.id_equipo) AS capacidad,
-           FN_TextoPesoKg(ec.division_minima, ec.alcance_maximo) AS d, FN_TextoPesoKg(ec.division_verif, COALESCE(ec.alcance_maximo, ec.division_minima)) AS e, NULLIF(ec.ubicacion_especifica, '') AS ubicacion, e.codigo_equipo AS codigo,
+    SELECT e.equipo AS equipo, ec.marca AS marca, ec.modelo AS modelo, NULLIF(TRIM(ec.num_serie), '') AS serie, p.capacidad AS capacidad,
+           p.d AS d, p.verif AS e, NULLIF(ec.ubicacion_especifica, '') AS ubicacion, e.codigo_equipo AS codigo,
            (SELECT va.procedencia FROM variable_ambiental va WHERE va.id_os = p_id_os AND va.id_equipo = e.id_equipo AND va.eliminado_en IS NULL ORDER BY va.id_variable DESC LIMIT 1) AS procedencia,
            it.numero_certificado AS certificado
     FROM   tmp_fm_inf e
     JOIN   equipo_cliente ec ON ec.id_equipo = e.id_equipo
+    LEFT JOIN tmp_pesos_equipo p ON p.id_equipo = e.id_equipo
     LEFT JOIN informe_tecnico it ON it.id_informe = e.id_informe
     WHERE  e.completo = 1
     ORDER BY e.n;
@@ -73,6 +79,7 @@ proc: BEGIN
 
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+    DROP TEMPORARY TABLE IF EXISTS tmp_pesos_equipo;
 END$$
 
 DELIMITER ;

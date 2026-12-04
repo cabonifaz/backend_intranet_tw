@@ -35,6 +35,9 @@ proc: BEGIN
     DECLARE v_rq       VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_informe  BIGINT DEFAULT NULL;
     DECLARE v_gen      DATETIME DEFAULT NULL;
+    DECLARE v_cap      VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_d        VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_verif    VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -61,6 +64,9 @@ proc: BEGIN
     WHERE  it.id_os = p_id_os AND it.id_equipo = v_id_eq AND it.eliminado_en IS NULL
     ORDER BY it.id_informe DESC LIMIT 1;
 
+    -- Capacidad, d y e del equipo, siempre en kg
+    CALL SP_PesosEquipo(v_id_eq, v_cap, v_d, v_verif);
+
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     -- 2. Cabecera: Datos, Detalle Serv. (JSON), Diagnóstico final
@@ -70,8 +76,7 @@ proc: BEGIN
            c.razon_social AS empresa, c.ruc AS ruc, sc.direccion_exacta AS direccion,
            co.nombres AS contacto, co.cargo AS contacto_cargo, NULLIF(TRIM(co.telefono_movil), '') AS contacto_telefono, NULLIF(TRIM(co.correo), '') AS contacto_correo,
            ec.marca, ec.modelo, NULLIF(TRIM(ec.num_serie), '') AS num_serie, NULLIF(ec.codigo_cliente, '') AS codigo_cliente, ec.codigo_tw,
-           FN_CapacidadEquipo(ec.id_equipo) AS capacidad_max, FN_TextoPesoKg(ec.division_minima, ec.alcance_maximo) AS d,
-           FN_TextoPesoKg(IF(ec.division_verif_igual = 1, ec.division_minima, ec.division_verif), COALESCE(ec.alcance_maximo, ec.division_minima)) AS e,
+           v_cap AS capacidad_max, v_d AS d, IF(ec.division_verif_igual = 1, v_d, v_verif) AS e,
            NULLIF(ec.ubicacion_especifica, '') AS ubicacion, ec.clase_exactitud AS clase, ec.clasificacion AS tipo_equipo,
            pr.numero AS propuesta, NULLIF(TRIM(CONCAT(IFNULL(ucom.nombre, ''), ' ', IFNULL(ucom.apellido, ''))), '') AS comercial,
            NULLIF(TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))), '') AS tecnico,
