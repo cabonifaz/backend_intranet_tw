@@ -154,6 +154,16 @@ proc: BEGIN
         SET v_quitar_app = 1;
     END IF;
 
+    -- ── Cargo homogéneo (2026-12-03): siempre el CÓDIGO de CARGO_USUARIO (80), que es lo que leen la app (HU-28) y los SPs.
+    --    Si llega la etiqueta ("Jefe de Metrología", "jefe de metrologia"…) se cambia por su código; vacío = NULL.
+    --    Un texto que no está en el catálogo se guarda tal cual (no se rechaza para no romper fichas antiguas).
+    --    La intercalación ignora mayúsculas: "Desarrollador" se guarda como el código exacto 'desarrollador'.
+    SET p_cargo = NULLIF(TRIM(IFNULL(p_cargo, '')), '');
+    IF p_cargo IS NOT NULL THEN
+        SET p_cargo = COALESCE((SELECT MIN(String2) FROM tabla_maestra
+                                WHERE IdMaestro = 80 AND IdEmpresa = 1 AND (String2 = p_cargo OR String1 = p_cargo)), p_cargo);
+    END IF;
+
     START TRANSACTION;
 
     IF p_id_usuario = 0 THEN
