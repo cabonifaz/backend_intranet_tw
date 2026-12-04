@@ -42,7 +42,7 @@ BEGIN
     SELECT oe.id_os, oe.id, oe.id_equipo,
            ROW_NUMBER() OVER (PARTITION BY oe.id_os ORDER BY IFNULL(oe.orden, oe.id), oe.id),
            LEFT(REPLACE(COALESCE(NULLIF(TRIM(su.descripcion), ''), tc.String1, ec.clasificacion, 'Equipo'), '|', ' '), 150),
-           ec.marca, ec.modelo, NULLIF(TRIM(ec.num_serie), ''), NULLIF(TRIM(ec.alcance_maximo), ''), NULLIF(ec.codigo_cliente, ''), ec.codigo_tw,
+           ec.marca, ec.modelo, NULLIF(TRIM(ec.num_serie), ''), FN_CapacidadEquipo(ec.id_equipo), NULLIF(ec.codigo_cliente, ''), ec.codigo_tw,
            IF(re.id_recepcion_equipo IS NULL, 0, 1), re.id_recepcion, re.id_recepcion_equipo, re.estado_fisico, re.observaciones, re.accesorios,
            (SELECT COUNT(*) FROM om_recepcion_foto f WHERE f.id_recepcion_equipo = re.id_recepcion_equipo AND f.eliminado_en IS NULL),
            r.recibido_utc

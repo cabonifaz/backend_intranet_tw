@@ -58,8 +58,8 @@ proc: BEGIN
     LEFT JOIN os_constancia k ON k.id_os = os.id_os
     WHERE  os.id_os = p_id_os;
 
-    SELECT e.equipo AS equipo, ec.marca AS marca, ec.modelo AS modelo, NULLIF(TRIM(ec.num_serie), '') AS serie, ec.alcance_maximo AS capacidad,
-           ec.division_minima AS d, ec.division_verif AS e, NULLIF(ec.ubicacion_especifica, '') AS ubicacion, e.codigo_equipo AS codigo,
+    SELECT e.equipo AS equipo, ec.marca AS marca, ec.modelo AS modelo, NULLIF(TRIM(ec.num_serie), '') AS serie, FN_CapacidadEquipo(ec.id_equipo) AS capacidad,
+           FN_TextoPesoKg(ec.division_minima, ec.alcance_maximo) AS d, FN_TextoPesoKg(ec.division_verif, COALESCE(ec.alcance_maximo, ec.division_minima)) AS e, NULLIF(ec.ubicacion_especifica, '') AS ubicacion, e.codigo_equipo AS codigo,
            (SELECT va.procedencia FROM variable_ambiental va WHERE va.id_os = p_id_os AND va.id_equipo = e.id_equipo AND va.eliminado_en IS NULL ORDER BY va.id_variable DESC LIMIT 1) AS procedencia,
            it.numero_certificado AS certificado
     FROM   tmp_fm_inf e

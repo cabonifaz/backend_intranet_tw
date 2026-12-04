@@ -56,7 +56,7 @@ BEGIN
         WHERE  it.id_os = p_id_os AND it.id_equipo = v_id_eq AND it.eliminado_en IS NULL
         ORDER BY it.id_informe DESC LIMIT 1;
 
-        SELECT ec.num_serie, ec.codigo_cliente, ec.codigo_tw, ec.clase_exactitud, ec.alcance_maximo
+        SELECT ec.num_serie, ec.codigo_cliente, ec.codigo_tw, ec.clase_exactitud, FN_CapacidadEquipo(ec.id_equipo)
         INTO   v_serie, v_cod_cli, v_cod_tw, v_clase, v_alcance
         FROM   equipo_cliente ec WHERE ec.id_equipo = v_id_eq LIMIT 1;
 
