@@ -353,6 +353,24 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 return new RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>(2, mensaje, lista);
             }, ct);
 
+    public Task<RespuestaDto<IReadOnlyList<EventoExpedienteTecnicoDto>>> ListarHistorialTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<EventoExpedienteTecnicoDto>>("SP_ListarHistorialTecnicoSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_tecnico", idTecnico);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<EventoExpedienteTecnicoDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new EventoExpedienteTecnicoDto(EnteroLargo(r, "id_evento"), Texto(r, "tipo") ?? "",
+                        FechaHora(r, "fecha") ?? DateTime.MinValue, Texto(r, "usuario"), Texto(r, "descripcion") ?? "",
+                        EnteroLargoNulo(r, "id_requisito"), EnteroLargoNulo(r, "id_doc")));
+                return new RespuestaDto<IReadOnlyList<EventoExpedienteTecnicoDto>>(2, mensaje, lista);
+            }, ct);
+
     public Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct) =>
         EjecutarAsync<RutaDocSsomaDto>("SP_ObtenerArchivoDocExpedienteSsoma",
             p =>
@@ -538,11 +556,12 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);
-                var k = new KpisBandejaSsomaDto(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                var k = new KpisBandejaSsomaDto(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
                 if (await r.ReadAsync(ct))
                     k = new KpisBandejaSsomaDto(Entero(r, "total"), Entero(r, "pendiente_ssoma"), Entero(r, "habilitada_ssoma"),
                         Entero(r, "habilitada_con_excepcion"), Entero(r, "enviada_cliente"), Entero(r, "aceptada_cliente"),
-                        Entero(r, "sin_matriz"), Entero(r, "sin_tipo_servicio"), Entero(r, "sin_asignar"), Entero(r, "mias"));
+                        Entero(r, "sin_matriz"), Entero(r, "sin_tipo_servicio"), Entero(r, "sin_asignar"), Entero(r, "mias"),
+                        Entero(r, "habilitadas_hoy"));
 
                 var total = await LeerTotalAsync(r, ct);
 
@@ -555,7 +574,7 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                         Texto(r, "estado_ssoma") ?? "", Booleano(r, "sin_matriz"), Booleano(r, "personal_ok"), Booleano(r, "proyecto_ok"),
                         Booleano(r, "empresa_ok"), Entero(r, "n_tecnicos_habilitados"), Booleano(r, "con_homologacion"),
                         EnteroLargoNulo(r, "id_usuario_asignado"), Texto(r, "usuario_asignado"), FechaHora(r, "estado_desde"),
-                        Entero(r, "dias_en_estado")));
+                        Entero(r, "dias_en_estado"), Entero(r, "requisitos_faltantes")));
                 return new RespuestaDto<BandejaSsomaDto>(2, mensaje, new BandejaSsomaDto(k, total, f.Pagina, f.Tamano, filas));
             }, ct);
 

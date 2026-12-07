@@ -239,6 +239,12 @@ public class ExpedientesSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenAr
             ? Task.FromResult(new RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>(1, "Documento no encontrado."))
             : repositorio.ObtenerHistorialDocExpedienteAsync(origen, idTecnico, idDoc, idUsuario, ct);
 
+    /// <summary>Historial unificado del expediente del técnico (subidas, reemplazos, solicitudes a Contabilidad y vencimientos).</summary>
+    public Task<RespuestaDto<IReadOnlyList<EventoExpedienteTecnicoDto>>> HistorialTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct = default) =>
+        idTecnico <= 0
+            ? Task.FromResult(new RespuestaDto<IReadOnlyList<EventoExpedienteTecnicoDto>>(1, "Técnico no encontrado."))
+            : repositorio.ListarHistorialTecnicoAsync(idTecnico, idUsuario, ct);
+
     /// <summary>Sube o renueva un documento. origen: "tecnico" (con idTecnico) | "tw".</summary>
     public async Task<RespuestaDto<DocSsomaGuardadoDto>> SubirDocAsync(string origen, long? idTecnico, long idRequisito, ArchivoEntrada? archivo,
                                                                       DateOnly? fechaEmision, DateOnly? fechaVencimiento, string? motivo,

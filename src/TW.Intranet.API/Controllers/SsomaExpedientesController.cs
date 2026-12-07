@@ -57,6 +57,12 @@ public class SsomaExpedientesController(ExpedientesSsomaCasoDeUso expedientes) :
     public async Task<IActionResult> ObtenerTecnico(long idTecnico, CancellationToken ct = default)
         => Responder(await expedientes.ObtenerTecnicoAsync(idTecnico, IdUsuarioActual, ct));
 
+    /// <summary>Historial unificado del expediente (doc_subido · doc_reemplazado · solicitud_contabilidad · doc_vencido), del más reciente al más antiguo.</summary>
+    [RequierePermiso("ssoma_expediente_ver")]
+    [HttpGet("tecnicos/{idTecnico:long}/historial")]
+    public async Task<IActionResult> HistorialTecnico(long idTecnico, CancellationToken ct = default)
+        => Responder(await expedientes.HistorialTecnicoAsync(idTecnico, IdUsuarioActual, ct));
+
     /// <summary>Sube o renueva un documento del técnico (multipart: idRequisito, archivo, fechaEmision?, fechaVencimiento?, motivo?). PDF, imagen u Office, hasta 20 MB.</summary>
     [RequierePermiso("ssoma_expediente_gestionar")]
     [HttpPost("tecnicos/{idTecnico:long}/docs")]

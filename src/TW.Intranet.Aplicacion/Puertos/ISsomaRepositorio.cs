@@ -30,6 +30,7 @@ public interface ISsomaRepositorio
                                                                      string? tipoContenido, long tamanoBytes, DateOnly? fechaEmision, DateOnly? fechaVencimiento,
                                                                      string? motivo, bool soloValidar, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<IReadOnlyList<VersionDocSsomaDto>>> ObtenerHistorialDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<IReadOnlyList<EventoExpedienteTecnicoDto>>> ListarHistorialTecnicoAsync(long idTecnico, long idUsuario, CancellationToken ct);
     // HU-67 Homologaciones (idHomologacion 0 = registrar; > 0 = renovar)
     Task<RespuestaDto<IReadOnlyList<HomologacionSsomaDto>>> ListarHomologacionesAsync(string? estado, long? idCliente, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<HomologacionGuardadaDto>> GuardarHomologacionAsync(long idHomologacion, long idCliente, long idTipoServicio, string? ruta, string? nombreArchivo,
