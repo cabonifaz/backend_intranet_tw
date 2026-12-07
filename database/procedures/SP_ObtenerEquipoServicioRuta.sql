@@ -44,7 +44,7 @@ proc: BEGIN
     IF p_seccion = 'fotos' THEN
         SELECT f.id_evidencia AS Id,
                COALESCE(t.String1, CASE f.codigo WHEN 'qr' THEN 'QR del equipo' WHEN 'placa' THEN 'Placa del equipo' WHEN 'informe' THEN 'Informe a mano' WHEN 'falla' THEN 'Falla del informe' ELSE 'Foto' END) AS Titulo,
-               CONCAT_WS(' · ', IF(f.override_aprobado = 1, 'Forzada por el técnico', NULL), f.validacion_ia) AS Detalle,
+               CONCAT_WS(' · ', IF(f.override_aprobado = 1, 'Forzada por el técnico', NULL), f.validacion_ia, NULLIF(TRIM(IFNULL(f.descripcion, '')), '')) AS Detalle,
                DATE_FORMAT(CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00'), '%H:%i') AS Fecha, f.url_archivo AS Url, NULL AS Resultado,
                TIMESTAMPDIFF(MINUTE, f.timestamp_captura, UTC_TIMESTAMP()) AS UltimaHaceMin, f.id_evidencia AS IdEvidencia,
                NULLIF(TRIM(IFNULL(f.ruta_cuadro, '')), '') AS UrlCuadro, IFNULL(f.es_video, 0) AS EsVideo

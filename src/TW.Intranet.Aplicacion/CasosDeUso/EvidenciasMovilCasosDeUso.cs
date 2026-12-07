@@ -16,7 +16,7 @@ public class ObtenerEvidenciasMovilCasoDeUso(IEvidenciasMovilRepositorio reposit
 
 /// <summary>Lo que llega de la app al capturar una evidencia (los números como texto con punto decimal).</summary>
 public record CapturaEvidenciaMovilDto(
-    string? Codigo, int Pagina, decimal? Latitud, decimal? Longitud, decimal? Precision, DateTime? CapturadoUtc, decimal? DuracionSeg, string? QrTexto);
+    string? Codigo, int Pagina, decimal? Latitud, decimal? Longitud, decimal? Precision, DateTime? CapturadoUtc, decimal? DuracionSeg, string? QrTexto, string? Comentario = null);
 
 /// <summary>
 /// El técnico captura una evidencia con la cámara de la app. El back valida el archivo (JPEG de la cámara; video MP4 de 3 a 5 s para el encendido),
@@ -47,6 +47,8 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         if (d.Precision is < 0m or > 5000m) return "La precisión del GPS no es válida.";
         if (codigo == "encendido" && (d.DuracionSeg is null || d.DuracionSeg < 2.5m || d.DuracionSeg > 5.5m)) return "El microvideo debe durar de 3 a 5 segundos.";
         if (codigo == "qr" && (EntradaObjetivosMovil.Limpiar(d.QrTexto) is not { Length: <= 300 })) return "El código leído no es válido.";
+        if (EntradaObjetivosMovil.Limpiar(d.Comentario) is { Length: > ComentarEvidenciaMovilCasoDeUso.MaxComentario })
+            return $"El comentario puede tener hasta {ComentarEvidenciaMovilCasoDeUso.MaxComentario} caracteres.";
         return null;
     }
 
@@ -122,6 +124,16 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
             if (rutaArchivo is not null) await almacen.EliminarAsync(rutaArchivo, CancellationToken.None);
             if (rutaCuadro is not null) await almacen.EliminarAsync(rutaCuadro, CancellationToken.None);
         }
+        // Comentario escrito sin señal: llega junto con la foto. Si no se pudiera guardar, la foto ya quedó registrada y se avisa.
+        else if (!qr && r.Datos is not null && EntradaObjetivosMovil.Limpiar(d.Comentario) is { } comentario)
+        {
+            var c = await repositorio.ComentarAsync(idUsuario, idOs, idOsEquipo, r.Datos.IdEvidencia, comentario, ct);
+            if (c.IdTipoMensaje != 2)
+            {
+                var aviso = $"{r.Mensaje} El comentario no se guardó: escríbelo de nuevo.";
+                return new(2, aviso, r.Datos with { Mensaje = aviso });
+            }
+        }
         return r;
     }
 }
@@ -154,6 +166,26 @@ public class QuitarEvidenciaAdicionalMovilCasoDeUso(IEvidenciasMovilRepositorio 
     {
         if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0 || idEvidencia <= 0) return new(1, "Foto no encontrada.");
         var r = await repositorio.QuitarAdicionalAsync(idUsuario, idOs, idOsEquipo, idEvidencia, ct);
+        if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
+        var panel = await repositorio.ObtenerAsync(idUsuario, idOs, idOsEquipo, ct);
+        return new(2, r.Mensaje, panel.IdTipoMensaje == 2 ? panel.Datos : null);
+    }
+}
+
+/// <summary>Comentario opcional de una foto del registro fotográfico: se puede escribir, cambiar o borrar (vacío) mientras el equipo está en ejecución.</summary>
+public class ComentarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio repositorio)
+{
+    public const int MaxComentario = 200;
+
+    public async Task<RespuestaDto<EvidenciasMovilDto>> EjecutarAsync(
+        long idUsuario, long idOs, long idOsEquipo, long idEvidencia, PeticionComentarEvidenciaMovilDto? d, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0 || idEvidencia <= 0) return new(1, "Foto no encontrada.");
+        if (d is null) return new(1, "Datos incompletos.");
+        var comentario = EntradaObjetivosMovil.Limpiar(d.Comentario);
+        if (comentario is { Length: > MaxComentario }) return new(1, $"El comentario puede tener hasta {MaxComentario} caracteres.");
+
+        var r = await repositorio.ComentarAsync(idUsuario, idOs, idOsEquipo, idEvidencia, comentario, ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
         var panel = await repositorio.ObtenerAsync(idUsuario, idOs, idOsEquipo, ct);
         return new(2, r.Mensaje, panel.IdTipoMensaje == 2 ? panel.Datos : null);

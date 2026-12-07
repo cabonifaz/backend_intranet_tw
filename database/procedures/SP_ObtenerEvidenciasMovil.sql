@@ -5,6 +5,7 @@
 --   estado de cada evidencia: pendiente | aprobada | rechazada | forzada | omitida  (omitida = la IA no estuvo disponible; cuenta como completa)
 --   Para una evidencia FORZADA (HU-12) trae lo de "Ver detalles": motivo del técnico, rechazo de la IA, quién la aceptó, cuándo y los intentos previos.
 --   Informe a mano: paginas = hojas válidas; la tarjeta muestra la primera.
+--   comentario = el que escribió el técnico en esa foto (SP_ComentarEvidenciaMovil), en las 9 evidencias y en las adicionales.
 -- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 evidencias (9 filas) · 4 fotos adicionales (sin tope; no cuentan en el avance ni en "Guardar y volver").
 --   p_previo = 1 (HU-18, descarga por adelantado con señal): usa SP_ContextoEquipoPrevioMovil (sin el Hard Stop de la llegada ni el de "equipo iniciado"); puede_registrar sale 0 mientras el
 --   equipo no esté en ejecución. 0 = el comportamiento de siempre.
@@ -92,7 +93,8 @@ proc: BEGIN
            -- Envío tardío (HU-18): la toma se hizo sin señal y la app la mandó después. Sale de envio_diferido_movil (tipo 'evidencia', misma hora de captura ± 2 s)
            IF(ed.id_envio IS NULL, 0, 1) AS enviada_tarde,
            IF(ed.id_envio IS NULL, NULL, CONVERT_TZ(ed.recibido_utc, '+00:00', '-05:00')) AS recibida_en,
-           IF(ed.id_envio IS NULL, 0, ed.retraso_seg) AS retraso_seg
+           IF(ed.id_envio IS NULL, 0, ed.retraso_seg) AS retraso_seg,
+           f.descripcion AS comentario
     FROM   tmp_cat_evid c
     LEFT JOIN evidencia_fotografica f
            ON f.id_evidencia = (SELECT MAX(f2.id_evidencia) FROM evidencia_fotografica f2
@@ -107,7 +109,7 @@ proc: BEGIN
     ORDER BY c.orden;
 
     -- 4. Fotos adicionales (opcionales, no cuentan en las 9): de la más antigua a la más reciente
-    SELECT f.id_evidencia, f.pagina AS numero, CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00') AS capturada_en
+    SELECT f.id_evidencia, f.pagina AS numero, CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00') AS capturada_en, f.descripcion AS comentario
     FROM   evidencia_fotografica f
     WHERE  f.id_os = p_id_os AND f.id_equipo = v_id_eq AND f.codigo = 'adicional' AND f.eliminado_en IS NULL
     ORDER BY f.pagina, f.id_evidencia;

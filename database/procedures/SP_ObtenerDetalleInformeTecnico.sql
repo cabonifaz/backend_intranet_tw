@@ -194,7 +194,7 @@ proc: BEGIN
 
     -- 7. Fotos (subidas desde la app; solo lectura)
     --    etapa / etapa_nombre / etapa_descripcion: la etapa del registro fotográfico de la app (placa, inicial, prueba…) con el mismo nombre y
-    --    descripción que muestra el móvil (SP_CatalogoEvidenciasMovil). La app no guarda una descripción propia por foto.
+    --    descripción que muestra el móvil (SP_CatalogoEvidenciasMovil). descripcion = el comentario opcional que el técnico escribe en la foto.
     CALL SP_CatalogoEvidenciasMovil();
     SELECT f.id_evidencia, f.url_archivo, f.descripcion,
            f.codigo                                           AS etapa,

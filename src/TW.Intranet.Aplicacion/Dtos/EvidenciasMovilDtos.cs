@@ -61,10 +61,12 @@ public record EvidenciaMovilDto(
     // La toma se hizo sin señal y la app la envió después (HU-18). CapturadaEn = cuándo se tomó; RecibidaEn = cuándo llegó al servidor (hora de Lima); RetrasoSeg = la diferencia.
     bool         EnviadaTarde = false,
     DateTime?    RecibidaEn = null,
-    int          RetrasoSeg = 0);
+    int          RetrasoSeg = 0,
+    // Comentario opcional que el técnico escribió en la foto (hasta 200 caracteres).
+    string?      Comentario = null);
 
 /// <summary>Una foto adicional (extra opcional del servicio): no cuenta en las 9 ni pasa por la IA. Numero = 1, 2, 3… Hora de Lima.</summary>
-public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn);
+public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn, string? Comentario = null);
 
 /// <summary>El panel: la cabecera, las 9 evidencias y las fotos adicionales (sin tope, aparte del avance).</summary>
 public record EvidenciasMovilDto(CabeceraEvidenciasMovilDto Cabecera, List<EvidenciaMovilDto> Evidencias, List<AdicionalEvidenciaMovilDto> Adicionales);
@@ -84,6 +86,12 @@ public record ResultadoEvidenciaMovilDto(
 public class PeticionForzarEvidenciaMovilDto
 {
     public string? Motivo { get; set; }
+}
+
+/// <summary>Comentario opcional de una foto; vacío lo borra.</summary>
+public class PeticionComentarEvidenciaMovilDto
+{
+    public string? Comentario { get; set; }
 }
 
 public record ResultadoForzarEvidenciaMovilDto(long IdEvidencia, DateTime? ForzadaEn, int IntentosPrevios, int Notificados);

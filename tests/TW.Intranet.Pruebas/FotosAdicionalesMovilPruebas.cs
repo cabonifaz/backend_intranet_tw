@@ -11,6 +11,15 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
     public int Llamadas { get; private set; }
     public (string Codigo, int Pagina, string? Ruta, string IaEstado)? Registrado { get; private set; }
     public long? Quitada { get; private set; }
+    public (long IdEvidencia, string? Texto)? Comentado { get; private set; }
+    public bool FallaComentario { get; set; }
+
+    public Task<RespuestaDto<object>> ComentarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string? comentario, CancellationToken ct)
+    {
+        Llamadas++;
+        Comentado = (idEvidencia, comentario);
+        return Task.FromResult(FallaComentario ? new RespuestaDto<object>(3, "Error") : new RespuestaDto<object>(2, "Comentario guardado."));
+    }
 
     private RespuestaDto<EvidenciasMovilDto> Panel() => new(2, "OK", new EvidenciasMovilDto(
         new CabeceraEvidenciasMovilDto(1, 2, "OS-000003", "Balanza", 1, null, null, null, null, null, null, "en_ejecucion", PuedeRegistrar, null, 9, 0, 0, 0, 2, false),
@@ -147,6 +156,73 @@ public class FotosAdicionalesMovilPruebas
     {
         var repo = new EvidenciasRepoFalso();
         var r = await new QuitarEvidenciaAdicionalMovilCasoDeUso(repo).EjecutarAsync(idUsuario, idOs, idOsEquipo, idEvidencia);
+
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Equal(0, repo.Llamadas);
+    }
+
+    [Fact]
+    public async Task El_comentario_que_llega_con_la_foto_se_guarda_en_esa_evidencia()
+    {
+        var (caso, repo, _, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("inicial") with { Comentario = "  Tapa golpeada  " }, foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal((77L, (string?)"Tapa golpeada"), repo.Comentado);
+    }
+
+    [Fact]
+    public async Task Sin_comentario_no_se_llama_al_sp_de_comentar()
+    {
+        var (caso, repo, _, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        await caso.EjecutarAsync(5, 1, 2, Captura("inicial") with { Comentario = "   " }, foto, foto.Length, null, 0);
+
+        Assert.Null(repo.Comentado);
+    }
+
+    [Fact]
+    public async Task Si_el_comentario_falla_la_foto_queda_registrada_y_se_avisa()
+    {
+        var (caso, repo, _, almacen) = Armar();
+        repo.FallaComentario = true;
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("adicional") with { Comentario = "Nota" }, foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Contains("El comentario no se guardó", r.Datos!.Mensaje);
+        Assert.Single(almacen.Archivos);
+    }
+
+    [Fact]
+    public void Un_comentario_de_mas_de_200_caracteres_se_rechaza_antes_de_subir()
+    {
+        Assert.NotNull(RegistrarEvidenciaMovilCasoDeUso.Validar(Captura("inicial") with { Comentario = new string('a', 201) }));
+        Assert.Null(RegistrarEvidenciaMovilCasoDeUso.Validar(Captura("inicial") with { Comentario = new string('a', 200) }));
+    }
+
+    [Fact]
+    public async Task Comentar_vacio_borra_el_comentario_y_devuelve_el_panel()
+    {
+        var repo = new EvidenciasRepoFalso();
+        var r = await new ComentarEvidenciaMovilCasoDeUso(repo).EjecutarAsync(5, 1, 2, 77, new PeticionComentarEvidenciaMovilDto { Comentario = " " });
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal((77L, (string?)null), repo.Comentado);
+        Assert.NotNull(r.Datos);
+    }
+
+    [Theory]
+    [InlineData(0, 77, "Nota")]
+    [InlineData(5, 0, "Nota")]
+    public async Task Comentar_con_ids_no_validos_no_llega_al_sp(long idUsuario, long idEvidencia, string texto)
+    {
+        var repo = new EvidenciasRepoFalso();
+        var r = await new ComentarEvidenciaMovilCasoDeUso(repo).EjecutarAsync(idUsuario, 1, 2, idEvidencia, new PeticionComentarEvidenciaMovilDto { Comentario = texto });
 
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal(0, repo.Llamadas);

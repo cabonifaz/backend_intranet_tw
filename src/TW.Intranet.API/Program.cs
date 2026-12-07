@@ -318,6 +318,7 @@ builder.Services.AddScoped<IEvidenciasMovilRepositorio, EvidenciasMovilRepositor
 builder.Services.AddScoped<ObtenerEvidenciasMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<QuitarEvidenciaAdicionalMovilCasoDeUso>();
+builder.Services.AddScoped<ComentarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<ForzarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoEvidenciaMovilCasoDeUso>();
 // App Mobile: lectura con IA de la foto del informe a mano (propone Variables ambientales y Ensayos; el técnico revisa y guarda)
