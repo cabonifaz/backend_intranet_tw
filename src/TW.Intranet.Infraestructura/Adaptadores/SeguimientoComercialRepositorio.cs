@@ -657,6 +657,18 @@ public class SeguimientoComercialRepositorio(CadenaConexionBd conexion)
             },
             ct);
 
+    // ── #4480 — dictamen de la IA sobre la evidencia de aceptación ───────────
+    public Task<RespuestaDto<object>> GuardarDictamenIaAceptacionAsync(long idSeguimiento, string dictamenJson, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_GuardarDictamenIaAceptacion",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",     idUsuario);
+                p.AddWithValue("p_id_seguimiento", idSeguimiento);
+                p.AddWithValue("p_dictamen",       dictamenJson);
+            },
+            (r, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)),
+            ct);
+
     // ── Observaciones 2026-10-15 — recordatorios ─────────────────────────────
     public Task<RespuestaDto<ResultadoRecordatoriosSeguimientoDto>> ProcesarRecordatoriosAsync(int limite, CancellationToken ct)
         => EjecutarAsync("SP_ProcesarRecordatoriosSeguimiento",

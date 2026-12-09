@@ -753,6 +753,13 @@ if (configuracionGemini.Configurado)
         c.Timeout     = TimeSpan.FromSeconds(configuracionGemini.TimeoutSegundos);
         c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     });
+    // #4480 Seguimiento Comercial: validación de la evidencia de aceptación (puede llevar varios PDF: mínimo 60 s)
+    builder.Services.AddHttpClient<IValidadorAceptacionIa, GeminiValidadorAceptacion>(c =>
+    {
+        c.BaseAddress = new Uri(configuracionGemini.UrlBase);
+        c.Timeout     = TimeSpan.FromSeconds(Math.Max(60, configuracionGemini.TimeoutSegundos));
+        c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    });
     // App Mobile HU-27: lectura del total de la boleta al rendir un gasto
     builder.Services.AddHttpClient<ILectorComprobanteIa, GeminiLectorComprobante>(c =>
     {
@@ -784,6 +791,7 @@ else
     builder.Services.AddSingleton<ILectorComprobanteIa, LectorComprobanteIaNoConfigurado>();
     builder.Services.AddSingleton<ILectorInformeFisicoIa, LectorInformeFisicoIaNoConfigurado>();
     builder.Services.AddSingleton<IAsistenteManuales, AsistenteManualesNoConfigurado>();
+    builder.Services.AddSingleton<IValidadorAceptacionIa, ValidadorAceptacionIaNoConfigurado>();
 }
 
 // App Mobile HU-19: lectura de los PDF oficiales (procedimientos del almacenamiento y manuales por https). El cliente de los manuales NO sigue redirecciones por su cuenta,
@@ -987,6 +995,7 @@ builder.Services.AddScoped<PrepararReprogramacionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ReprogramarAccionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<PrepararCierreSeguimientoCasoDeUso>();
 builder.Services.AddScoped<RegistrarAceptacionSeguimientoCasoDeUso>();
+builder.Services.AddScoped<ValidarAceptacionSeguimientoCasoDeUso>();   // #4480 IA valida la evidencia de aceptación
 builder.Services.AddScoped<RegistrarRechazoSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ProcesarRecordatoriosSeguimientoCasoDeUso>();
 // Observaciones 2026-10-15: aviso anticipado de las acciones de seguimiento (Recordatorios:Habilitado / IntervaloSegundos)
