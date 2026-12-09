@@ -47,5 +47,8 @@ public record SuministroDetalleDto(
 
     // Adjuntos (aún sin carga real de archivos)
     string UrlFoto,
-    string UrlManualPdf
+    string UrlManualPdf,
+
+    // #4482 Tipos de servicio base vinculados (solo clase "servicio")
+    List<TipoServicioBaseDto>? TiposServicio = null
 );

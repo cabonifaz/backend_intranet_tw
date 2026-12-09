@@ -576,6 +576,7 @@ builder.Services.AddScoped<ISuministrosRepositorio, SuministrosRepositorio>();
 builder.Services.AddScoped<ObtenerSuministrosCasoDeUso>();
 builder.Services.AddScoped<ObtenerSuministroPorIdCasoDeUso>();
 builder.Services.AddScoped<GuardarSuministroCasoDeUso>();
+builder.Services.AddScoped<ListarTiposServicioBaseCasoDeUso>();   // #4482
 builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 
 // M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos

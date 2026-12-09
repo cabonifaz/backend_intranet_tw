@@ -78,7 +78,13 @@ public class SuministrosRepositorio(CadenaConexionBd conexion)
                     UrlFoto:                Texto(r, "url_foto") ?? "",
                     UrlManualPdf:           Texto(r, "url_manual_pdf") ?? "");
 
-                return new RespuestaDto<SuministroDetalleDto>(2, mensaje, detalle);
+                // 3. #4482 Tipos de servicio base vinculados
+                var tipos = new List<TipoServicioBaseDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        tipos.Add(new TipoServicioBaseDto(Entero(r, "id_tipo_servicio"), Texto(r, "nombre") ?? ""));
+
+                return new RespuestaDto<SuministroDetalleDto>(2, mensaje, detalle with { TiposServicio = tipos });
             }, ct);
 
     public Task<RespuestaDto<long>> GuardarSuministroAsync(GuardarSuministroDto dto, long idUsuario, CancellationToken ct)
@@ -129,6 +135,32 @@ public class SuministrosRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_suministro", idSuministro);
                 p.AddWithValue("p_estado",        estado);
                 p.AddWithValue("p_id_usuario",    idUsuario);
+            },
+            (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
+
+    // ── #4482 Tipos de servicio base ─────────────────────────────────────────
+    public Task<RespuestaDto<List<TipoServicioBaseDto>>> ListarTiposServicioBaseAsync(CancellationToken ct)
+        => EjecutarAsync("SP_ListarTiposServicioBase",
+            _ => { },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<TipoServicioBaseDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new TipoServicioBaseDto(Entero(r, "id_tipo_servicio"), Texto(r, "nombre") ?? "", Texto(r, "codigo")));
+                return new RespuestaDto<List<TipoServicioBaseDto>>(2, mensaje, lista);
+            }, ct);
+
+    public Task<RespuestaDto<object>> GuardarTiposServicioSuministroAsync(
+        long idSuministro, string clase, IReadOnlyList<int> idsTipos, bool soloValidar, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_GuardarTiposServicioSuministro",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",    idUsuario);
+                p.AddWithValue("p_id_suministro", idSuministro);
+                p.AddWithValue("p_clase",         clase);
+                p.AddWithValue("p_tipos",         System.Text.Json.JsonSerializer.Serialize(idsTipos));
+                p.AddWithValue("p_solo_validar",  Bit(soloValidar));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 

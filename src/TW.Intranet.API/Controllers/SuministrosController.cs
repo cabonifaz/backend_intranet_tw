@@ -15,7 +15,8 @@ public class SuministrosController(
     ObtenerSuministrosCasoDeUso      obtenerSuministros,
     ObtenerSuministroPorIdCasoDeUso  obtenerSuministroPorId,
     GuardarSuministroCasoDeUso       guardarSuministro,
-    CambiarEstadoSuministroCasoDeUso cambiarEstadoSuministro) : ControllerBase
+    CambiarEstadoSuministroCasoDeUso cambiarEstadoSuministro,
+    ListarTiposServicioBaseCasoDeUso listarTiposServicioBase) : ControllerBase
 {
     private long IdUsuarioActual =>
         long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id)
@@ -44,12 +45,17 @@ public class SuministrosController(
         => Responder(await obtenerSuministros.EjecutarAsync(
             busqueda, clase, tipo, estado, soloEnPropuestas, excluirServicios, pagina, porPagina, ct));
 
-    /// <summary>Ficha completa del suministro.</summary>
+    /// <summary>#4482 Los tipos de servicio base (catálogo TIPO_SERVICIO vigente) para el selector múltiple de la ficha (clase servicio).</summary>
+    [HttpGet("suministros/tipos-servicio-base")]
+    public async Task<IActionResult> ListarTiposServicioBase(CancellationToken ct = default)
+        => Responder(await listarTiposServicioBase.EjecutarAsync(ct));
+
+    /// <summary>Ficha completa del suministro (con tiposServicio: los tipos de servicio base vinculados, #4482).</summary>
     [HttpGet("suministros/{id:long}")]
     public async Task<IActionResult> ObtenerSuministroPorId(long id, CancellationToken ct = default)
         => Responder(await obtenerSuministroPorId.EjecutarAsync(id, ct), noEncontradoComo404: true);
 
-    /// <summary>Crea (IdSuministro = 0) o edita un suministro.</summary>
+    /// <summary>Crea (IdSuministro = 0) o edita un suministro. #4482: idsTiposServicio (solo clase servicio; null = no tocar).</summary>
     [RequierePermiso("suministro_guardar")]
     [HttpPost("suministros")]
     public async Task<IActionResult> GuardarSuministro([FromBody] GuardarSuministroDto dto, CancellationToken ct = default)

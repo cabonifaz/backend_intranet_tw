@@ -32,4 +32,13 @@ public class GuardarSuministroDto
     public string? IdSegundoProcedimiento { get; set; }
 
     public bool GuardarComoBorrador { get; set; }
+
+    /// <summary>
+    /// #4482 Tipos de servicio base (Num1 del catálogo TIPO_SERVICIO) a los que se amarra el suministro. Solo Clase = "servicio".
+    /// null = no se tocan los vínculos guardados (compatibilidad); [] = sin tipos.
+    /// </summary>
+    public List<int>? IdsTiposServicio { get; set; }
 }
+
+/// <summary>#4482 Tipo de servicio base del negocio (catálogo TIPO_SERVICIO vigente).</summary>
+public record TipoServicioBaseDto(int IdTipoServicio, string Nombre, string? Codigo = null);
