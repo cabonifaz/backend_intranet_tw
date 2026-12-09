@@ -5,7 +5,8 @@
 --   p_id_os = 0: crea la orden desde la propuesta aceptada p_id_propuesta. Una propuesta puede ejecutarse en varias
 --     OS/OM (los equipos se dividen en lotes) mientras le queden equipos cotizados sin OS/OM activa.
 --   p_datos: { idContacto, idTipoServicio (TIPO_SERVICIO, para la matriz SSOMA; opcional por ahora; si no viene, 1 = Mantenimiento Preventivo), fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
---              certRazonSocial, certRuc, certDireccion, certContacto (solo OM; editables solo si es tercerizado) }
+--              certRazonSocial, certRuc, certDireccion, certContacto (OS y OM desde #4485; editables solo si es tercerizado;
+--              obligatorios solo en OM) }
 --   p_conceptos: [{ idSuministro, alcance?, idOsConcepto?, idItem? }]  (idItem = línea de la propuesta, #4435)  suministros de clase servicio, sin precios, en orden. Se
 --     admite el mismo suministro varias veces (otro alcance = otro concepto). Sin alcance, se toma el del concepto
 --     guardado (idOsConcepto) o, por orden de aparición, el del ítem de la propuesta / concepto anterior del mismo suministro.
@@ -64,6 +65,8 @@ proc: BEGIN
     DECLARE v_eq_cot     INT DEFAULT 0;
     DECLARE v_eq_pend    INT DEFAULT 0;
     DECLARE v_tipo_serv  INT DEFAULT NULL;
+    DECLARE v_eq_total   INT DEFAULT 0;
+    DECLARE v_eq_usados  INT DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -181,13 +184,20 @@ proc: BEGIN
         SET v_error = 'Las observaciones admiten hasta 2000 caracteres.';
     END IF;
 
-    -- Certificado (solo OM): si no es tercerizado, son los datos del cliente contratante (no editables)
-    IF v_tipo = 'OM' THEN
+    -- Certificado (OS y OM, #4485 08/12/2026): si no es tercerizado, son los datos del cliente contratante (no editables).
+    -- Tercerizado: los que envía el front; el que no llegue se toma del tercero de la propuesta (lo mismo que precarga la ficha).
+    -- Obligatorios solo en OM (en OS solo algunos servicios emiten certificado).
+    BEGIN
         IF v_tercero = 1 THEN
             SET v_c_razon = NULLIF(TRIM(FN_JsonTexto(p_datos, '$.certRazonSocial')), '');
             SET v_c_ruc   = NULLIF(REGEXP_REPLACE(IFNULL(FN_JsonTexto(p_datos, '$.certRuc'), ''), '[^0-9]', ''), '');
             SET v_c_dir   = NULLIF(TRIM(FN_JsonTexto(p_datos, '$.certDireccion')), '');
             SET v_c_cont  = NULLIF(TRIM(FN_JsonTexto(p_datos, '$.certContacto')), '');
+            SELECT COALESCE(v_c_razon, NULLIF(TRIM(p.tercero_razon_social), '')),
+                   COALESCE(v_c_ruc, NULLIF(TRIM(p.tercero_ruc), '')),
+                   COALESCE(v_c_dir, NULLIF(TRIM(p.tercero_direccion), ''))
+              INTO v_c_razon, v_c_ruc, v_c_dir
+            FROM propuesta_comercial p WHERE p.id_propuesta = v_id_prop;
         ELSE
             SELECT c.razon_social, c.ruc, COALESCE(NULLIF(c.direccion_fiscal, ''), c.domicilio_fiscal)
               INTO v_c_razon, v_c_ruc, v_c_dir
@@ -200,7 +210,7 @@ proc: BEGIN
                                     OR CHAR_LENGTH(IFNULL(v_c_cont, '')) > 200) THEN
             SET v_error = 'Algún dato del certificado es demasiado largo.';
         END IF;
-    END IF;
+    END;
 
     IF v_error IS NOT NULL THEN
         SELECT 1 AS IdTipoMensaje, v_error AS Mensaje; LEAVE proc;
@@ -286,10 +296,30 @@ proc: BEGIN
     SELECT COUNT(*) INTO v_n_eq   FROM tmp_os_g_eq;
     SELECT COUNT(*) INTO v_n_rel  FROM tmp_os_g_rel;
 
+    -- #4484 (08/12/2026) Reemplazo 1↔1: la orden puede cambiar equipos de la propuesta por otros, pero no superar el total
+    -- cotizado. Tope = equipos cotizados (cada fila de propuesta_equipo es un equipo; el mismo equipo repetido cuenta una vez)
+    -- − equipos ya incluidos en las OTRAS OS/OM activas de la propuesta (todas sus versiones). Sin equipos cotizados: sin tope.
+    SELECT COUNT(DISTINCT pe.id_equipo) + IFNULL(SUM(pe.id_equipo IS NULL), 0) INTO v_eq_total
+    FROM   propuesta_equipo pe WHERE pe.id_propuesta = v_id_prop;
+    SELECT COUNT(DISTINCT oe.id_equipo) INTO v_eq_usados
+    FROM   os_equipo oe
+    JOIN   orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada' AND os.id_os <> IFNULL(v_id_os, 0)
+    JOIN   propuesta_comercial po ON po.id_propuesta = os.id_propuesta
+    JOIN   propuesta_comercial pa ON pa.id_propuesta = v_id_prop AND pa.numero_base = po.numero_base
+    WHERE  oe.eliminado_en IS NULL;
+
     IF v_n_conc > 200 THEN
         SET v_error = 'Una orden admite hasta 200 conceptos.';
     ELSEIF v_n_eq > 1000 THEN
         SET v_error = 'Una orden admite hasta 1000 equipos.';
+    ELSEIF v_id_os IS NULL AND v_eq_total > 0 AND v_eq_total - v_eq_usados <= 0 THEN
+        SET v_error = CONCAT('Las órdenes activas de la propuesta ya cubren sus ', v_eq_total, ' equipos cotizados.');
+    ELSEIF v_eq_total > 0 AND v_n_eq > GREATEST(v_eq_total - v_eq_usados, 0) THEN
+        SET v_error = IF(v_eq_usados > 0,
+                         CONCAT('La orden puede tener hasta ', GREATEST(v_eq_total - v_eq_usados, 0), ' equipos: la propuesta cotizó ',
+                                v_eq_total, ' y ', v_eq_usados, ' ya están en otras órdenes activas. Puede reemplazar equipos, pero no agregar más.'),
+                         CONCAT('La orden puede tener hasta ', v_eq_total,
+                                ' equipos (los cotizados en la propuesta). Puede reemplazar equipos, pero no agregar más.'));
     ELSEIF EXISTS (SELECT 1 FROM tmp_os_g_conc t
                    WHERE NOT EXISTS (SELECT 1 FROM suministros s WHERE s.id_suministro = t.id_suministro
                                        AND s.clase = 'servicio' AND s.eliminado_en IS NULL AND s.estado = 'activo')

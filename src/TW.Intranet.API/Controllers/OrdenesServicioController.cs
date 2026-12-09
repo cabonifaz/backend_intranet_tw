@@ -35,6 +35,8 @@ public class OrdenesServicioController(
     ObtenerMotivosOrdenServicioCasoDeUso         motivos,
     GenerarPdfOrdenServicioCasoDeUso             generarPdf) : ControllerBase
 {
+    /// <summary>#4486: esta bandeja lista solo OS (las OM tienen su propio controlador, api/crm/ordenes-metrologia).</summary>
+    private const string Tipo = "OS";
     private const long TamanoMaximoPeticion = 6 * 1024 * 1024;
 
     private long IdUsuarioActual =>
@@ -49,19 +51,24 @@ public class OrdenesServicioController(
 
     /// <summary>
     /// HU-41 Bandeja: tarjetas por estado, filas, total y opciones de filtro (clientes y responsables).
-    /// ?estado=todas|borrador|emitida|programada|en_ejecucion|finalizada|anulada &amp;tipo=OS|OM
+    /// ?estado=todas|borrador|emitida|programada|en_ejecucion|finalizada|anulada
     /// &amp;idCliente=&amp;idResponsable=&amp;fechaDesde=&amp;fechaHasta=&amp;busqueda=&amp;pagina=1&amp;porPagina=10
+    /// (el filtro tipo se ignora: siempre OS).
     /// </summary>
     [RequierePermiso("os_bandeja", "os_bandeja_operaciones")]
     [HttpGet]
     public async Task<IActionResult> Bandeja([FromQuery] FiltrosBandejaOrdenesServicioDto filtros, CancellationToken ct = default)
-        => Responder(await obtenerBandeja.EjecutarAsync(filtros, IdUsuarioActual, ct));
+    {
+        filtros.Tipo = Tipo;
+        return Responder(await obtenerBandeja.EjecutarAsync(filtros, IdUsuarioActual, ct));
+    }
 
-    /// <summary>HU-41 Exportar XLSX con los mismos filtros de la bandeja (todas las filas).</summary>
+    /// <summary>HU-41 Exportar XLSX con los mismos filtros de la bandeja (todas las filas, solo OS).</summary>
     [RequierePermiso("os_bandeja", "os_bandeja_operaciones")]
     [HttpGet("exportar")]
     public async Task<IActionResult> Exportar([FromQuery] FiltrosBandejaOrdenesServicioDto filtros, CancellationToken ct = default)
     {
+        filtros.Tipo = Tipo;
         var r = await exportarBandeja.EjecutarAsync(filtros, IdUsuarioActual, ct);
         if (r.IdTipoMensaje != 2 || r.Datos is null) return Responder(r);
         return File(r.Datos.Contenido, r.Datos.TipoContenido, r.Datos.NombreArchivo);
@@ -69,11 +76,14 @@ public class OrdenesServicioController(
 
     // ══════════════════════ HU-40 Crear / editar / solicitar edición / anular ══════════════════════
 
-    /// <summary>Modal "Elegir Propuesta Aceptada": ?busqueda=&amp;tipo=OS|OM&amp;pagina=1&amp;porPagina=10</summary>
+    /// <summary>Modal "Elegir Propuesta Aceptada" (solo las que generan OS): ?busqueda=&amp;pagina=1&amp;porPagina=10</summary>
     [RequierePermiso("os_guardar")]
     [HttpGet("propuestas-disponibles")]
     public async Task<IActionResult> PropuestasDisponibles([FromQuery] FiltrosPropuestasDisponiblesOsDto filtros, CancellationToken ct = default)
-        => Responder(await propuestasDisponibles.EjecutarAsync(filtros, IdUsuarioActual, ct));
+    {
+        filtros.Tipo = Tipo;
+        return Responder(await propuestasDisponibles.EjecutarAsync(filtros, IdUsuarioActual, ct));
+    }
 
     /// <summary>Ficha "Nueva OS/OM" desde una propuesta aceptada: cliente, contactos, contexto de la propuesta, conceptos y equipos sugeridos.</summary>
     [RequierePermiso("os_guardar")]

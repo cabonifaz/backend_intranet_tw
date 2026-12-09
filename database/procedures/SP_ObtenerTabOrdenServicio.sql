@@ -5,7 +5,7 @@
 --   conceptos     2: conceptos con los equipos a los que aplican (sin equipos = "General")
 --   observaciones 2: texto libre para el técnico/metrólogo
 --   programacion  2: programación del Módulo 8 (técnico, fecha y hora, estado, viáticos)  3: personal asignado
---   certificado   2: datos para la emisión del certificado (solo OM)
+--   certificado   2: datos para la emisión del certificado (OS y OM desde #4485, 08/12/2026)
 -- Acceso: os_bandeja u os_bandeja_operaciones (Operaciones no ve borradores).
 DROP PROCEDURE IF EXISTS SP_ObtenerTabOrdenServicio;
 
@@ -37,10 +37,6 @@ proc: BEGIN
     IF p_tab NOT IN ('propuesta', 'equipos', 'conceptos', 'observaciones', 'programacion', 'certificado') THEN
         SELECT 1 AS IdTipoMensaje, 'Tab no válido.' AS Mensaje; LEAVE proc;
     END IF;
-    IF p_tab = 'certificado' AND v_tipo <> 'OM' THEN
-        SELECT 1 AS IdTipoMensaje, 'Los datos del certificado solo aplican a una Orden de Metrología (OM).' AS Mensaje; LEAVE proc;
-    END IF;
-
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     IF p_tab = 'propuesta' THEN

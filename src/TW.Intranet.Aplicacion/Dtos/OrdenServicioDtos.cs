@@ -210,6 +210,10 @@ public record FichaOrdenServicioDto
     /// que se precargan). Banner: "Esta propuesta ya tiene N OS activas — se precargaron M equipos pendientes".</summary>
     public int       OsActivas            { get; init; }
     public int       EquiposPendientes    { get; init; }
+    /// <summary>#4484 Reemplazo 1↔1: equipos cotizados en la propuesta (0 = no cotizó equipos) y cuántos admite esta orden
+    /// (total − los de las otras OS/OM activas de la propuesta; null = sin tope). El front muestra "X de N" y bloquea "Agregar".</summary>
+    public int       TotalEquiposCotizados { get; init; }
+    public int?      EquiposMaximos       { get; init; }
     // Edición autorizada (banner verde)
     public long?     IdSolicitudAprobada  { get; init; }
     public string?   MotivoEdicion        { get; init; }
@@ -244,7 +248,7 @@ public record FichaOrdenServicioDto
     public List<EquipoOrdenServicioDto>   Equipos   { get; init; } = [];
     // 6. Observaciones
     public string?   Observaciones        { get; init; }
-    // 7. Certificado (solo OM)
+    // 7. Certificado (OS y OM desde #4485; obligatorio solo en OM)
     public CertificadoOsDto? Certificado  { get; init; }
 }
 
