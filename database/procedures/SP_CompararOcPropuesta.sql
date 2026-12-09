@@ -22,6 +22,7 @@
 -- p_eval_ia (opcional): evaluación de la IA para esta propuesta:
 --   { conceptos: [{descripcion, montoOc, montoPropuesta, estado}], dictamen, insights: [...], confianza, motor }
 --   estado del concepto: coincide | falta_en_oc | adicional_en_oc | monto_distinto
+--   matchTexto (#4481): exacto | similar | distinto (ver fila 8 Conceptos)
 --
 -- Severidad por campo: ok, advertencia, critico, sin_dato (la OC no trae el dato; no suma ni resta).
 --   critico:     cliente (RUC) distinto, moneda distinta sin tipo de cambio (o no convertible)
@@ -35,6 +36,7 @@
 -- Resultado: critico si hay alguno crítico, advertencia si hay alguna advertencia, ok si no.
 -- Sugerencia (la IA no decide, solo sugiere):
 --   validar             sin diferencias
+--   observar            (#4481) la única diferencia es la redacción de conceptos ("similar") y la factura no debe calcar la OC
 --   nueva_version       las únicas diferencias son de conceptos y la factura tendrá lo mismo que la OC
 --   correccion_cliente  cualquier otra diferencia
 DROP PROCEDURE IF EXISTS SP_CompararOcPropuesta;
@@ -91,6 +93,9 @@ BEGIN
     DECLARE v_dif_conceptos INT DEFAULT 0;
     DECLARE v_conc_ok       INT DEFAULT 0;
     DECLARE v_conc_total    INT DEFAULT 0;
+    DECLARE v_conc_similar  INT DEFAULT 0;   -- #4481 mismo servicio redactado distinto
+    DECLARE v_conc_distinto INT DEFAULT 0;   -- #4481 no corresponde a ningún ítem (adicional en la OC)
+    DECLARE v_conc_otros    INT DEFAULT 0;   -- #4481 conceptos con diferencias que no son solo de redacción (monto, faltante…)
     DECLARE v_otras_adv     INT DEFAULT 0;
     DECLARE v_diferencia    DECIMAL(14,2);
     DECLARE v_ref_esta      TINYINT DEFAULT 0;
@@ -387,18 +392,41 @@ BEGIN
         NULL);
 
     -- 8. Conceptos (con la evaluación de la IA si existe; si no, por cantidad de ítems)
+    --    #4481 (08/12/2026) Texto del concepto en 3 niveles (matchTexto de la IA):
+    --      exacto   → como antes (monto y cantidad siguen exactos)
+    --      similar  → advertencia: la OC continúa pero queda OBSERVADA y se pide corregir el concepto (SP_EvaluarDatosOrdenCompra no
+    --                 deja "validar"). Si la factura debe ser igual a la OC (facturaIgualOc) → crítico: exige corrección exacta.
+    --      distinto → crítico (concepto de la OC que no está en la propuesta): bloquea hasta corregir.
     IF p_eval_ia IS NOT NULL AND JSON_LENGTH(JSON_EXTRACT(p_eval_ia, '$.conceptos')) > 0 THEN
-        SELECT COUNT(*), IFNULL(SUM(estado = 'coincide'), 0) INTO v_conc_total, v_conc_ok
+        SELECT COUNT(*), IFNULL(SUM(estado = 'coincide' AND IFNULL(match_texto, 'exacto') = 'exacto'), 0),
+               IFNULL(SUM(estado <> 'adicional_en_oc' AND estado <> 'falta_en_oc' AND match_texto = 'similar'), 0),
+               IFNULL(SUM(estado = 'adicional_en_oc' OR match_texto = 'distinto'), 0),
+               IFNULL(SUM(NOT (estado = 'coincide' AND IFNULL(match_texto, 'exacto') IN ('exacto', 'similar'))), 0)
+          INTO v_conc_total, v_conc_ok, v_conc_similar, v_conc_distinto, v_conc_otros
         FROM JSON_TABLE(JSON_EXTRACT(p_eval_ia, '$.conceptos'), '$[*]'
-                        COLUMNS (estado VARCHAR(30) PATH '$.estado')) jc;
+                        COLUMNS (estado      VARCHAR(30) PATH '$.estado',
+                                 match_texto VARCHAR(20) PATH '$.matchTexto')) jc;
         SET v_dif_conceptos = v_conc_total - v_conc_ok;
         INSERT INTO tmp_oc_cmp VALUES (8, 'conceptos', 'Conceptos / Equipos',
             CONCAT(o_conceptos, ' ítem(s) detectado(s)'), CONCAT(v_items, ' ítem(s) esperado(s)'),
-            IF(v_dif_conceptos = 0, 'ok', 'advertencia'),
-            IF(v_dif_conceptos = 0, 'Todos los conceptos coinciden.',
-               CONCAT(v_conc_ok, ' de ', v_conc_total, ' conceptos coinciden.')),
-            IF(v_dif_conceptos = 0, NULL,
-               IF(o_factura_igual = 1, 'Generar nueva versión de la propuesta', 'Solicitar corrección al cliente')));
+            CASE WHEN v_conc_distinto > 0 OR (v_conc_similar > 0 AND o_factura_igual = 1) THEN 'critico'
+                 WHEN v_dif_conceptos = 0 THEN 'ok'
+                 ELSE 'advertencia' END,
+            LEFT(CASE
+                WHEN v_dif_conceptos = 0 THEN 'Todos los conceptos coinciden.'
+                ELSE CONCAT(v_conc_ok, ' de ', v_conc_total, ' conceptos coinciden',
+                            IF(v_conc_distinto > 0, CONCAT('; ', v_conc_distinto, ' no corresponde(n) a la propuesta (totalmente distinto)'), ''),
+                            IF(v_conc_similar > 0,
+                               CONCAT('; ', v_conc_similar, ' redactado(s) distinto',
+                                      IF(o_factura_igual = 1, ' y la factura debe ser igual a la OC: el texto debe coincidir exactamente',
+                                         ': la OC queda observada')), ''),
+                            '.')
+            END, 400),
+            CASE WHEN v_dif_conceptos = 0 THEN NULL
+                 WHEN v_conc_distinto > 0 OR (v_conc_similar > 0 AND o_factura_igual = 1) THEN 'Solicitar corrección al cliente'
+                 WHEN v_conc_similar > 0 AND v_conc_otros = 0 THEN 'Guardar con observaciones y pedir corregir el concepto'
+                 WHEN o_factura_igual = 1 THEN 'Generar nueva versión de la propuesta'
+                 ELSE 'Solicitar corrección al cliente' END);
     ELSE
         -- Sin evaluación de la IA: cada ítem de la propuesta se busca por descripción entre los conceptos de la OC
         IF o_conceptos > 0 THEN
@@ -435,6 +463,8 @@ BEGIN
     SET p_resultado = CASE WHEN p_criticas > 0 THEN 'critico' WHEN p_advertencias > 0 THEN 'advertencia' ELSE 'ok' END;
     SET p_sugerencia = CASE
         WHEN p_resultado = 'ok' THEN 'validar'
+        -- #4481: la única diferencia es la redacción de conceptos (sin factura igual a la OC) → guardar con observaciones
+        WHEN p_criticas = 0 AND v_otras_adv = 0 AND v_conc_similar > 0 AND v_conc_otros = 0 THEN 'observar'
         WHEN p_criticas = 0 AND v_otras_adv = 0 AND v_dif_conceptos > 0 AND o_factura_igual = 1 THEN 'nueva_version'
         ELSE 'correccion_cliente'
     END;

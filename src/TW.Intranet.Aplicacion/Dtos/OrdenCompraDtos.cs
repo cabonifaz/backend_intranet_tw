@@ -87,6 +87,16 @@ public class ConceptoEvaluadoDto
     public decimal? MontoPropuesta { get; set; }
     /// <summary>coincide · falta_en_oc · adicional_en_oc · monto_distinto</summary>
     public string   Estado         { get; set; } = "coincide";
+    /// <summary>
+    /// #4481 Texto del concepto frente al ítem de la propuesta: exacto (mismo texto, sin contar mayúsculas, tildes ni signos) ·
+    /// similar (mismo servicio redactado distinto: la OC queda observada y se pide corregir el concepto; bloquea si la factura
+    /// debe ser igual a la OC) · distinto (no corresponde a ningún ítem: bloquea). null en falta_en_oc.
+    /// </summary>
+    public string?  MatchTexto     { get; set; }
+    /// <summary>#4481 Explicación corta del nivel de coincidencia (tooltip).</summary>
+    public string?  MotivoMatch    { get; set; }
+    /// <summary>#4481 Descripción del ítem de la propuesta con el que se emparejó (null en adicional_en_oc).</summary>
+    public string?  DescripcionPropuesta { get; set; }
     /// <summary>Otras propuestas vinculadas que tienen el mismo ítem (descripción normalizada), en multi-propuesta.</summary>
     public List<long> CompartidoConPropuestas { get; set; } = [];
 }

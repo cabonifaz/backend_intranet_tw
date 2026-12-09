@@ -248,6 +248,17 @@ proc: BEGIN
             SET p_error = 'Hay propuestas vinculadas en otra moneda que la OC: indique el tipo de cambio (soles por 1 unidad de la moneda extranjera). Entre dos monedas extranjeras no se puede convertir.';
         ELSEIF p_decision IN ('validar', 'observar', 'nueva_version') AND v_criticas > 0 THEN
             SET p_error = 'Hay diferencias críticas con la propuesta: solo se puede solicitar la corrección al cliente.';
+        -- #4481: concepto "similar redactado distinto" → la OC no puede quedar validada: queda observada (o se pide corrección)
+        ELSEIF p_decision = 'validar' AND p_evaluaciones_ia IS NOT NULL AND JSON_TYPE(p_evaluaciones_ia) = 'ARRAY'
+               AND EXISTS (SELECT 1
+                           FROM JSON_TABLE(p_evaluaciones_ia, '$[*]' COLUMNS (
+                                    id_prop BIGINT PATH '$.idPropuesta',
+                                    NESTED PATH '$.conceptos[*]' COLUMNS (
+                                        estado      VARCHAR(30) PATH '$.estado',
+                                        match_texto VARCHAR(20) PATH '$.matchTexto'))) jc
+                           JOIN tmp_oc_eval e ON e.id_propuesta = jc.id_prop
+                           WHERE jc.match_texto = 'similar' AND jc.estado NOT IN ('adicional_en_oc', 'falta_en_oc')) THEN
+            SET p_error = 'Hay conceptos de la OC redactados distinto a la propuesta: guarde con observaciones (la OC queda observada y se pide corregir el concepto) o solicite la corrección al cliente.';
         ELSEIF p_decision = 'nueva_version' AND v_factura = 0 THEN
             SET p_error = 'Para generar una nueva versión de la propuesta marque "¿La factura tendrá lo mismo que la OC?". Si no, solicite la corrección al cliente.';
         ELSEIF p_decision = 'nueva_version' AND v_no_ok = 0 THEN
