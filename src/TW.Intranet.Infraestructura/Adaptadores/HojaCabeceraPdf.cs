@@ -1,0 +1,398 @@
+using System.Globalization;
+using QuestPDF.Fluent;
+using QuestPDF.Infrastructure;
+using TW.Intranet.Aplicacion.Dtos;
+
+namespace TW.Intranet.Infraestructura.Adaptadores;
+
+/// <summary>
+/// La HOJA de la cabecera del informe (primera página de los PDF de la app), con el diseño según el trabajo del equipo:
+///   - "mantenimiento" → Informe de Mantenimiento y Ajuste (checklist del servicio con su descripción complementaria).
+///   - "servicio"      → Informe de Servicio (motivo de intervención, detalle libre, dibujo).
+/// Con enBlanco = true (formato de campo) lo que se registra durante el trabajo sale vacío para escribirlo a mano.
+/// </summary>
+public static class HojaCabeceraPdf
+{
+    private const string Azul = "#1E4E9B";
+    private const string Rojo = "#C62828";
+    private const string Tinta = "#111827";
+
+    /// <summary>Columnas de lecturas por tabla de pesaje: las que pasen siguen en otra tabla.</summary>
+    private const int CargasPorTabla = 5;
+
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public static bool EsMantenimiento(DatosInformeMovilDto d) => d.Formato == "mantenimiento";
+
+    public static string Titulo(DatosInformeMovilDto d) => EsMantenimiento(d) ? "INFORME DE MANTENIMIENTO Y AJUSTE" : "INFORME DE SERVICIO";
+
+    /// <summary>Casilla de motivo del Informe de Servicio que corresponde al trabajo: correctivo, instalacion, asistencia u otro.</summary>
+    public static string Motivo(string? trabajoCodigo) => trabajoCodigo switch
+    {
+        "MANTENIMIENTO_CORR" or "REPARACION" => "correctivo",
+        "INSTALACION" => "instalacion",
+        "VERIFICACION" => "asistencia",
+        _ => "otro",
+    };
+
+    /// <summary>Casilla de tipo de equipo de la hoja (según el catálogo CLASIFICACION_EQUIPO); null si no se conoce.</summary>
+    public static string? CasillaEquipo(string? tipoEquipo) => tipoEquipo switch
+    {
+        null or "" => null,
+        "balanza_laboratorio" or "balanza_precision_analitica" => "Laboratorio",
+        "balanza_comercial_sobremesa" => "Sobremesa",
+        "balanza_plataforma_industrial" => "Plataforma",
+        "bascula_camionera" => "Camiones",
+        _ => "Otros",
+    };
+
+    private static string Num(decimal? n) => n is null ? "" : n.Value.ToString("0.####", Inv);
+    private static string Unir(params string?[] partes) => string.Join(" / ", partes.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
+    private static string FechaCorta(string? f) => DateTime.TryParse(f, Inv, DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy", Inv) : f ?? "";
+
+    /// <summary>Encabezado de todas las páginas: marca, título de la hoja y estado del documento.</summary>
+    public static void Encabezado(IContainer contenedor, DatosInformeMovilDto d, string marca) =>
+        contenedor.PaddingBottom(5).Row(r =>
+        {
+            r.ConstantItem(150).Column(c =>
+            {
+                c.Item().Text("Total Weight").FontSize(17).Bold().Italic().FontColor(Rojo);
+                c.Item().Text("Cuando la calidad PESA...").FontSize(7).Italic().FontColor(Azul);
+            });
+            r.RelativeItem().AlignMiddle().AlignCenter().Text(Titulo(d)).FontSize(12.5f).Bold().FontColor(Azul);
+            r.ConstantItem(120).Column(c =>
+            {
+                c.Item().AlignRight().Text(marca).FontSize(7).Bold().FontColor(Rojo);
+                c.Item().AlignRight().Text(d.Generado && !string.IsNullOrWhiteSpace(d.NumeroInforme) ? $"N° {d.NumeroInforme}" : "N° se asigna al generar").FontSize(8).FontColor(Tinta);
+            });
+        });
+
+    public static void Componer(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
+    {
+        var mantenimiento = EsMantenimiento(c.Datos);
+        contenedor.Border(1.2f).BorderColor(Rojo).Padding(5).Column(col =>
+        {
+            col.Spacing(5);
+            col.Item().Element(e => Cliente(e, c.Datos));
+            if (!mantenimiento) col.Item().Element(e => MotivoIntervencion(e, c.Datos));
+            col.Item().Element(e => Equipo(e, c, mantenimiento));
+
+            if (mantenimiento) DetalleMantenimiento(col, c, enBlanco);
+            else DetalleServicio(col, c, enBlanco);
+
+            col.Item().ShowEntire().Element(e => Ensayos(e, c, enBlanco));
+            col.Item().ShowEntire().Element(Recomendacion);
+            col.Item().ShowEntire().Element(e => Cierre(e, c, mantenimiento, enBlanco));
+        });
+    }
+
+    // ── Piezas ────────────────────────────────────────────────────────────────────────────
+
+    private static IContainer Celda(IContainer c) => c.Border(0.6f).BorderColor(Azul).PaddingHorizontal(3).PaddingVertical(1.5f);
+
+    private static void Rotulo(IContainer c, string texto) => c.Text(texto).FontColor(Azul).FontSize(8.5f).Bold();
+
+    private static void Casilla(RowDescriptor r, string texto, bool marcada)
+    {
+        r.AutoItem().AlignMiddle().Text(texto).FontColor(Azul).FontSize(8.5f).Bold();
+        r.AutoItem().PaddingLeft(3).AlignMiddle().Width(13).Height(10).Border(0.8f).BorderColor(Azul).AlignCenter().AlignMiddle().Text(marcada ? "X" : "").FontSize(8).Bold();
+    }
+
+    /// <summary>Caja con título y renglones; si hay menos textos que renglones, los demás quedan vacíos para escribir.</summary>
+    private static void Renglones(IContainer contenedor, string titulo, IReadOnlyList<string> textos, int minimo) =>
+        contenedor.Column(col =>
+        {
+            col.Item().PaddingBottom(1).Element(e => Rotulo(e, titulo));
+            col.Item().Border(0.6f).BorderColor(Azul).Column(f =>
+            {
+                for (var i = 0; i < Math.Max(minimo, textos.Count); i++)
+                    f.Item().BorderBottom(0.4f).BorderColor(Azul).MinHeight(12.5f).PaddingHorizontal(3).Text(i < textos.Count ? textos[i] : "").FontSize(8.5f);
+            });
+        });
+
+    private static void Dato(ColumnDescriptor col, string rotulo, string? valor, float ancho = 52) =>
+        col.Item().Element(Celda).MinHeight(13).Row(r =>
+        {
+            r.ConstantItem(ancho).Element(e => Rotulo(e, rotulo));
+            r.RelativeItem().Text(valor ?? "").FontSize(8.5f);
+        });
+
+    private static void Cliente(IContainer contenedor, DatosInformeMovilDto d) =>
+        contenedor.Border(0.8f).BorderColor(Azul).Padding(4).Row(r =>
+        {
+            r.Spacing(8);
+            r.RelativeItem().Column(c =>
+            {
+                foreach (var (rotulo, valor) in new[]
+                {
+                    ("Empresa :", Unir(d.Empresa, string.IsNullOrWhiteSpace(d.Ruc) ? null : $"RUC {d.Ruc}")),
+                    ("Dirección :", d.Direccion ?? ""),
+                    ("Contacto :", Unir(d.Contacto, d.ContactoTelefono, d.ContactoCorreo)),
+                })
+                    c.Item().Row(f =>
+                    {
+                        f.ConstantItem(52).Element(e => Rotulo(e, rotulo));
+                        f.RelativeItem().Text(valor).FontSize(8.5f);
+                    });
+            });
+            r.ConstantItem(110).Column(c =>
+            {
+                foreach (var (rotulo, valor) in new[] { ("RQ", d.NumeroRq ?? ""), (d.TipoOrden, d.NumeroOs) })
+                    c.Item().Row(f =>
+                    {
+                        f.ConstantItem(24).Element(e => Rotulo(e, rotulo));
+                        f.RelativeItem().Text(valor).FontSize(8.5f);
+                    });
+            });
+        });
+
+    private static void MotivoIntervencion(IContainer contenedor, DatosInformeMovilDto d)
+    {
+        var motivo = Motivo(d.TrabajoCodigo);
+        contenedor.Row(r =>
+        {
+            r.Spacing(10);
+            r.AutoItem().AlignMiddle().Element(e => Rotulo(e, "MOTIVO DE INTERVENCIÓN:"));
+            r.AutoItem().Row(x => Casilla(x, "Correctivo", motivo == "correctivo"));
+            r.AutoItem().Row(x => Casilla(x, "Instalación", motivo == "instalacion"));
+            r.AutoItem().Row(x => Casilla(x, "Asistencia Cal.", motivo == "asistencia"));
+            r.AutoItem().Row(x => Casilla(x, "Otro", motivo == "otro" && !string.IsNullOrWhiteSpace(d.Trabajo)));
+            r.RelativeItem().BorderBottom(0.5f).BorderColor(Azul).Text(motivo == "otro" ? d.Trabajo ?? "" : "").FontSize(8.5f);
+        });
+    }
+
+    private static void Equipo(IContainer contenedor, CabeceraInformeMovilDto c, bool mantenimiento)
+    {
+        var d = c.Datos;
+        var marcada = CasillaEquipo(c.Detalle.TipoEquipo);
+        contenedor.Column(col =>
+        {
+            col.Spacing(3);
+            col.Item().Row(r =>
+            {
+                r.RelativeItem(2).Element(Celda).AlignCenter().Element(e => Rotulo(e, "DATOS DEL EQUIPO"));
+                if (!mantenimiento) r.RelativeItem().Element(Celda).Element(e => Rotulo(e, "Última intervención"));
+            });
+            col.Item().Row(r =>
+            {
+                foreach (var tipo in new[] { "Laboratorio", "Sobremesa", "Unicelda", "Plataforma", "Camiones", "Otros" })
+                    r.RelativeItem().Row(x => Casilla(x, tipo, marcada == tipo));
+            });
+            col.Item().Row(r =>
+            {
+                r.Spacing(8);
+                r.RelativeItem(5).Column(x => { Dato(x, "Marca", d.Marca); Dato(x, "Modelo", d.Modelo); });
+                r.RelativeItem(5).Column(x => { Dato(x, "Serie", d.NumSerie); Dato(x, "Código", Unir(d.CodigoCliente, d.CodigoTw)); });
+                r.RelativeItem(4).Column(x =>
+                {
+                    Dato(x, "Max", d.CapacidadMax, 28);
+                    x.Item().Row(f =>
+                    {
+                        foreach (var (rotulo, valor) in new[] { ("d", d.D), ("e", d.E) })
+                            f.RelativeItem().Element(Celda).MinHeight(13).Row(g =>
+                            {
+                                g.ConstantItem(12).Element(e => Rotulo(e, rotulo));
+                                g.RelativeItem().Text(valor ?? "").FontSize(8.5f);
+                            });
+                    });
+                });
+            });
+            col.Item().Column(x => Dato(x, "Ubic.", d.Ubicacion));
+        });
+    }
+
+    private static void DetalleMantenimiento(ColumnDescriptor col, CabeceraInformeMovilDto c, bool enBlanco)
+    {
+        var taller = c.Datos.TrabajoCodigo == "TALLER";
+        col.Item().Row(r =>
+        {
+            r.Spacing(40);
+            r.AutoItem().Row(x => Casilla(x, "SERVICIO EN PLANTA", !taller));
+            r.AutoItem().Row(x => Casilla(x, "SERVICIO EN OFICINAS", taller));
+        });
+        col.Item().Row(r =>
+        {
+            r.Spacing(8);
+            r.RelativeItem(5).Column(x =>
+            {
+                x.Item().PaddingBottom(1).Element(e => Rotulo(e, "DETALLE DEL SERVICIO"));
+                foreach (var paso in c.Detalle.Checklist.OrderBy(p => p.Orden))
+                    x.Item().MinHeight(12.5f).Row(f =>
+                    {
+                        f.RelativeItem().Text(paso.Titulo).FontColor(Azul).FontSize(8.5f);
+                        f.ConstantItem(18).Border(0.5f).BorderColor(Azul).AlignCenter().Text(!enBlanco && paso.Marcado ? "X" : "").FontSize(8).Bold();
+                    });
+            });
+            var complementaria = enBlanco ? [] : c.Fallas.Select(f => $"{f.ClasificacionNombre ?? f.Clasificacion}: {f.Descripcion}").ToList();
+            r.RelativeItem(5).Element(e => Renglones(e, "DESCRIPCIÓN COMPLEMENTARIA DEL MANTENIMIENTO", complementaria, Math.Max(11, c.Detalle.Checklist.Count)));
+        });
+        var observaciones = enBlanco ? [] : Recomendaciones(c);
+        col.Item().Element(e => Renglones(e, "OBSERVACIONES Y/O RECOMENDACIONES", observaciones, 6));
+    }
+
+    private static void DetalleServicio(ColumnDescriptor col, CabeceraInformeMovilDto c, bool enBlanco)
+    {
+        List<string> detalle = enBlanco
+            ? []
+            : [
+                .. c.Detalle.Checklist.Where(p => p.Marcado).OrderBy(p => p.Orden).Select(p => p.Titulo),
+                .. c.Fallas.Select(f => $"{f.ClasificacionNombre ?? f.Clasificacion}: {f.Descripcion}"),
+            ];
+        col.Item().Element(e => Renglones(e, "DETALLE DEL SERVICIO", detalle, 12));
+        col.Item().Row(r =>
+        {
+            r.Spacing(10);
+            r.RelativeItem(3).Element(e => Renglones(e, "OBSERVACIONES Y/O RECOMENDACIONES", enBlanco ? [] : Recomendaciones(c), 6));
+            r.RelativeItem(2).Column(x =>
+            {
+                x.Item().PaddingBottom(1).Element(e => Rotulo(e, "DIBUJO"));
+                x.Item().Border(0.6f).BorderColor(Azul).Height(76);
+            });
+        });
+    }
+
+    private static List<string> Recomendaciones(CabeceraInformeMovilDto c) =>
+        c.Recomendaciones.Select(r => string.IsNullOrWhiteSpace(r.Descripcion) ? r.Titulo : $"{r.Titulo} — {r.Descripcion}").ToList();
+
+    /// <summary>Pesaje y excentricidad como en la hoja. Las lecturas registradas en la app van en la fila "Después".</summary>
+    private static void Ensayos(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
+    {
+        var pesaje = enBlanco ? [] : c.PruebasGenerales.Pesaje;
+        var excentricidad = enBlanco ? [] : c.PruebasGenerales.Excentricidad;
+        contenedor.Row(r =>
+        {
+            r.Spacing(10);
+            r.RelativeItem(11).Column(col =>
+            {
+                col.Item().PaddingBottom(1).Element(e => Rotulo(e, "ENSAYO DE PESAJE"));
+                for (var inicio = 0; inicio < Math.Max(1, pesaje.Count); inicio += CargasPorTabla)
+                {
+                    var tramo = pesaje.Skip(inicio).Take(CargasPorTabla).ToList();
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(cd =>
+                        {
+                            cd.ConstantColumn(44);
+                            for (var i = 0; i < CargasPorTabla; i++) cd.RelativeColumn();
+                        });
+                        foreach (var (rotulo, valor) in new (string, Func<LecturaGeneralMovilDto, string>)[] { ("c ( )", l => Num(l.Carga)), ("Antes", _ => ""), ("Después", l => Num(l.Indicacion)) })
+                        {
+                            t.Cell().Element(Celda).Element(e => Rotulo(e, rotulo));
+                            for (var i = 0; i < CargasPorTabla; i++) t.Cell().Element(Celda).MinHeight(11).AlignCenter().Text(i < tramo.Count ? valor(tramo[i]) : "").FontSize(8);
+                        }
+                    });
+                }
+            });
+            r.RelativeItem(9).Column(col =>
+            {
+                col.Item().PaddingBottom(1).Element(e => Rotulo(e, "ENSAYO DE EXCENTRICIDAD"));
+                for (var g = 0; g < Math.Max(1, excentricidad.Count); g++)
+                {
+                    var grupo = g < excentricidad.Count ? excentricidad[g] : null;
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(cd => { for (var i = 0; i < 5; i++) cd.RelativeColumn(); });
+                        t.Cell().ColumnSpan(5).Element(Celda).Element(e => Rotulo(e, grupo is null ? "c ( )" : $"c ( {Num(grupo.Carga)} )"));
+                        for (var i = 1; i <= 5; i++) t.Cell().Element(Celda).AlignCenter().Element(e => Rotulo(e, i.ToString(Inv)));
+                        for (var i = 1; i <= 5; i++)
+                            t.Cell().Element(Celda).MinHeight(11).AlignCenter().Text(Num(grupo?.Lecturas.FirstOrDefault(l => l.Orden == i)?.Indicacion)).FontSize(8);
+                    });
+                }
+            });
+        });
+    }
+
+    private static void Recomendacion(IContainer contenedor) =>
+        contenedor.BorderTop(0.8f).BorderColor(Rojo).PaddingTop(3).Column(c =>
+        {
+            c.Item().Element(e => Rotulo(e, "RECOMENDACIÓN IMPORTANTE"));
+            c.Item().Text("Este equipo debe ser conectado a una línea de alimentación de 220 V VAC 60 Hz, estabilizada, libre de motores, circuito de alumbrado o equipo que genere ruido eléctrico. " +
+                          "Además debe disponer de línea a tierra independiente, siendo los valores recomendados: LN=220 VAC ± 2%; LT=220 VAC ± 2%; NT=Máx. 0.5 VAC. El incumplimiento de lo anterior " +
+                          "puede causar daños a los equipos y pérdida de garantía sobre estos.").FontSize(6.8f).FontColor(Azul);
+        });
+
+    private static void Cierre(IContainer contenedor, CabeceraInformeMovilDto c, bool mantenimiento, bool enBlanco)
+    {
+        var d = c.Datos;
+        var presupuestar = !enBlanco && c.Diagnostico.Precotizacion;
+
+        // En fila (Informe de Servicio, a lo ancho) o una debajo de otra (Mantenimiento, columna angosta)
+        void Comercial(IContainer e, string[] opciones, bool enFila) => e.Border(0.8f).BorderColor(Azul).Padding(4).Column(x =>
+        {
+            x.Spacing(3);
+            x.Item().Element(t => Rotulo(t, "INFORMACIÓN COMERCIAL"));
+            if (enFila)
+                x.Item().Row(f =>
+                {
+                    f.Spacing(30);
+                    foreach (var o in opciones) f.AutoItem().Row(g => Casilla(g, o, presupuestar && o == "PRESUPUESTAR"));
+                });
+            else
+                foreach (var o in opciones) x.Item().Row(g => Casilla(g, o, presupuestar && o == "PRESUPUESTAR"));
+            for (var i = 0; i < 2; i++) x.Item().Height(11).BorderBottom(0.4f).BorderColor(Azul);
+        });
+
+        void Fechas(IContainer e) => e.Column(x =>
+        {
+            Dato(x, "Fecha del servicio", FechaCorta(d.Fecha), 82);
+            Dato(x, "Hora Inicial", d.HoraInicio, 82);
+            Dato(x, "Hora Final", d.HoraFin, 82);
+        });
+
+        void Firmas(IContainer e) => e.Row(r =>
+        {
+            r.Spacing(20);
+            r.RelativeItem().Column(x =>
+            {
+                x.Item().Height(30);
+                x.Item().LineHorizontal(0.8f).LineColor(Azul);
+                x.Item().AlignCenter().Element(t => Rotulo(t, "Técnico responsable"));
+                x.Item().Text($"Nombre: {d.Tecnico}").FontSize(8);
+            });
+            r.RelativeItem().Column(x =>
+            {
+                x.Item().Height(30);
+                x.Item().LineHorizontal(0.8f).LineColor(Azul);
+                x.Item().AlignCenter().Element(t => Rotulo(t, "Cliente (Firma y Sello)"));
+                x.Item().Text($"Nombre: {d.ResponsableNombre}").FontSize(8);
+                x.Item().Text($"Cargo: {d.ResponsableCargo}").FontSize(8);
+                x.Item().Text($"Teléfono: {d.ResponsableTelefono}").FontSize(8);
+            });
+        });
+
+        contenedor.Column(col =>
+        {
+            col.Spacing(5);
+            if (mantenimiento)
+            {
+                col.Item().Row(r =>
+                {
+                    r.Spacing(8);
+                    r.RelativeItem(4).Element(Fechas);
+                    r.RelativeItem(3).Column(x =>
+                    {
+                        x.Item().Element(t => Rotulo(t, "¿El sticker fue pegado? (Llenado por cliente)"));
+                        x.Item().PaddingTop(3).Row(f =>
+                        {
+                            f.Spacing(14);
+                            f.AutoItem().Row(g => Casilla(g, "Sí", false));
+                            f.AutoItem().Row(g => Casilla(g, "No", false));
+                        });
+                    });
+                    r.RelativeItem(5).Element(e => Comercial(e, ["CONFORME", "REGULARIZAR", "PRESUPUESTAR"], enFila: false));
+                });
+                col.Item().Element(Firmas);
+            }
+            else
+            {
+                col.Item().Row(r =>
+                {
+                    r.Spacing(14);
+                    r.RelativeItem(2).Element(Fechas);
+                    r.RelativeItem(5).Element(Firmas);
+                });
+                col.Item().Element(e => Comercial(e, ["SIN COSTO", "REGULARIZAR", "PRESUPUESTAR"], enFila: true));
+            }
+        });
+    }
+}

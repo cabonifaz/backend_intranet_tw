@@ -8,8 +8,8 @@ using TW.Intranet.Aplicacion.Puertos;
 namespace TW.Intranet.Infraestructura.Adaptadores;
 
 /// <summary>
-/// App Mobile — PDF A4 del PRE-INFORME (QuestPDF): la cabecera del informe del equipo (datos, equipo, detalle del servicio, recomendaciones, fallas con su prueba, pruebas
-/// generales y diagnóstico final) con un espacio al final para la firma del encargado de planta. Es un documento NO oficial: el informe técnico se genera al finalizar
+/// App Mobile — PDF A4 del PRE-INFORME (QuestPDF): en la primera página la hoja de la cabecera con el diseño según el trabajo (HojaCabeceraPdf), con las firmas del técnico y del
+/// cliente; después un anexo con datos técnicos, fallas con su prueba, pruebas generales (E y EMP) y diagnóstico final. Lo usan el técnico y la descarga de Jefatura. Es un documento NO oficial: el informe técnico se genera al finalizar
 /// el trabajo en el equipo (por eso lleva la marca "PRE-INFORME" y no un N° de informe propio).
 /// </summary>
 public class GeneradorPreInformePdf : IGeneradorPreInformePdf
@@ -56,49 +56,26 @@ public class GeneradorPreInformePdf : IGeneradorPreInformePdf
             container.Page(page =>
             {
                 page.Size(PageSizes.A4);
-                page.Margin(34);
+                page.Margin(22);
                 page.DefaultTextStyle(t => t.FontSize(9.5f).FontColor(Titulo));
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(r =>
-                    {
-                        r.RelativeItem().Column(t =>
-                        {
-                            t.Item().Text("PRE-INFORME TÉCNICO").FontSize(18).Bold().FontColor(Primario);
-                            t.Item().Text($"{d.TipoOrden} {d.NumeroOs}{(string.IsNullOrWhiteSpace(d.NumeroRq) ? "" : $" · RQ {d.NumeroRq}")}").FontColor(Gris);
-                        });
-                        r.ConstantItem(150).AlignRight().Column(t =>
-                        {
-                            t.Item().AlignRight().Text("DOCUMENTO NO OFICIAL").Bold().FontSize(8.5f).FontColor(Rojo);
-                            t.Item().AlignRight().Text(d.Generado && !string.IsNullOrWhiteSpace(d.NumeroInforme) ? $"Informe N° {d.NumeroInforme}" : "N° de informe: se asigna al generar").FontSize(8).FontColor(Gris);
-                        });
-                    });
-                    col.Item().PaddingTop(6).PaddingBottom(6).LineHorizontal(1).LineColor(Borde);
-                });
+                page.Header().Element(e => HojaCabeceraPdf.Encabezado(e, d, "DOCUMENTO NO OFICIAL"));
 
                 page.Content().Column(col =>
                 {
                     col.Spacing(9);
 
-                    Seccion(col, "Cliente y servicio", new[]
-                    {
-                        ("Empresa", $"{Texto(d.Empresa)}{(string.IsNullOrWhiteSpace(d.Ruc) ? "" : $" · RUC {d.Ruc}")}"),
-                        ("Dirección", Texto(d.Direccion)),
-                        ("Contacto", $"{Texto(d.Contacto)}{(string.IsNullOrWhiteSpace(d.ContactoCargo) ? "" : $" · {d.ContactoCargo}")}{(string.IsNullOrWhiteSpace(d.ContactoTelefono) ? "" : $" · {d.ContactoTelefono}")}"),
-                        ("Tipo de servicio", Texto(d.TipoServicio)),
-                        ("Fecha y horario", $"{Texto(d.Fecha)} · {Texto(d.HoraInicio)} a {Texto(d.HoraFin)}"),
-                        ("Técnico", Texto(d.Tecnico)),
-                        ("Atiende en planta", $"{Texto(d.ResponsableNombre)}{(string.IsNullOrWhiteSpace(d.ResponsableCargo) ? "" : $" · {d.ResponsableCargo}")}{(string.IsNullOrWhiteSpace(d.ResponsableTelefono) ? "" : $" · {d.ResponsableTelefono}")}"),
-                    });
+                    // Página 1: la hoja con el diseño según el trabajo del equipo
+                    col.Item().Element(e => HojaCabeceraPdf.Componer(e, c, enBlanco: false));
+                    col.Item().PageBreak();
 
-                    Seccion(col, "Especificaciones del equipo", new[]
+                    // Anexo: lo que la hoja no tiene (datos técnicos, E y EMP de cada prueba, diagnóstico)
+                    col.Item().Text("ANEXO · DETALLE DEL REGISTRO").Bold().FontSize(13).FontColor(Primario);
+                    Seccion(col, "Datos complementarios", new[]
                     {
-                        ("Marca · modelo", $"{Texto(d.Marca)} · {Texto(d.Modelo)}"),
-                        ("Serie", Texto(d.NumSerie)),
-                        ("Código cliente · TW", $"{Texto(d.CodigoCliente)} · {Texto(d.CodigoTw)}"),
-                        ("Capacidad máx. · d · e", $"{Texto(d.CapacidadMax)} · {Texto(d.D)} · {Texto(d.E)}"),
-                        ("Clase · ubicación", $"{Texto(d.Clase)} · {Texto(d.Ubicacion)}"),
+                        ("Tipo de servicio", Texto(d.TipoServicio)),
+                        ("Tipo de equipo", Texto(tipoEquipo)),
+                        ("Clase", Texto(d.Clase)),
                     });
 
                     // Detalle del servicio
@@ -106,21 +83,9 @@ public class GeneradorPreInformePdf : IGeneradorPreInformePdf
                     {
                         s.Spacing(4);
                         s.Item().Text("Detalle del servicio").Bold().FontSize(11).FontColor(Primario);
-                        s.Item().Text($"Tipo de equipo: {Texto(tipoEquipo)} · Anillos de fijación: {(c.Detalle.AnillosFijacion is { } a ? SiNo(a) : "—")}");
+                        s.Item().Text($"Anillos de fijación: {(c.Detalle.AnillosFijacion is { } a ? SiNo(a) : "—")}");
                         if (c.Detalle.Celdas.Count > 0) s.Item().Text($"Celdas (mV): {string.Join(" · ", c.Detalle.Celdas.Select(x => Num(x)))}");
                         s.Item().Text($"Pruebas por sumatoria hasta: {Num(c.Detalle.SumatoriaHasta)} · por comparación hasta: {Num(c.Detalle.ComparacionHasta)}");
-                        var hechos = c.Detalle.Checklist.Where(p => p.Marcado).OrderBy(p => p.Orden).Select(p => p.Titulo).ToList();
-                        s.Item().Text(hechos.Count == 0 ? "Trabajos realizados: —" : "Trabajos realizados:").FontColor(Titulo);
-                        foreach (var h in hechos) s.Item().PaddingLeft(10).Text($"• {h}");
-                    });
-
-                    // Recomendaciones
-                    col.Item().Column(s =>
-                    {
-                        s.Spacing(3);
-                        s.Item().Text("Recomendaciones inmediatas").Bold().FontSize(11).FontColor(Primario);
-                        if (c.Recomendaciones.Count == 0) s.Item().Text("Sin recomendaciones.").FontColor(Gris);
-                        foreach (var r in c.Recomendaciones) s.Item().PaddingLeft(10).Text($"• {r.Titulo}{(string.IsNullOrWhiteSpace(r.Descripcion) ? "" : $" — {r.Descripcion}")}");
                     });
 
                     // Fallas y su prueba
@@ -219,44 +184,6 @@ public class GeneradorPreInformePdf : IGeneradorPreInformePdf
                         ("Aplica garantía", SiNo(dg.AplicaGarantia)),
                     });
 
-                    // Conformidad: espacio para la firma del encargado de planta (no se parte entre páginas)
-                    col.Item().PaddingTop(10).ShowEntire().Border(1).BorderColor(Borde).Padding(10).Column(f =>
-                    {
-                        f.Spacing(4);
-                        f.Item().Text("Conformidad del encargado de planta").Bold().FontSize(11).FontColor(Primario);
-                        f.Item().Text("Recibí este pre-informe. El informe técnico oficial se emitirá al finalizar el trabajo en el equipo.").FontColor(Gris).FontSize(8.5f);
-                        f.Item().Height(64);
-                        f.Item().LineHorizontal(1).LineColor(Titulo);
-                        f.Item().Text("Firma").FontSize(8.5f).FontColor(Gris);
-                        f.Item().PaddingTop(6).Row(r =>
-                        {
-                            r.Spacing(14);
-                            r.RelativeItem().Column(x =>
-                            {
-                                x.Item().Text(Texto(d.ResponsableNombre)).Bold();
-                                x.Item().LineHorizontal(0.6f).LineColor(Gris);
-                                x.Item().Text("Nombre").FontSize(8).FontColor(Gris);
-                            });
-                            r.RelativeItem().Column(x =>
-                            {
-                                x.Item().Text(string.IsNullOrWhiteSpace(d.ResponsableCargo) ? " " : d.ResponsableCargo).Bold();
-                                x.Item().LineHorizontal(0.6f).LineColor(Gris);
-                                x.Item().Text("Cargo").FontSize(8).FontColor(Gris);
-                            });
-                            r.RelativeItem().Column(x =>
-                            {
-                                x.Item().Text(" ");
-                                x.Item().LineHorizontal(0.6f).LineColor(Gris);
-                                x.Item().Text("DNI").FontSize(8).FontColor(Gris);
-                            });
-                            r.RelativeItem().Column(x =>
-                            {
-                                x.Item().Text(" ");
-                                x.Item().LineHorizontal(0.6f).LineColor(Gris);
-                                x.Item().Text("Fecha").FontSize(8).FontColor(Gris);
-                            });
-                        });
-                    });
                 });
 
                 page.Footer().Row(r =>

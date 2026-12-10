@@ -11,7 +11,13 @@ public record DatosInformeMovilDto(
     string? Empresa, string? Ruc, string? Direccion, string? Contacto, string? ContactoCargo, string? ContactoTelefono, string? ContactoCorreo,
     string? Marca, string? Modelo, string? NumSerie, string? CodigoCliente, string? CodigoTw, string? CapacidadMax, string? D, string? E, string? Ubicacion, string? Clase,
     string? Propuesta, string? Comercial, string? Tecnico, string? Fecha, string? HoraInicio, string? HoraFin, string? TipoServicio,
-    string? ResponsableNombre, string? ResponsableCargo, string? ResponsableTelefono, DateTime? GuardadaEn);
+    string? ResponsableNombre, string? ResponsableCargo, string? ResponsableTelefono, DateTime? GuardadaEn,
+    // Diseño de la hoja del PDF según el trabajo del equipo: "mantenimiento" o "servicio" (lo decide el procedimiento)
+    string Formato = "servicio", string? TrabajoCodigo = null, string? Trabajo = null);
+
+/// <summary>Un equipo de la OS en el Seguimiento de Jefatura y si ya tiene cabecera de informe para descargar.</summary>
+public record CabeceraJefaturaMovilDto(
+    long IdOsEquipo, int Numero, string Nombre, string? Marca, string? Modelo, string? NumSerie, string Estado, bool TieneCabecera, string? NumeroInforme);
 
 /// <summary>Un paso del checklist de Detalle Serv. (catálogo del tipo de orden) y si el técnico lo marcó.</summary>
 public record PasoChecklistMovilDto(string Codigo, string Titulo, int Orden, bool Marcado);

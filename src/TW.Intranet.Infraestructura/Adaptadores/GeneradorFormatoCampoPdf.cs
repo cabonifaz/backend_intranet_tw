@@ -6,11 +6,11 @@ using TW.Intranet.Aplicacion.Puertos;
 namespace TW.Intranet.Infraestructura.Adaptadores;
 
 /// <summary>
-/// App Mobile · Servicio Programado — PDF A4 "CABECERA DEL INFORME · FORMATO DE CAMPO" (QuestPDF). Mismo encabezado y datos de cabecera que el pre-informe
-/// (cliente y servicio, especificaciones del equipo) y, EN BLANCO para llenar a mano si se imprime:
+/// App Mobile · Servicio Programado — PDF A4 "CABECERA DEL INFORME · FORMATO DE CAMPO" (QuestPDF). Primera página: la hoja según el trabajo (HojaCabeceraPdf) con los datos
+/// ya conocidos. Después, EN BLANCO para llenar a mano si se imprime:
 ///   - Variables ambientales: temperatura y humedad (inicial / final), procedencia, fecha y hora.
 ///   - Ensayos y calibración: patrón, pesaje (linealidad, 10 filas) y excentricidad (forma del plato, carga, centro y esquinas 2 a 5).
-/// Lo que aún no se capturó (p. ej. quién atiende en planta) sale como línea para escribir. Cierra con observaciones y las firmas del técnico y del encargado de planta.
+/// Observaciones y firmas van en la hoja.
 /// Documento NO oficial: los valores escritos a mano se registran luego en la app.
 /// </summary>
 public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
@@ -20,7 +20,6 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
     private const string Gris     = "#64748B";
     private const string Borde    = "#CBD5E1";
     private const string Fondo    = "#EFF4FF";
-    private const string Rojo     = "#B91C1C";
 
     /// <summary>Filas de pesaje en blanco (la app acepta hasta 12).</summary>
     public const int FilasPesaje = 10;
@@ -28,8 +27,6 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
     /// <summary>Posiciones de excentricidad en blanco: 1 centro y 2 a 5 esquinas (plato triangular usa 4).</summary>
     public static readonly string[] PosicionesExcentricidad = ["Centro", "Esquina 2", "Esquina 3", "Esquina 4", "Esquina 5"];
 
-    private static bool Vacio(string? s) => string.IsNullOrWhiteSpace(s);
-    private static string Unir(string separador, params string?[] partes) => string.Join(separador, partes.Where(p => !Vacio(p)).Select(p => p!.Trim()));
 
     public byte[] Generar(DatosPreInformePdf datos)
     {
@@ -40,56 +37,18 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
             container.Page(page =>
             {
                 page.Size(PageSizes.A4);
-                page.Margin(30);
+                page.Margin(22);
                 page.DefaultTextStyle(t => t.FontSize(9.5f).FontColor(Titulo));
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(r =>
-                    {
-                        r.RelativeItem().Column(t =>
-                        {
-                            t.Item().Text("CABECERA DEL INFORME").FontSize(18).Bold().FontColor(Primario);
-                            t.Item().Text(Unir(" · ", $"{d.TipoOrden} {d.NumeroOs}", Vacio(d.NumeroRq) ? null : $"RQ {d.NumeroRq}", "Formato de campo")).FontColor(Gris);
-                        });
-                        r.ConstantItem(170).AlignRight().Column(t =>
-                        {
-                            t.Item().AlignRight().Text("PARA LLENAR A MANO").Bold().FontSize(8.5f).FontColor(Rojo);
-                            t.Item().AlignRight().Text(d.Generado && !Vacio(d.NumeroInforme) ? $"Informe N° {d.NumeroInforme}" : "N° de informe: se asigna al generar").FontSize(8).FontColor(Gris);
-                        });
-                    });
-                    col.Item().PaddingTop(6).PaddingBottom(4).LineHorizontal(1).LineColor(Borde);
-                });
+                page.Header().Element(e => HojaCabeceraPdf.Encabezado(e, d, "PARA LLENAR A MANO"));
 
                 page.Content().Column(col =>
                 {
                     col.Spacing(10);
 
-                    // ── Datos de la cabecera (lo conocido; lo que falta, línea para escribir) ──
-                    col.Item().Row(r =>
-                    {
-                        r.Spacing(14);
-                        r.RelativeItem().Element(e => Bloque(e, "Cliente y servicio", new[]
-                        {
-                            ("Empresa", Unir(" · ", d.Empresa, Vacio(d.Ruc) ? null : $"RUC {d.Ruc}")),
-                            ("Dirección", d.Direccion),
-                            ("Contacto", Unir(" · ", d.Contacto, d.ContactoCargo, d.ContactoTelefono)),
-                            ("Tipo de servicio", d.TipoServicio),
-                            ("Fecha y horario", Vacio(d.Fecha) ? null : $"{d.Fecha} · {d.HoraInicio ?? "__:__"} a {d.HoraFin ?? "__:__"}"),
-                            ("Técnico", d.Tecnico),
-                            ("Atiende en planta", Unir(" · ", d.ResponsableNombre, d.ResponsableCargo, d.ResponsableTelefono)),
-                        }));
-                        r.RelativeItem().Element(e => Bloque(e, "Especificaciones del equipo", new[]
-                        {
-                            ("Marca · modelo", Unir(" · ", d.Marca, d.Modelo)),
-                            ("Serie", d.NumSerie),
-                            ("Código cliente · TW", Unir(" · ", d.CodigoCliente, d.CodigoTw)),
-                            ("Capacidad máx.", d.CapacidadMax),
-                            ("d · e", Unir(" · ", d.D, d.E)),
-                            ("Clase", d.Clase),
-                            ("Ubicación", d.Ubicacion),
-                        }));
-                    });
+                    // Página 1: la hoja con el diseño según el trabajo; lo que se registra en planta sale vacío
+                    col.Item().Element(e => HojaCabeceraPdf.Componer(e, datos.Cabecera, enBlanco: true));
+                    col.Item().PageBreak();
 
                     // ── Variables ambientales (en blanco) ──
                     col.Item().ShowEntire().Column(s =>
@@ -172,21 +131,6 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
                         s.Item().Text("Plato triangular: deja en blanco la Esquina 5.").FontSize(8).FontColor(Gris);
                     });
 
-                    // ── Observaciones ──
-                    col.Item().ShowEntire().Column(s =>
-                    {
-                        s.Spacing(2);
-                        s.Item().Text("Observaciones").Bold().FontSize(11).FontColor(Primario);
-                        for (var i = 0; i < 3; i++) s.Item().Height(18).BorderBottom(0.6f).BorderColor(Gris);
-                    });
-
-                    // ── Firmas ──
-                    col.Item().PaddingTop(6).ShowEntire().Row(r =>
-                    {
-                        r.Spacing(24);
-                        r.RelativeItem().Element(e => Firma(e, "Técnico", d.Tecnico));
-                        r.RelativeItem().Element(e => Firma(e, "Encargado de planta", Unir(" · ", d.ResponsableNombre, d.ResponsableCargo)));
-                    });
                 });
 
                 page.Footer().Row(r =>
@@ -215,23 +159,6 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
         });
     }
 
-    /// <summary>Bloque "etiqueta: valor" con borde; un valor vacío sale como línea para escribir a mano.</summary>
-    private static void Bloque(IContainer contenedor, string titulo, IEnumerable<(string Etiqueta, string? Valor)> filas)
-    {
-        contenedor.Border(1).BorderColor(Borde).Padding(8).Column(s =>
-        {
-            s.Spacing(3);
-            s.Item().Text(titulo).Bold().FontSize(10.5f).FontColor(Primario);
-            foreach (var (etiqueta, valor) in filas)
-                s.Item().Row(r =>
-                {
-                    r.ConstantItem(92).Text(etiqueta).FontColor(Gris).FontSize(8.5f);
-                    if (Vacio(valor)) r.RelativeItem().Height(13).BorderBottom(0.6f).BorderColor(Gris);
-                    else r.RelativeItem().Text(valor!).FontSize(9);
-                });
-        });
-    }
-
     private static void CampoLinea(IContainer contenedor, string etiqueta) =>
         contenedor.Column(c =>
         {
@@ -257,14 +184,5 @@ public class GeneradorFormatoCampoPdf : IGeneradorFormatoCampoPdf
             r.AutoItem().Text("Conforme").FontSize(7.5f);
             r.AutoItem().Width(8).Height(8).Border(0.8f).BorderColor(Titulo);
             r.AutoItem().Text("Fuera EMP").FontSize(7.5f);
-        });
-
-    private static void Firma(IContainer contenedor, string rol, string? nombre) =>
-        contenedor.Column(f =>
-        {
-            f.Item().Height(46);
-            f.Item().LineHorizontal(1).LineColor(Titulo);
-            f.Item().Text(rol).Bold().FontSize(8.5f);
-            f.Item().Text(Vacio(nombre) ? "Nombre: ______________________   DNI: __________" : $"{nombre}   ·   DNI: __________").FontSize(8).FontColor(Gris);
         });
 }

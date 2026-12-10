@@ -5,12 +5,15 @@
 --   Datos: N° de informe (NNNN-AAAA al generar; antes NULL), RQ, orden, cliente (empresa, dirección, contacto), equipo (marca, modelo, serie, código, capacidad, d, e,
 --     COD TW, ubicación, clase), datos del informe (propuesta, comercial, técnico, fecha, horas, tipo de servicio) y "Quién atiende en planta" (lo guardado o, si no hay,
 --     el contacto de la OS).
+--   formato = diseño de la hoja del PDF según el trabajo del equipo: preventivo o calibración → 'mantenimiento'; cualquier otro → 'servicio'. El trabajo sale del tipo
+--     de intervención del equipo en la OS; si no lo tiene, del concepto del servicio; si no, del tipo de servicio de la OS.
 --   puede_editar = el equipo está EN EJECUCIÓN y el informe aún no se generó (HU-16). Sin informe todavía, todo sale vacío: se crea al primer guardado.
 -- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 checklist de Detalle Serv. (catálogo CHECKLIST_SERVICIO del tipo OS / OM, con lo marcado) · 4 recomendaciones ·
 --   5 fallas · 6 fotos de las fallas · 7 pruebas de las fallas · 8 ensayos de HU-10 (Pruebas generales, formato resumido) · 9 opciones (tipos de equipo, clasificación y
 --   componente de las fallas).
 --   p_previo = 1 (HU-18, descarga por adelantado con señal): usa SP_ContextoEquipoPrevioMovil (sin el Hard Stop de la llegada ni el de "equipo iniciado"); puede_editar sale 0 mientras el
 --   equipo no esté en ejecución. 0 = el comportamiento de siempre.
+--   p_previo = 2: solo lo usa SP_ObtenerCabeceraInformeJefaturaMovil, que ya validó el alcance del jefe (aquí no se vuelve a pedir que la OS sea de p_id_usuario).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerCabeceraInformeMovil;
 
@@ -38,6 +41,12 @@ proc: BEGIN
     DECLARE v_cap      VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_d        VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_verif    VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ti_cod   VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ti_nom   VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_concepto VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ts_cod   VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ts_nom   VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_trab_cod VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -49,7 +58,14 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Servicio o equipo no encontrado.' AS Mensaje; LEAVE proc;
     END IF;
 
-    IF IFNULL(p_previo, 0) = 1 THEN
+    IF IFNULL(p_previo, 0) = 2 THEN
+        SELECT oe.id_equipo, os.numero INTO v_id_eq, v_num_os
+        FROM   os_equipo oe JOIN orden_servicio os ON os.id_os = oe.id_os
+        WHERE  oe.id = p_id_os_equipo AND oe.id_os = p_id_os AND oe.eliminado_en IS NULL;
+        IF v_id_eq IS NULL THEN
+            SET v_msg = 'El equipo no forma parte de este servicio.';
+        END IF;
+    ELSEIF IFNULL(p_previo, 0) = 1 THEN
         CALL SP_ContextoEquipoPrevioMovil(p_id_usuario, p_id_os, p_id_os_equipo, v_msg, v_id_eq, v_estado, v_hab, v_numero, v_nombre, v_num_os, v_servicio);
     ELSE
         CALL SP_ContextoEquipoMovil(p_id_usuario, p_id_os, p_id_os_equipo, v_msg, v_id_eq, v_estado, v_hab, v_numero, v_nombre, v_num_os, v_servicio);
@@ -66,6 +82,26 @@ proc: BEGIN
 
     -- Capacidad, d y e del equipo, siempre en kg
     CALL SP_PesosEquipo(v_id_eq, v_cap, v_d, v_verif);
+
+    -- Trabajo del equipo y, con él, el diseño de la hoja
+    SELECT ti.String2, ti.String1,
+           (SELECT LEFT(oc.descripcion, 300) FROM os_concepto oc
+            LEFT JOIN os_concepto_equipo oce ON oce.id_os_concepto = oc.id AND oce.eliminado_en IS NULL
+            WHERE oc.id_os = oe.id_os AND oc.eliminado_en IS NULL
+              AND (oce.id_os_equipo = oe.id
+                   OR NOT EXISTS (SELECT 1 FROM os_concepto_equipo z WHERE z.id_os_concepto = oc.id AND z.eliminado_en IS NULL))
+            ORDER BY (oce.id_os_equipo = oe.id) DESC, IFNULL(oc.orden, oc.id), oc.id LIMIT 1),
+           tsv.String2, tsv.String1
+    INTO   v_ti_cod, v_ti_nom, v_concepto, v_ts_cod, v_ts_nom
+    FROM   os_equipo oe
+    JOIN   orden_servicio osv        ON osv.id_os = oe.id_os
+    LEFT JOIN tabla_maestra ti       ON ti.Descripcion = 'TIPO_INTERVENCION_EQUIPO' AND ti.IdEmpresa = 1 AND ti.Num1 = oe.id_tipo_intervencion
+    LEFT JOIN tabla_maestra tsv      ON tsv.Descripcion = 'TIPO_SERVICIO' AND tsv.IdEmpresa = 1 AND tsv.Num1 = osv.id_tipo_servicio
+    WHERE  oe.id = p_id_os_equipo AND oe.id_os = p_id_os;
+    SET v_trab_cod = COALESCE(v_ti_cod,
+                              CASE WHEN v_concepto LIKE '%correctivo%' THEN 'MANTENIMIENTO_CORR'
+                                   WHEN v_concepto LIKE '%preventivo%' OR v_concepto LIKE '%calibraci%' THEN 'MANTENIMIENTO_PREV' END,
+                              v_ts_cod);
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
@@ -91,7 +127,9 @@ proc: BEGIN
            it.severidad_general, it.estado_equipo_final,
            IFNULL(it.rev_jefatura, 0) AS rev_jefatura, IFNULL(it.requiere_precotizacion, 0) AS requiere_precotizacion,
            IFNULL(it.segunda_visita, 0) AS segunda_visita, IFNULL(it.aplica_garantia, 0) AS aplica_garantia, it.cabecera_guardada_en AS guardada_en,
-           it.error_critico_motivo AS error_critico, it.ensayos_finalizado_en AS ensayos_finalizados_en
+           it.error_critico_motivo AS error_critico, it.ensayos_finalizado_en AS ensayos_finalizados_en,
+           IF(v_trab_cod IN ('CALIBRACION', 'MANTENIMIENTO_PREV'), 'mantenimiento', 'servicio') AS formato,
+           v_trab_cod AS trabajo_codigo, LEFT(COALESCE(v_ti_nom, v_concepto, v_ts_nom), 100) AS trabajo
     FROM   orden_servicio os
     JOIN   equipo_cliente ec          ON ec.id_equipo = v_id_eq
     LEFT JOIN informe_tecnico it      ON it.id_informe = v_informe

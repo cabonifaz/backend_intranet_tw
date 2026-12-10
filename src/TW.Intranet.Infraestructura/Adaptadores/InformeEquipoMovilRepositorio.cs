@@ -34,13 +34,37 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
     }
 
     public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false) =>
-        EjecutarAsync<CabeceraInformeMovilDto>("SP_ObtenerCabeceraInformeMovil",
+        LeerCabeceraAsync("SP_ObtenerCabeceraInformeMovil", idUsuario, idOs, idOsEquipo, Bit(previo), ct);
+
+    public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraJefaturaAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) =>
+        LeerCabeceraAsync("SP_ObtenerCabeceraInformeJefaturaMovil", idUsuario, idOs, idOsEquipo, null, ct);
+
+    public Task<RespuestaDto<List<CabeceraJefaturaMovilDto>>> ListarCabecerasJefaturaAsync(long idUsuario, long idOs, CancellationToken ct) =>
+        EjecutarAsync<List<CabeceraJefaturaMovilDto>>("SP_ListarCabecerasJefaturaMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var equipos = new List<CabeceraJefaturaMovilDto>();
+                while (await r.ReadAsync(ct))
+                    equipos.Add(new CabeceraJefaturaMovilDto(EnteroLargo(r, "id_os_equipo"), Entero(r, "numero"), Texto(r, "nombre") ?? "Equipo", Texto(r, "marca"), Texto(r, "modelo"),
+                        Texto(r, "num_serie"), Texto(r, "estado") ?? "por_iniciar", Booleano(r, "tiene_cabecera"), Texto(r, "numero_informe")));
+                return new RespuestaDto<List<CabeceraJefaturaMovilDto>>(2, mensaje, equipos);
+            }, ct);
+
+    /// <summary>Lee los 9 resultados de la cabecera. previo = null: el procedimiento de Jefatura no lo lleva.</summary>
+    private Task<RespuestaDto<CabeceraInformeMovilDto>> LeerCabeceraAsync(string procedimiento, long idUsuario, long idOs, long idOsEquipo, object? previo, CancellationToken ct) =>
+        EjecutarAsync<CabeceraInformeMovilDto>(procedimiento,
             p =>
             {
                 p.AddWithValue("p_id_usuario",   idUsuario);
                 p.AddWithValue("p_id_os",        idOs);
                 p.AddWithValue("p_id_os_equipo", idOsEquipo);
-                p.AddWithValue("p_previo",       Bit(previo));
+                if (previo is not null) p.AddWithValue("p_previo", previo);
             },
             async (r, mensaje) =>
             {
@@ -54,7 +78,8 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                     Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"), Texto(r, "codigo_cliente"), Texto(r, "codigo_tw"), Texto(r, "capacidad_max"), Texto(r, "d"), Texto(r, "e"),
                     Texto(r, "ubicacion"), Texto(r, "clase"),
                     Texto(r, "propuesta"), Texto(r, "comercial"), Texto(r, "tecnico"), Fecha(r, "fecha"), Texto(r, "hora_inicio"), Texto(r, "hora_fin"), Texto(r, "tipo_servicio"),
-                    Texto(r, "responsable_nombre"), Texto(r, "responsable_cargo"), Texto(r, "responsable_telefono"), FechaHora(r, "guardada_en"));
+                    Texto(r, "responsable_nombre"), Texto(r, "responsable_cargo"), Texto(r, "responsable_telefono"), FechaHora(r, "guardada_en"),
+                    Texto(r, "formato") ?? "servicio", Texto(r, "trabajo_codigo"), Texto(r, "trabajo"));
                 var det = LeerDetalle(Texto(r, "detalle_servicio"));
                 var guardado = !EsNulo(r, "detalle_servicio");
                 var tipoEquipoEquipo = Texto(r, "tipo_equipo");

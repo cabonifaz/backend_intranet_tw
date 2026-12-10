@@ -375,6 +375,8 @@ builder.Services.AddScoped<ObtenerPanelCampoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerServiciosJefaturaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerServicioJefaturaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerRutaServicioJefaturaMovilCasoDeUso>();
+builder.Services.AddScoped<ListarCabecerasJefaturaMovilCasoDeUso>();
+builder.Services.AddScoped<DescargarCabeceraJefaturaMovilCasoDeUso>();
 // Ruta por calles hasta la planta (OSRM; configurable en la sección "Rutas")
 builder.Services.AddSingleton(builder.Configuration.GetSection("Rutas").Get<ConfiguracionRutas>() ?? new ConfiguracionRutas());
 builder.Services.AddHttpClient<IProveedorRutas, OsrmProveedorRutas>(c => c.Timeout = TimeSpan.FromSeconds(6));

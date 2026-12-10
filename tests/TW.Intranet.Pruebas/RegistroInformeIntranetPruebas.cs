@@ -54,6 +54,8 @@ internal sealed class RegistroIntranetRepoFalso(List<string> bitacora) : IRegist
 /// </summary>
 internal sealed class RepoMovilFalso(List<string> bitacora) : ITrabajoEquipoMovilRepositorio, IEvidenciasMovilRepositorio, IEnsayosMovilRepositorio, IInformeEquipoMovilRepositorio
 {
+    public Task<RespuestaDto<List<CabeceraJefaturaMovilDto>>> ListarCabecerasJefaturaAsync(long idUsuario, long idOs, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraJefaturaAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) => throw new NotSupportedException();
     public List<long> Usuarios { get; } = [];
     public RespuestaDto<TrabajoEquipoMovilDto> Trabajo { get; set; } = new(2, "Éxito.");
     public RespuestaDto<InformeGeneradoMovilDto> Generado { get; set; } = new(2, "Éxito.", new(1, "0001-2026", "completado", false));
