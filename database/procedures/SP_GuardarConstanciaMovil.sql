@@ -7,6 +7,7 @@
 --   Con el servicio ya cerrado no se cambia nada. Orden de bloqueos: orden_servicio → constancia. Auditoría: auditoria_evento (entidad os_constancia).
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) generada, listo (todos los informes completos y los responsables resueltos),
 --   cierre_listo (listo + firmada + generada y sin cerrar: el caso de uso genera el PDF y registra el cierre), ruta_foto_anterior.
+-- La firma del cliente cubre también los informes (SP_CubrirFirmasConConstancia); por dispositivo exige que estén generados los de todos los equipos.
 -- Requiere la migración 105 y la de la HU-15.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarConstanciaMovil;
@@ -68,6 +69,9 @@ proc: BEGIN
     IF v_comp = 0 THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'Aún no hay informes técnicos generados en este servicio.' AS Mensaje; LEAVE proc;
+    ELSEIF p_accion = 'firma' AND v_comp < v_inf THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('La firma del cliente vale para todos los informes: primero genera los que faltan (', v_inf - v_comp, ').') AS Mensaje; LEAVE proc;
     END IF;
 
     INSERT IGNORE INTO os_constancia (id_os, creado_por) VALUES (p_id_os, p_id_usuario);
@@ -100,6 +104,12 @@ proc: BEGIN
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('os_constancia', p_id_os, CONCAT('constancia_', p_accion), NULL, p_accion, LEFT(CONCAT(v_texto, ' ', v_num), 900), p_id_usuario, NOW(),
             JSON_OBJECT('id_os', p_id_os, 'hash', p_hash, 'firmante', p_nombre));
+
+    -- Una sola firma del cliente cubre los informes pendientes
+    CALL SP_CubrirFirmasConConstancia(p_id_os);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
 
     SET v_cierre_listo = IF(v_listo = 1 AND v_firmada IS NOT NULL AND v_gen IS NOT NULL, 1, 0);
     COMMIT;

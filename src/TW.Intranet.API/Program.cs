@@ -428,6 +428,13 @@ builder.Services.AddScoped<ObtenerFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerResumenFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerConstanciaMovilCasoDeUso>();
 builder.Services.AddScoped<CierreServicioMovilCasoDeUso>();
+// Firma del cliente por enlace y QR
+builder.Services.AddScoped<IFirmaEnlaceRepositorio, FirmaEnlaceRepositorio>();
+builder.Services.AddSingleton<IGeneradorQr, GeneradorQr>();
+builder.Services.AddScoped<CrearEnlaceFirmaMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerFirmaPublicaCasoDeUso>();
+builder.Services.AddScoped<InformePublicoPdfCasoDeUso>();
+builder.Services.AddScoped<FirmarEnlaceClienteCasoDeUso>();
 builder.Services.AddScoped<FirmarResponsableMovilCasoDeUso>();
 builder.Services.AddScoped<FirmarConstanciaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoConstanciaMovilCasoDeUso>();

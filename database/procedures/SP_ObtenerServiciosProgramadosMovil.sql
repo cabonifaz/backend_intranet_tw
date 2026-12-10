@@ -16,6 +16,8 @@
 --   objetivos = equipos que se confirmaron en la programación vigente (sin selección, todos los equipos de la OS).
 -- alerta_predictiva: texto de la alerta sin resolver de mayor prioridad (máx. 120 caracteres); alertas_predictivas, la cantidad.
 --   No se listan los servicios ya CERRADOS (constancia firmada y cerrada: os_constancia.cerrada_en), aunque la OS siga programada/en curso en el sistema.
+-- pendiente_conformidad = todos los objetivos con informe generado y el servicio sin cerrar (falta la firma del cliente); se listan aunque haya pasado la fecha
+--   o la orden figure finalizada, mientras tengan informes de los últimos 30 días.
 -- Solo lectura. Usa CTE (sin tablas temporales).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerServiciosProgramadosMovil;
@@ -49,12 +51,16 @@ proc: BEGIN
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     WITH os_tecnico AS (
-        SELECT os.*
+        SELECT os.*,
+               IF(os.estado <> 'finalizada' AND (os.fecha_ejecucion >= v_hoy OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada')), 1, 0) AS vigente
         FROM   orden_servicio os
         WHERE  os.eliminado_en IS NULL
-          AND  os.estado IN ('programada', 'en_ruta', 'en_ejecucion', 'pausada', 'reprogramada', 'bloqueada')
+          AND  os.estado IN ('programada', 'en_ruta', 'en_ejecucion', 'pausada', 'reprogramada', 'bloqueada', 'finalizada')
           AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.cerrada_en IS NOT NULL)
-          AND  (os.fecha_ejecucion >= v_hoy OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada'))
+          -- Vigentes, y además las que tienen informes recientes: pueden estar esperando la conformidad del cliente aunque ya pasó su fecha
+          AND  ((os.estado <> 'finalizada' AND (os.fecha_ejecucion >= v_hoy OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada')))
+                OR EXISTS (SELECT 1 FROM informe_tecnico ir WHERE ir.id_os = os.id_os AND ir.eliminado_en IS NULL
+                             AND ir.generado_en >= UTC_TIMESTAMP() - INTERVAL 30 DAY))
           AND  (os.id_tecnico_principal = p_id_usuario
                 OR EXISTS (SELECT 1 FROM os_personal op
                            WHERE op.id_os = os.id_os AND op.id_usuario = p_id_usuario AND op.eliminado_en IS NULL))
@@ -104,6 +110,12 @@ proc: BEGIN
                       AND it.estado IN ('pendiente_revision', 'en_revision', 'aprobado')
                 WHERE  ob.id_os = os.id_os)                                 AS objetivos_completados,
                os.confirmacion_cliente                                     AS cliente_confirmado,
+               os.vigente                                                  AS vigente,
+               -- Trabajo terminado (informe generado en TODOS los objetivos) y la orden sigue sin cerrar: falta la conformidad del cliente
+               IF(EXISTS (SELECT 1 FROM objetivos ob WHERE ob.id_os = os.id_os)
+                  AND NOT EXISTS (SELECT 1 FROM objetivos ob WHERE ob.id_os = os.id_os
+                                    AND NOT EXISTS (SELECT 1 FROM informe_tecnico ig WHERE ig.id_os = os.id_os AND ig.id_equipo = ob.id_equipo
+                                                      AND ig.eliminado_en IS NULL AND ig.generado_en IS NOT NULL)), 1, 0) AS pendiente_conformidad,
                -- SSOMA: el del técnico en esta OS; si no figura en os_personal, el peor del equipo
                COALESCE(
                    (SELECT op.estado_ssoma FROM os_personal op
@@ -149,9 +161,10 @@ proc: BEGIN
     )
     SELECT id_os, numero_os, numero_rq, numero_om, cliente, fecha_ejecucion, hora_inicio, estado_os,
            sede, responsable, objetivos_total, objetivos_completados, cliente_confirmado, estado_ssoma,
-           alertas_predictivas, estado_general, motivo_bloqueo, hora_fin, tipo_servicio, n_tecnicos, alerta_predictiva
+           alertas_predictivas, estado_general, motivo_bloqueo, hora_fin, tipo_servicio, n_tecnicos, alerta_predictiva, pendiente_conformidad
     FROM   con_estado
-    WHERE  (v_filtro IN ('', 'todos')
+    WHERE  (vigente = 1 OR pendiente_conformidad = 1)
+      AND  (v_filtro IN ('', 'todos')
             OR (v_filtro = 'hoy'          AND fecha_ejecucion = v_hoy)
             OR (v_filtro = 'pendientes'   AND estado_general = 'PENDIENTE')
             OR (v_filtro = 'en_ejecucion' AND estado_os IN ('en_ruta', 'en_ejecucion', 'pausada')))

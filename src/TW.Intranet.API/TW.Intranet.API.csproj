@@ -19,4 +19,8 @@
     <ProjectReference Include="..\TW.Intranet.Infraestructura\TW.Intranet.Infraestructura.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Paginas/firma.html" LogicalName="firma.html" />
+  </ItemGroup>
+
 </Project>
