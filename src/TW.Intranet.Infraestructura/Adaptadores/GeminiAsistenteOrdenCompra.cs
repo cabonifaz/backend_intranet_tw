@@ -10,7 +10,7 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// IA de órdenes de compra con Google Gemini: lee el PDF de la OC y evalúa sus conceptos contra la propuesta.
 /// La llamada HTTP, la caché y los helpers del esquema están en <see cref="GeminiClienteBase"/>.
 /// </summary>
-public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
+public partial class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini configuracion, ClienteGroq respaldo)
     : GeminiClienteBase(http, configuracion, respaldo), IAsistenteIaOrdenCompra
 {
     // ══════════════════════ Extracción de datos del PDF ══════════════════════
@@ -128,6 +128,13 @@ public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini con
           sugieras acciones por el monto: el monto se valida de forma global (total de la OC contra la suma de los saldos
           pendientes de todas las propuestas vinculadas) y el reparto entre propuestas lo decide el comercial. Usa
           campo = monto solo si las reglas reportan una diferencia de monto.
+        - matchTexto de cada concepto (compara SOLO el texto del concepto, no el monto ni la cantidad):
+            exacto   = el texto de la OC es el mismo del ítem de la propuesta (ignorando mayúsculas, tildes, signos y espacios);
+            similar  = es el mismo servicio o equipo pero redactado distinto (sinónimos, abreviaturas, otro orden, palabras de más o de menos,
+                       códigos internos del cliente);
+            distinto = no corresponde a ningún ítem de la propuesta (en ese caso estado = adicional_en_oc).
+          En falta_en_oc deja matchTexto null. descripcionPropuesta = el texto del ítem de la propuesta emparejado (null si no hay).
+          motivoMatch = una frase corta que explique la coincidencia (por ejemplo "Dice «Mantto.» en vez de «Mantenimiento»").
         - Los ítems con opcional = true son extras que el cliente puede comprar o no: si la OC incluye uno, márcalo
           "coincide" (o "monto_distinto" si difiere el monto); si la OC no lo incluye, NO lo listes (no es falta_en_oc).
         - Las diferencias ya detectadas por las reglas (cliente, moneda, monto, forma de pago, IGV, fechas) vienen como
@@ -151,6 +158,9 @@ public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini con
             ["montoOc"]        = Tipo("NUMBER", true),
             ["montoPropuesta"] = Tipo("NUMBER", true),
             ["estado"]         = Enumeracion("coincide", "falta_en_oc", "adicional_en_oc", "monto_distinto"),
+            ["matchTexto"]     = Tipo("STRING", true),
+            ["descripcionPropuesta"] = Tipo("STRING", true),
+            ["motivoMatch"]    = Tipo("STRING", true),
         }, ["descripcion", "estado"])),
         ["dictamen"]  = Tipo("STRING", false),
         ["insights"]  = Lista(Objeto(new()
@@ -201,9 +211,13 @@ public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini con
                     MontoOc        = Numero(c, "montoOc"),
                     MontoPropuesta = Numero(c, "montoPropuesta"),
                     Estado         = estados.Contains(Cadena(c, "estado")) ? Cadena(c, "estado")! : "monto_distinto",
+                    MatchTexto     = Cadena(c, "matchTexto")?.ToLowerInvariant(),
+                    DescripcionPropuesta = Recortar(Cadena(c, "descripcionPropuesta"), 300),
+                    MotivoMatch    = Recortar(Cadena(c, "motivoMatch"), 300),
                 })
                 .Where(c => c.Descripcion.Length > 0)
                 .ToList();
+            foreach (var c in conceptos) NivelTexto(c);
             var insights = (j["insights"] as JsonArray ?? [])
                 .OfType<JsonObject>()
                 .Take(5)
@@ -232,6 +246,35 @@ public class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGemini con
         {
             return new(null, "La IA devolvió una respuesta que no se pudo interpretar.");
         }
+    }
+}
+
+public partial class GeminiAsistenteOrdenCompra
+{
+    /// <summary>
+    /// #4481 Nivel de coincidencia del texto coherente con el estado: falta_en_oc → null; adicional_en_oc → distinto;
+    /// el resto exacto | similar (si la IA no lo indicó: exacto). Si el texto normalizado (sin mayúsculas, tildes ni signos)
+    /// es igual al del ítem de la propuesta, es exacto aunque la IA diga similar.
+    /// </summary>
+    private static void NivelTexto(ConceptoEvaluadoDto c)
+    {
+        if (c.Estado == "falta_en_oc") { c.MatchTexto = null; return; }
+        if (c.Estado == "adicional_en_oc") { c.MatchTexto = "distinto"; return; }
+        if (c.MatchTexto is not ("exacto" or "similar")) c.MatchTexto = c.MatchTexto == "distinto" ? "distinto" : "exacto";
+        if (c.MatchTexto != "exacto" && c.DescripcionPropuesta is { } dp
+            && SoloTexto(dp) == SoloTexto(c.Descripcion) && SoloTexto(dp).Length > 0)
+        {
+            c.MatchTexto = "exacto";
+            c.MotivoMatch = "Mismo texto que la propuesta.";
+        }
+    }
+
+    private static string SoloTexto(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var ch in s.Normalize(System.Text.NormalizationForm.FormD))
+            if (char.IsLetterOrDigit(ch)) sb.Append(char.ToLowerInvariant(ch));
+        return sb.ToString();
     }
 }
 

@@ -74,7 +74,7 @@ public class ViaticosEquipoMovilRepositorio(CadenaConexionBd conexion)
                 while (await r.ReadAsync(ct))
                     gastos.Add(new ViaticoGastoDto(EnteroLargo(r, "id_gasto"), EnteroLargo(r, "id_tecnico"), Texto(r, "tecnico") ?? string.Empty, Texto(r, "concepto") ?? "Concepto",
                                                    Monto(r, "monto"), Texto(r, "estado") ?? "pendiente", Texto(r, "fecha"), Booleano(r, "tiene_comprobante"), DecimalNulo(r, "monto_ia"),
-                                                   EsNulo(r, "coincide_ia") ? null : Booleano(r, "coincide_ia")));
+                                                   EsNulo(r, "coincide_ia") ? null : Booleano(r, "coincide_ia"), Texto(r, "hora_gasto")));
 
                 var porTecnico = tecnicos
                     .Select(t => new ViaticoTecnicoDto(t.IdTecnico, t.Nombre, t.Principal, t.Asignado, t.Depositado, t.Rendido, t.PorRevisar,

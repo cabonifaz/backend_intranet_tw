@@ -16,6 +16,8 @@ namespace TW.Intranet.API.Seguridad;
 public static class SeguridadAppMovil
 {
     public const string PoliticaIngreso = "movil-ingreso";
+    /// <summary>Límite por IP de la página pública de firma del cliente.</summary>
+    public const string PoliticaFirmaPublica = "firma-publica";
     public const string MensajeErrorGenerico = "Ocurrió un problema en el servidor. Inténtalo nuevamente en unos minutos.";
 
     private static readonly PathString RutaApp = new("/api/movil");
@@ -48,11 +50,16 @@ public static class SeguridadAppMovil
                     QueueLimit           = 0,
                     AutoReplenishment    = true,
                 }));
+            o.AddPolicy(PoliticaFirmaPublica, contexto => RateLimitPartition.GetFixedWindowLimiter(
+                IpCliente(contexto) ?? "sin-ip",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
             o.OnRejected = async (contexto, ct) =>
             {
                 contexto.HttpContext.Response.Headers.RetryAfter = "60";
                 await contexto.HttpContext.Response.WriteAsJsonAsync(
-                    new RespuestaDto<object>(1, "Demasiados intentos de ingreso desde esta red. Espera un minuto y vuelve a intentarlo."), ct);
+                    new RespuestaDto<object>(1, contexto.HttpContext.Request.Path.StartsWithSegments("/firma")
+                        ? "Demasiados intentos. Espera un minuto y vuelve a intentarlo."
+                        : "Demasiados intentos de ingreso desde esta red. Espera un minuto y vuelve a intentarlo."), ct);
             };
         });
         return services;

@@ -29,6 +29,7 @@ public class SeguimientoComercialController(
     ReprogramarAccionSeguimientoCasoDeUso      reprogramarAccion,
     PrepararCierreSeguimientoCasoDeUso         prepararCierre,
     RegistrarAceptacionSeguimientoCasoDeUso    registrarAceptacion,
+    ValidarAceptacionSeguimientoCasoDeUso      validarAceptacion,
     RegistrarRechazoSeguimientoCasoDeUso       registrarRechazo) : ControllerBase
 {
     /// <summary>5 archivos de 10 MB + margen para el resto del multipart.</summary>
@@ -192,9 +193,44 @@ public class SeguimientoComercialController(
         => Responder(await registrarAceptacion.EjecutarAsync(idPropuesta, dto, [], IdUsuarioActual, ct));
 
     /// <summary>
-    /// HU-21 — Registrar aceptación con la evidencia en la misma petición (opcional, atómico):
+    /// #4480 — Validar con IA la evidencia de aceptación ANTES de registrar (no guarda nada): multipart/form-data con
+    /// "archivos" (1 a 5, 10 MB c/u) e idContacto? (el contacto elegido en el modal). Responde el dictamen:
+    /// estado aprobada (se puede registrar) · rechazada (no: corregir o subir otra evidencia) · omitida (la IA no respondió:
+    /// se registra "sin validar"), con aceptacionDetectada, nivelConfianza, motivo (para el toast), fechaAceptacion, citaTextual
+    /// y archivosNoLeidos. PDF, PNG/JPG, .eml, .msg, .txt y .docx se leen; .doc y Excel no.
+    /// </summary>
+    [RequierePermiso("propuesta_seguimiento_cerrar")]
+    [HttpPost("api/crm/seguimiento/{idPropuesta:long}/aceptacion/validar")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(TamanoMaximoPeticion)]
+    [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoPeticion)]
+    public async Task<IActionResult> ValidarAceptacion(long idPropuesta, [FromForm] long? idContacto,
+                                                       [FromForm] List<IFormFile>? archivos, CancellationToken ct = default)
+    {
+        var lista = (archivos ?? []).Where(a => a.Length > 0).ToList();
+        var streams = new List<Stream>();
+        try
+        {
+            var entradas = new List<SubirAdjuntosSeguimientoCasoDeUso.ArchivoEntrada>();
+            foreach (var a in lista)
+            {
+                var s = a.OpenReadStream();
+                streams.Add(s);
+                entradas.Add(new(s, a.FileName, a.Length));
+            }
+            return Responder(await validarAceptacion.EjecutarAsync(idPropuesta, idContacto, entradas, IdUsuarioActual, ct));
+        }
+        finally
+        {
+            foreach (var s in streams) await s.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// HU-21 — Registrar aceptación con la evidencia en la misma petición (atómico):
     /// multipart/form-data con idTipoAceptacion, idContacto, fecha?, comentario? y "archivos" (1 a 5 archivos
-    /// de 10 MB). El cierre y los adjuntos se registran juntos.
+    /// de 10 MB). #4480: la IA valida la evidencia; si no la valida responde 400 con el motivo y no registra nada.
+    /// Si la IA no responde, registra "sin validar". La respuesta trae dictamenIa. El cierre y los adjuntos se registran juntos.
     /// </summary>
     [RequierePermiso("propuesta_seguimiento_cerrar")]
     [HttpPost("api/crm/seguimiento/{idPropuesta:long}/aceptar")]

@@ -318,6 +318,7 @@ builder.Services.AddScoped<IEvidenciasMovilRepositorio, EvidenciasMovilRepositor
 builder.Services.AddScoped<ObtenerEvidenciasMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<QuitarEvidenciaAdicionalMovilCasoDeUso>();
+builder.Services.AddScoped<ComentarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<ForzarEvidenciaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoEvidenciaMovilCasoDeUso>();
 // App Mobile: lectura con IA de la foto del informe a mano (propone Variables ambientales y Ensayos; el técnico revisa y guarda)
@@ -374,6 +375,8 @@ builder.Services.AddScoped<ObtenerPanelCampoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerServiciosJefaturaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerServicioJefaturaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerRutaServicioJefaturaMovilCasoDeUso>();
+builder.Services.AddScoped<ListarCabecerasJefaturaMovilCasoDeUso>();
+builder.Services.AddScoped<DescargarCabeceraJefaturaMovilCasoDeUso>();
 // Ruta por calles hasta la planta (OSRM; configurable en la sección "Rutas")
 builder.Services.AddSingleton(builder.Configuration.GetSection("Rutas").Get<ConfiguracionRutas>() ?? new ConfiguracionRutas());
 builder.Services.AddHttpClient<IProveedorRutas, OsrmProveedorRutas>(c => c.Timeout = TimeSpan.FromSeconds(6));
@@ -425,6 +428,14 @@ builder.Services.AddScoped<ObtenerFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerResumenFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerConstanciaMovilCasoDeUso>();
 builder.Services.AddScoped<CierreServicioMovilCasoDeUso>();
+// Firma del cliente por enlace y QR
+builder.Services.AddScoped<IFirmaEnlaceRepositorio, FirmaEnlaceRepositorio>();
+builder.Services.AddSingleton<IGeneradorQr, GeneradorQr>();
+builder.Services.AddScoped<CrearEnlaceFirmaMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerFirmaPublicaCasoDeUso>();
+builder.Services.AddSingleton<IGeneradorInformeClientePdf, GeneradorInformeClientePdf>();
+builder.Services.AddScoped<InformePublicoPdfCasoDeUso>();
+builder.Services.AddScoped<FirmarEnlaceClienteCasoDeUso>();
 builder.Services.AddScoped<FirmarResponsableMovilCasoDeUso>();
 builder.Services.AddScoped<FirmarConstanciaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoConstanciaMovilCasoDeUso>();
@@ -434,6 +445,7 @@ builder.Services.AddScoped<ResolverAprobacionSalidaMovilCasoDeUso>();
 // App Mobile HU-25 / HU-26 — viáticos asignados al programar y gastos rendidos
 builder.Services.AddScoped<IViaticosMovilRepositorio, ViaticosMovilRepositorio>();
 builder.Services.AddScoped<ObtenerViaticosMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerOrdenesGastoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerConceptosGastoMovilCasoDeUso>();
 // App Mobile HU-27 (rendir gastos) y HU-31 (bandeja del jefe: evidencias forzadas, ensayos con error y gastos)
 builder.Services.AddScoped<IGastosAprobacionesMovilRepositorio, GastosAprobacionesMovilRepositorio>();
@@ -575,6 +587,7 @@ builder.Services.AddScoped<ISuministrosRepositorio, SuministrosRepositorio>();
 builder.Services.AddScoped<ObtenerSuministrosCasoDeUso>();
 builder.Services.AddScoped<ObtenerSuministroPorIdCasoDeUso>();
 builder.Services.AddScoped<GuardarSuministroCasoDeUso>();
+builder.Services.AddScoped<ListarTiposServicioBaseCasoDeUso>();   // #4482
 builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 
 // M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos
@@ -752,6 +765,13 @@ if (configuracionGemini.Configurado)
         c.Timeout     = TimeSpan.FromSeconds(configuracionGemini.TimeoutSegundos);
         c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     });
+    // #4480 Seguimiento Comercial: validación de la evidencia de aceptación (puede llevar varios PDF: mínimo 60 s)
+    builder.Services.AddHttpClient<IValidadorAceptacionIa, GeminiValidadorAceptacion>(c =>
+    {
+        c.BaseAddress = new Uri(configuracionGemini.UrlBase);
+        c.Timeout     = TimeSpan.FromSeconds(Math.Max(60, configuracionGemini.TimeoutSegundos));
+        c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    });
     // App Mobile HU-27: lectura del total de la boleta al rendir un gasto
     builder.Services.AddHttpClient<ILectorComprobanteIa, GeminiLectorComprobante>(c =>
     {
@@ -783,6 +803,7 @@ else
     builder.Services.AddSingleton<ILectorComprobanteIa, LectorComprobanteIaNoConfigurado>();
     builder.Services.AddSingleton<ILectorInformeFisicoIa, LectorInformeFisicoIaNoConfigurado>();
     builder.Services.AddSingleton<IAsistenteManuales, AsistenteManualesNoConfigurado>();
+    builder.Services.AddSingleton<IValidadorAceptacionIa, ValidadorAceptacionIaNoConfigurado>();
 }
 
 // App Mobile HU-19: lectura de los PDF oficiales (procedimientos del almacenamiento y manuales por https). El cliente de los manuales NO sigue redirecciones por su cuenta,
@@ -986,6 +1007,7 @@ builder.Services.AddScoped<PrepararReprogramacionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ReprogramarAccionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<PrepararCierreSeguimientoCasoDeUso>();
 builder.Services.AddScoped<RegistrarAceptacionSeguimientoCasoDeUso>();
+builder.Services.AddScoped<ValidarAceptacionSeguimientoCasoDeUso>();   // #4480 IA valida la evidencia de aceptación
 builder.Services.AddScoped<RegistrarRechazoSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ProcesarRecordatoriosSeguimientoCasoDeUso>();
 // Observaciones 2026-10-15: aviso anticipado de las acciones de seguimiento (Recordatorios:Habilitado / IntervaloSegundos)

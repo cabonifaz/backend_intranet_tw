@@ -7,6 +7,7 @@
 --   Con el servicio ya cerrado no se cambia nada. Orden de bloqueos: orden_servicio → constancia. Auditoría: auditoria_evento (entidad os_constancia).
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) generada, listo (todos los informes completos y los responsables resueltos),
 --   cierre_listo (listo + firmada + generada y sin cerrar: el caso de uso genera el PDF y registra el cierre), ruta_foto_anterior.
+-- La firma del cliente cubre también los informes (SP_CubrirFirmasConConstancia); por dispositivo exige que estén generados los de todos los equipos.
 -- Requiere la migración 105 y la de la HU-15.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarConstanciaMovil;
@@ -68,6 +69,9 @@ proc: BEGIN
     IF v_comp = 0 THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'Aún no hay informes técnicos generados en este servicio.' AS Mensaje; LEAVE proc;
+    ELSEIF p_accion = 'firma' AND v_comp < v_inf THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('La firma del cliente vale para todos los informes: primero genera los que faltan (', v_inf - v_comp, ').') AS Mensaje; LEAVE proc;
     END IF;
 
     INSERT IGNORE INTO os_constancia (id_os, creado_por) VALUES (p_id_os, p_id_usuario);
@@ -86,9 +90,11 @@ proc: BEGIN
                modo = IF(trazos IS NULL, 'fisico', modo), modificado_por = p_id_usuario WHERE id_os = p_id_os;
         SET v_firmada = IFNULL(v_firmada, v_ahora), v_texto = CONCAT('Formato físico de la constancia firmado por ', p_nombre, '.');
     ELSE
-        IF v_firmada IS NULL THEN
+        -- Sin firma todavía solo se genera si el cliente ya tiene su link o QR vigente; el servicio no se cierra hasta que firme
+        IF v_firmada IS NULL AND (v_comp < v_inf OR NOT EXISTS (SELECT 1 FROM os_firma_enlace e
+                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND e.usado_en IS NULL AND e.vence_en > v_ahora)) THEN
             ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia.' AS Mensaje; LEAVE proc;
+            SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia o debes enviarle el link o QR.' AS Mensaje; LEAVE proc;
         END IF;
         IF v_gen IS NULL THEN
             UPDATE os_constancia SET generada_en = v_ahora, generada_por = p_id_usuario, modificado_por = p_id_usuario WHERE id_os = p_id_os;
@@ -100,6 +106,12 @@ proc: BEGIN
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('os_constancia', p_id_os, CONCAT('constancia_', p_accion), NULL, p_accion, LEFT(CONCAT(v_texto, ' ', v_num), 900), p_id_usuario, NOW(),
             JSON_OBJECT('id_os', p_id_os, 'hash', p_hash, 'firmante', p_nombre));
+
+    -- Una sola firma del cliente cubre los informes pendientes
+    CALL SP_CubrirFirmasConConstancia(p_id_os);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
 
     SET v_cierre_listo = IF(v_listo = 1 AND v_firmada IS NOT NULL AND v_gen IS NOT NULL, 1, 0);
     COMMIT;

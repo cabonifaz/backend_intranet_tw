@@ -15,6 +15,9 @@ internal sealed class InformeCabeceraRepoFalso(RespuestaDto<CabeceraInformeMovil
     public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false)
     { Llamadas++; return Task.FromResult(respuesta); }
 
+    public Task<RespuestaDto<List<CabeceraJefaturaMovilDto>>> ListarCabecerasJefaturaAsync(long idUsuario, long idOs, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraJefaturaAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct)
+    { Llamadas++; return Task.FromResult(respuesta); }
     public Task<RespuestaDto<ResultadoGuardarCabeceraMovilDto>> GuardarCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, string json, CancellationToken ct) => throw new NotSupportedException();
     public Task<RespuestaDto<FotoFallaMovilDto>> RegistrarFotoFallaAsync(long idUsuario, long idOs, long idOsEquipo, string rutaArchivo, decimal? latitud, decimal? longitud, decimal? precision, DateTime? capturadoUtc, CancellationToken ct) => throw new NotSupportedException();
     public Task<RespuestaDto<CierreEquipoMovilDto>> ValidarCierreAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) => throw new NotSupportedException();
@@ -32,7 +35,7 @@ public class PreInformeMovilPruebas
 {
     static PreInformeMovilPruebas() => QuestPDF.Settings.License = LicenseType.Community;
 
-    private static CabeceraInformeMovilDto Completa() => new(
+    internal static CabeceraInformeMovilDto Completa() => new(
         new DatosInformeMovilDto(1, "OS-000003", "OS", "RQ-1", null, null, false, true, "ANTAMINA S.A.", "20330262428", "Zona Industrial", "Carlos Mendoza", "Jefe", "+51 987", "c@x.com",
             "LOMA", "LCW-6000", "LCW-1", "GAL-1", "EQ-TW-1", "20 000 kg", "10 kg", "10 kg", "Muelle A", "III", "PR-1", "Comercial", "Pedro", "2026-11-19", "08:00", "12:00", "Mantenimiento",
             "Luis Pérez", "Jefe de planta", "999", null),
@@ -167,11 +170,45 @@ public class PreInformeMovilPruebas
         Assert.Equal("%PDF", Encoding.ASCII.GetString(bytes, 0, 4));
     }
 
+    /// <summary>Con muchas fallas y lecturas la hoja se reduce: nunca pasa a una segunda página.</summary>
     [Theory]
-    [InlineData(1, "Centro")]
-    [InlineData(2, "Esquina 2")]
-    [InlineData(5, "Esquina 5")]
-    [InlineData(null, "—")]
-    public void Posiciones_de_excentricidad_como_en_la_app(int? posicion, string esperado)
-        => Assert.Equal(esperado, GeneradorPreInformePdf.Posicion(posicion));
+    [InlineData("mantenimiento")]
+    [InlineData("servicio")]
+    public void Los_dos_pdf_son_siempre_de_una_sola_pagina(string formato)
+    {
+        var c = Completa();
+        c = c with
+        {
+            Datos = c.Datos with { Formato = formato },
+            Fallas = Enumerable.Repeat(c.Fallas[0], 30).ToList(),
+            PruebasGenerales = c.PruebasGenerales with { Pesaje = Enumerable.Repeat(c.PruebasGenerales.Pesaje[0], 12).ToList() },
+        };
+        var datos = new DatosPreInformePdf(c, new DateTime(2026, 11, 19, 16, 30, 0));
+
+        foreach (var bytes in new[] { new GeneradorPreInformePdf().Generar(datos), new GeneradorFormatoCampoPdf().Generar(datos) })
+        {
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(bytes);
+            Assert.Equal(1, pdf.NumberOfPages);
+        }
+    }
+}
+
+/// <summary>La hoja de la cabecera cambia según el trabajo del equipo.</summary>
+public class HojaCabeceraPruebas
+{
+    [Theory]
+    [InlineData("mantenimiento", "INFORME DE MANTENIMIENTO Y AJUSTE")]
+    [InlineData("servicio", "INFORME DE SERVICIO")]
+    public void El_titulo_sigue_al_formato(string formato, string titulo)
+        => Assert.Equal(titulo, HojaCabeceraPdf.Titulo(new DatosInformeMovilDto(1, "OS-1", "OS", null, null, null, false, true, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, formato)));
+
+    [Theory]
+    [InlineData("MANTENIMIENTO_CORR", "correctivo")]
+    [InlineData("REPARACION", "correctivo")]
+    [InlineData("INSTALACION", "instalacion")]
+    [InlineData("VERIFICACION", "asistencia")]
+    [InlineData("DIAGNOSTICO", "otro")]
+    [InlineData(null, "otro")]
+    public void Casilla_de_motivo(string? trabajo, string casilla) => Assert.Equal(casilla, HojaCabeceraPdf.Motivo(trabajo));
 }

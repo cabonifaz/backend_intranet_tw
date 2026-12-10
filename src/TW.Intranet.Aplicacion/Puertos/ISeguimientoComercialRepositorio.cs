@@ -35,6 +35,9 @@ public interface ISeguimientoComercialRepositorio
     Task<RespuestaDto<ResultadoCierreSeguimientoDto>> CerrarAsync(long idPropuesta, ComandoCierreSeguimiento comando, long idUsuario,
                                                                 bool soloValidar, CancellationToken ct);
 
+    /// <summary>#4480: guarda el dictamen de la IA (JSON) en la aceptación recién registrada.</summary>
+    Task<RespuestaDto<object>> GuardarDictamenIaAceptacionAsync(long idSeguimiento, string dictamenJson, long idUsuario, CancellationToken ct);
+
     // Observaciones 2026-10-15 — recordatorios de las acciones (worker)
     Task<RespuestaDto<ResultadoRecordatoriosSeguimientoDto>> ProcesarRecordatoriosAsync(int limite, CancellationToken ct);
 }

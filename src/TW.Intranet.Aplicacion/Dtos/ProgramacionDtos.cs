@@ -138,7 +138,11 @@ public record TecnicoProgramacionDto(
     decimal? ScorecardPct,
     string?  ScorecardNivel,
     int?     ScorecardServicios,
-    IReadOnlyList<DocumentoSsomaTecnicoDto> DocumentosSsoma);
+    IReadOnlyList<DocumentoSsomaTecnicoDto> DocumentosSsoma)
+{
+    /// <summary>False si la orden no tiene tipo de servicio: SSOMA no se puede evaluar (SsomaEstado sale "pendiente").</summary>
+    public bool SsomaEvaluable { get; init; } = true;
+}
 
 /// <summary>Contadores de las pestañas del modal "Asignar Recurso" (Proveedor externo aún no tiene registro: siempre 0).</summary>
 public record ContadoresRecursoDto(int Tecnicos, int Metrologos, int Externos);

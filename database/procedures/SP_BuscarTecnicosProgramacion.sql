@@ -175,7 +175,8 @@ proc: BEGIN
            END                                                    AS experiencia_cliente,
            sc.score_general                                       AS scorecard_pct,
            sc.nivel                                               AS scorecard_nivel,
-           sc.servicios_completados                               AS scorecard_servicios
+           sc.servicios_completados                               AS scorecard_servicios,
+           IFNULL(s.evaluable, 1)                                 AS ssoma_evaluable  -- 0 = la orden no tiene tipo de servicio (10/12/2026)
     FROM (SELECT t.*,
                  (SELECT COUNT(*) FROM orden_servicio o2
                   WHERE o2.id_cliente = v_id_cliente AND o2.id_tecnico_principal = t.id_usuario

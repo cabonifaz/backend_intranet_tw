@@ -29,6 +29,15 @@ proc: BEGIN
     DECLARE v_ve        TINYINT DEFAULT 0;
     DECLARE v_prog      BIGINT;
     DECLARE v_abierta   TINYINT DEFAULT 0;
+    DECLARE v_pl_aplica TINYINT DEFAULT 0;
+    DECLARE v_pl_os     BIGINT;
+    DECLARE v_pl_eq     BIGINT;
+    DECLARE v_pl_otro   BIGINT;
+    DECLARE v_pl_serie  VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_marca  VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_modelo VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_cap    VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_texto  VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_noexiste  VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
                         DEFAULT 'No se encontró la aprobación o no corresponde a tu área.';
 
@@ -39,7 +48,7 @@ proc: BEGIN
     END;
 
     SET v_tipo = LOWER(TRIM(IFNULL(p_tipo, '')));
-    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto') OR IFNULL(p_id, 0) <= 0 THEN
+    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto', 'reemplazo') OR IFNULL(p_id, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, v_noexiste AS Mensaje;
         LEAVE proc;
     END IF;
@@ -52,6 +61,8 @@ proc: BEGIN
         SELECT MAX(id_os) INTO v_id_os FROM evidencia_fotografica WHERE id_evidencia = p_id AND override_aprobado = 1 AND eliminado_en IS NULL;
     ELSEIF v_tipo = 'ensayo' THEN
         SELECT MAX(id_os) INTO v_id_os FROM informe_tecnico WHERE id_informe = p_id AND error_critico_motivo IS NOT NULL AND eliminado_en IS NULL;
+    ELSEIF v_tipo = 'reemplazo' THEN
+        SELECT MAX(id_os) INTO v_id_os FROM reemplazo_equipo_os WHERE id_solicitud = p_id AND eliminado_en IS NULL;
     ELSE
         SELECT MAX(id_os) INTO v_id_os FROM gasto_viatico WHERE id_gasto = p_id AND tipo = 'gasto_solicitado' AND eliminado_en IS NULL;
     END IF;
@@ -76,12 +87,18 @@ proc: BEGIN
           INTO v_prog FROM gasto_viatico g WHERE g.id_gasto = p_id;
         SET v_abierta = IF(EXISTS (SELECT 1 FROM programacion WHERE id_programacion = v_prog AND estado = 'confirmada' AND eliminado_en IS NULL)
                            AND NOT EXISTS (SELECT 1 FROM programacion_rendicion WHERE id_programacion = v_prog AND eliminado_en IS NULL), 1, 0);
+        IF EXISTS (SELECT 1 FROM gasto_viatico WHERE id_gasto = p_id AND fuera_rendicion = 1) THEN SET v_abierta = 1; END IF;
     ELSE
         SET v_ve = IF(v_general = 1 OR (v_area_jefe IS NOT NULL AND (v_area_os IS NULL OR v_area_os = v_area_jefe)), 1, 0);
     END IF;
     IF v_ve = 0 THEN
         SELECT 1 AS IdTipoMensaje, v_noexiste AS Mensaje;
         LEAVE proc;
+    END IF;
+
+    -- Foto de placa de otro equipo: Jefatura ve qué cambiará antes de aprobar
+    IF v_tipo = 'evidencia' AND EXISTS (SELECT 1 FROM evidencia_fotografica WHERE id_evidencia = p_id AND revision_jefe IS NULL) THEN
+        CALL SP_EvaluarPlacaForzada(p_id, v_pl_aplica, v_pl_os, v_pl_eq, v_pl_otro, v_pl_serie, v_pl_marca, v_pl_modelo, v_pl_cap, v_pl_texto);
     END IF;
 
     SELECT 2 AS IdTipoMensaje, 'OK' AS Mensaje;
@@ -96,7 +113,7 @@ proc: BEGIN
                os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i') AS hora_inicio,
                CONVERT_TZ(COALESCE(f.forzada_en, f.timestamp_captura), '+00:00', '-05:00') AS solicitada_en,
                f.motivo_forzado AS motivo,
-               CONCAT_WS(' · ', IF(ec.codigo_tw IS NULL, NULL, CONCAT('Equipo ', ec.codigo_tw)), IF(IFNULL(f.pagina, 1) > 1, CONCAT('hoja ', f.pagina), NULL)) AS detalle,
+               CONCAT_WS(' · ', IF(ec.codigo_tw IS NULL, NULL, CONCAT('Equipo ', ec.codigo_tw)), IF(IFNULL(f.pagina, 1) > 1, CONCAT('hoja ', f.pagina), NULL), v_pl_texto) AS detalle,
                f.comentario_jefe AS comentario,
                NULLIF(TRIM(CONCAT(IFNULL(j.nombre, ''), ' ', IFNULL(j.apellido, ''))), '') AS resuelto_por, f.revisado_jefe_en AS resuelto_en,
                IF(f.revision_jefe IS NULL, 1, 0) AS puede_resolver,
@@ -105,7 +122,7 @@ proc: BEGIN
                CAST(NULL AS CHAR(20)) AS codigo, CAST(NULL AS CHAR(10)) AS origen, CAST(NULL AS CHAR(100)) AS concepto,
                CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto, CAST(NULL AS CHAR(300)) AS descripcion,
                CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
-               CAST(NULL AS CHAR(20)) AS codigo_programacion
+               CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
         FROM evidencia_fotografica f
         JOIN orden_servicio os      ON os.id_os = f.id_os
         LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
@@ -140,7 +157,7 @@ proc: BEGIN
                CAST(NULL AS CHAR(20)) AS codigo, CAST(NULL AS CHAR(10)) AS origen, CAST(NULL AS CHAR(100)) AS concepto,
                CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto, CAST(NULL AS CHAR(300)) AS descripcion,
                CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
-               CAST(NULL AS CHAR(20)) AS codigo_programacion
+               CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
         FROM informe_tecnico it
         JOIN orden_servicio os      ON os.id_os = it.id_os
         LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
@@ -154,6 +171,44 @@ proc: BEGIN
         FROM informe_ensayo ie
         WHERE ie.id_informe = p_id AND ie.critico = 1 AND ie.eliminado_en IS NULL
         ORDER BY ie.tipo, ie.orden, ie.id_ensayo;
+
+        SELECT CAST(NULL AS SIGNED) AS orden FROM DUAL WHERE 1 = 0;
+
+    ELSEIF v_tipo = 'reemplazo' THEN
+        SELECT 'reemplazo' AS tipo, r.id_solicitud AS id,
+               'Reemplazo de equipo' AS titulo,
+               r.estado,
+               os.id_os, os.numero AS numero_os, COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social) AS cliente, sc.nombre AS sede,
+               NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), '') AS tecnico,
+               os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i') AS hora_inicio,
+               r.solicitado_en AS solicitada_en,
+               CAST(NULL AS CHAR(300)) AS motivo,
+               CONCAT_WS(' · ', CONCAT('Equipo actual: ', IFNULL(ea.codigo_tw, '—')),
+                         NULLIF(TRIM(CONCAT(IFNULL(ea.marca, ''), ' ', IFNULL(ea.modelo, ''))), ''),
+                         CONCAT('N/S ', NULLIF(TRIM(ea.num_serie), '')), NULLIF(TRIM(ea.ubicacion_especifica), '')) AS detalle,
+               r.comentario,
+               NULLIF(TRIM(CONCAT(IFNULL(j.nombre, ''), ' ', IFNULL(j.apellido, ''))), '') AS resuelto_por, r.resuelto_en,
+               IF(r.estado = 'pendiente', 1, 0) AS puede_resolver,
+               CAST(NULL AS CHAR(20)) AS codigo_evidencia, CAST(NULL AS CHAR(300)) AS motivo_rechazo_ia, CAST(NULL AS SIGNED) AS es_video,
+               en.codigo_tw AS equipo, CAST(NULL AS SIGNED) AS n_criticas,
+               ea.codigo_tw AS codigo, CAST(NULL AS CHAR(10)) AS origen, CAST(NULL AS CHAR(100)) AS concepto,
+               CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto,
+               CONCAT_WS(' · ', CONCAT('Equipo escaneado: ', IFNULL(en.codigo_tw, '—')),
+                         NULLIF(TRIM(CONCAT(IFNULL(en.marca, ''), ' ', IFNULL(en.modelo, ''))), ''),
+                         CONCAT('N/S ', NULLIF(TRIM(en.num_serie), '')), NULLIF(TRIM(en.ubicacion_especifica), '')) AS descripcion,
+               CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
+               CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
+        FROM reemplazo_equipo_os r
+        JOIN orden_servicio os      ON os.id_os = r.id_os
+        LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
+        LEFT JOIN sede_cliente sc   ON sc.id_sede = os.id_sede
+        LEFT JOIN equipo_cliente ea ON ea.id_equipo = r.id_equipo_anterior
+        LEFT JOIN equipo_cliente en ON en.id_equipo = r.id_equipo_nuevo
+        LEFT JOIN usuario t         ON t.id_usuario = r.id_tecnico
+        LEFT JOIN usuario j         ON j.id_usuario = r.id_jefe
+        WHERE r.id_solicitud = p_id;
+
+        SELECT CAST(NULL AS SIGNED) AS id_viatico_linea FROM DUAL WHERE 1 = 0;
 
         SELECT CAST(NULL AS SIGNED) AS orden FROM DUAL WHERE 1 = 0;
 
@@ -174,7 +229,7 @@ proc: BEGIN
                CAST(NULL AS CHAR(30)) AS equipo, CAST(NULL AS SIGNED) AS n_criticas,
                CONCAT('GS-', LPAD(g.id_gasto, 6, '0')) AS codigo, g.origen,
                IF(cg.String3 = 'OTRO' AND g.concepto_texto IS NOT NULL, CONCAT('Otro: ', g.concepto_texto), IFNULL(cg.String1, 'Concepto')) AS concepto,
-               g.monto, COALESCE(g.fecha_gasto, g.fecha_solicitud) AS fecha_gasto, g.descripcion, g.motivo_sin_foto, g.monto_ia, g.coincide_ia,
+               g.monto, COALESCE(g.fecha_gasto, g.fecha_solicitud) AS fecha_gasto, TIME_FORMAT(g.hora_gasto, '%H:%i') AS hora_gasto, g.descripcion, g.motivo_sin_foto, g.monto_ia, g.coincide_ia,
                pr.codigo AS codigo_programacion
         FROM gasto_viatico g
         JOIN orden_servicio os     ON os.id_os = g.id_os

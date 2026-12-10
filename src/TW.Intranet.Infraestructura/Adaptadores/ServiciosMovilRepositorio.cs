@@ -44,7 +44,8 @@ public class ServiciosMovilRepositorio(CadenaConexionBd conexion)
                         Texto(r, "hora_fin"),
                         Texto(r, "tipo_servicio"),
                         Entero(r, "n_tecnicos"),
-                        Texto(r, "alerta_predictiva")));
+                        Texto(r, "alerta_predictiva"),
+                        Booleano(r, "pendiente_conformidad")));
                 }
                 return new RespuestaDto<List<ServicioProgramadoMovilDto>>(2, mensaje, lista);
             }, ct);

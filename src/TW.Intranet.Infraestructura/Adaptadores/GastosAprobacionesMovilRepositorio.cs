@@ -24,7 +24,8 @@ public class GastosAprobacionesMovilRepositorio(CadenaConexionBd conexion) : Rep
                 p.AddWithValue("p_id_concepto",     Valor(c.IdConcepto));
                 p.AddWithValue("p_concepto_texto",  Valor(c.ConceptoTexto));
                 p.AddWithValue("p_monto",           c.Monto);
-                p.AddWithValue("p_fecha_gasto",     c.FechaGasto.ToDateTime(TimeOnly.MinValue));
+                // Fecha y hora en un solo parámetro DATETIME (medianoche = sin hora)
+                p.AddWithValue("p_fecha_gasto",     c.FechaGasto.ToDateTime(c.HoraGasto ?? TimeOnly.MinValue));
                 p.AddWithValue("p_descripcion",     Valor(c.Descripcion));
                 p.AddWithValue("p_reparto",         Valor(c.RepartoJson));
                 p.AddWithValue("p_motivo_sin_foto", Valor(c.MotivoSinFoto));
@@ -95,7 +96,7 @@ public class GastosAprobacionesMovilRepositorio(CadenaConexionBd conexion) : Rep
                     Texto(r, "equipo"), EnteroNulo(r, "n_criticas"),
                     Texto(r, "codigo"), Texto(r, "origen"), Texto(r, "concepto"), DecimalNulo(r, "monto"), Fecha(r, "fecha_gasto"),
                     Texto(r, "descripcion"), Texto(r, "motivo_sin_foto"), DecimalNulo(r, "monto_ia"), Logico(r, "coincide_ia"),
-                    Texto(r, "codigo_programacion"));
+                    Texto(r, "codigo_programacion"), Texto(r, "hora_gasto"));
 
                 // 3. Líneas: reparto (gasto) o lecturas fuera del EMP (ensayo)
                 var reparto = new List<RepartoGastoMovilDto>();
@@ -154,6 +155,18 @@ public class GastosAprobacionesMovilRepositorio(CadenaConexionBd conexion) : Rep
                 p.AddWithValue("p_id_informe", idInforme);
                 p.AddWithValue("p_aprobar",    Bit(aprobar));
                 p.AddWithValue("p_comentario", Valor(comentario));
+            },
+            (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)),
+            ct);
+
+    public Task<RespuestaDto<bool>> ResolverReemplazoAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
+        => EjecutarAsync("SP_ResolverReemplazoEquipoMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_jefe",      idUsuario);
+                p.AddWithValue("p_id_solicitud", idSolicitud);
+                p.AddWithValue("p_aprobar",      Bit(aprobar));
+                p.AddWithValue("p_comentario",   Valor(comentario));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)),
             ct);

@@ -46,13 +46,13 @@ public class EvidenciasMovilRepositorio(CadenaConexionBd conexion)
                         EnteroNulo(r, "intento"), Booleano(r, "es_video"), DecimalNulo(r, "duracion_seg"), Entero(r, "paginas"), Texto(r, "motivo_rechazo_ia"),
                         Texto(r, "motivo_forzado"), Texto(r, "forzada_por") is { Length: > 0 } fp ? fp : null, FechaHora(r, "forzada_en"), Entero(r, "intentos_previos"),
                         FechaHora(r, "capturada_en"), Json(Texto(r, "resultado_ia")), Booleano(r, "tiene_cuadro"),
-                        Booleano(r, "enviada_tarde"), FechaHora(r, "recibida_en"), Entero(r, "retraso_seg")));
+                        Booleano(r, "enviada_tarde"), FechaHora(r, "recibida_en"), Entero(r, "retraso_seg"), Texto(r, "comentario"), Booleano(r, "tiene_foto")));
 
                 // Fotos adicionales (un SP anterior sin este resultado deja la lista vacía)
                 var adicionales = new List<AdicionalEvidenciaMovilDto>();
                 if (await r.NextResultAsync(ct))
                     while (await r.ReadAsync(ct))
-                        adicionales.Add(new AdicionalEvidenciaMovilDto(EnteroLargo(r, "id_evidencia"), Entero(r, "numero"), FechaHora(r, "capturada_en")));
+                        adicionales.Add(new AdicionalEvidenciaMovilDto(EnteroLargo(r, "id_evidencia"), Entero(r, "numero"), FechaHora(r, "capturada_en"), Texto(r, "comentario")));
 
                 return new RespuestaDto<EvidenciasMovilDto>(2, mensaje, new EvidenciasMovilDto(cabecera, lista, adicionales));
             }, ct);
@@ -118,6 +118,18 @@ public class EvidenciasMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_os",        idOs);
                 p.AddWithValue("p_id_os_equipo", idOsEquipo);
                 p.AddWithValue("p_id_evidencia", idEvidencia);
+            },
+            (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
+
+    public Task<RespuestaDto<object>> ComentarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string? comentario, CancellationToken ct) =>
+        EjecutarAsync<object>("SP_ComentarEvidenciaMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_os",        idOs);
+                p.AddWithValue("p_id_os_equipo", idOsEquipo);
+                p.AddWithValue("p_id_evidencia", idEvidencia);
+                p.AddWithValue("p_comentario",   Valor(comentario));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 

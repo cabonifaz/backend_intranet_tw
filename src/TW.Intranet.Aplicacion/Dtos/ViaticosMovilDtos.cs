@@ -97,7 +97,9 @@ public record GastoMovilDto(
     string?   MotivoSinFoto = null,
     decimal?  MontoIa       = null,
     bool?     CoincideIa    = null,
-    int       NFotos        = 0);
+    int       NFotos        = 0,
+    string?   HoraGasto     = null,
+    bool      FueraRendicion = false);
 
 /// <summary>Concepto del catálogo CONCEPTO_GASTO para un reembolso. EsOtro: la app pide el texto del concepto.</summary>
 public record ConceptoGastoMovilDto(int IdConcepto, string Concepto, bool EsOtro);
@@ -113,7 +115,8 @@ public class RepartoGastoEntradaDto
 
 /// <summary>
 /// Campo "datos" (JSON) del multipart de POST/PUT api/movil/viaticos/gastos. Origen: viatico (trae Reparto) | reembolso (trae IdConcepto y,
-/// si es "Otro", ConceptoTexto). IdCliente: GUID de la app para que un reintento no duplique el gasto. FechaGasto: "yyyy-MM-dd".
+/// si es "Otro", ConceptoTexto). IdCliente: GUID de la app para que un reintento no duplique el gasto. FechaGasto "yyyy-MM-dd" y HoraGasto "HH:mm": el momento en
+/// que el técnico registró el gasto (la app los pone sola).
 /// FotosConservar (solo al corregir): orden de las fotos que se quedan.
 /// </summary>
 public class PeticionGastoMovilDto
@@ -125,6 +128,7 @@ public class PeticionGastoMovilDto
     public string?                       ConceptoTexto  { get; set; }
     public decimal?                      Monto          { get; set; }
     public string?                       FechaGasto     { get; set; }
+    public string?                       HoraGasto      { get; set; }
     public string?                       Descripcion    { get; set; }
     public List<RepartoGastoEntradaDto>? Reparto        { get; set; }
     public string?                       MotivoSinFoto  { get; set; }
@@ -135,8 +139,12 @@ public class PeticionGastoMovilDto
 public record ComandoGastoMovil(
     long IdGasto, string? IdCliente, string Origen, long IdOs, int? IdConcepto, string? ConceptoTexto, decimal Monto, DateOnly FechaGasto,
     string? Descripcion, string? RepartoJson, string? MotivoSinFoto, IReadOnlyList<string> FotosNuevas, string? FotosConservarJson,
-    decimal? MontoIa, bool? CoincideIa);
+    decimal? MontoIa, bool? CoincideIa, TimeOnly? HoraGasto = null);
 
 /// <summary>Resultado de rendir/corregir. Duplicado = el GUID ya existía (reintento). Advertencias: líneas del reparto que se pasan de lo que les queda.</summary>
 public record ResultadoGastoMovilDto(
     long IdGasto, string Codigo, string Estado, bool Duplicado, List<string> Advertencias, decimal? MontoIa = null, bool? CoincideIa = null);
+
+/// <summary>OS u OM sobre la que el técnico puede registrar un gasto, incluidas las finalizadas. RendicionCerrada: el gasto queda fuera de la rendición.</summary>
+public record OrdenGastoMovilDto(
+    long IdOs, string NumeroOs, string Tipo, string? Cliente, string? FechaEjecucion, bool Finalizada, bool RendicionCerrada, bool EnCurso);

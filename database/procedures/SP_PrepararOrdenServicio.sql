@@ -36,6 +36,8 @@ proc: BEGIN
     DECLARE v_os_activas   INT DEFAULT 0;
     DECLARE v_eq_cotizados INT DEFAULT 0;
     DECLARE v_eq_pend      INT DEFAULT 0;
+    DECLARE v_eq_total     INT DEFAULT 0;
+    DECLARE v_eq_usados    INT DEFAULT 0;
 
     IF FN_PermisoAccion(p_id_usuario, 'os_guardar') = 0 THEN
         SELECT 1 AS IdTipoMensaje, 'No tienes permiso para crear o editar órdenes de servicio.' AS Mensaje;
@@ -122,6 +124,17 @@ proc: BEGIN
 
     SELECT id_cliente INTO v_id_cliente FROM propuesta_comercial WHERE id_propuesta = v_id_prop;
 
+    -- #4484 Reemplazo 1↔1: total de equipos cotizados y cuántos admite esta orden (total − los de las otras OS/OM activas
+    -- de la propuesta). Mismo cálculo que valida SP_GuardarOrdenServicio. total 0 = la propuesta no cotizó equipos (sin tope).
+    SELECT COUNT(DISTINCT pe.id_equipo) + IFNULL(SUM(pe.id_equipo IS NULL), 0) INTO v_eq_total
+    FROM   propuesta_equipo pe WHERE pe.id_propuesta = v_id_prop;
+    SELECT COUNT(DISTINCT oe.id_equipo) INTO v_eq_usados
+    FROM   os_equipo oe
+    JOIN   orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada' AND os.id_os <> IFNULL(v_id_os, 0)
+    JOIN   propuesta_comercial po ON po.id_propuesta = os.id_propuesta
+    JOIN   propuesta_comercial pa ON pa.id_propuesta = v_id_prop AND pa.numero_base = po.numero_base
+    WHERE  oe.eliminado_en IS NULL;
+
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     -- 2. Ficha
@@ -181,12 +194,14 @@ proc: BEGIN
                   FROM propuesta_forma_pago f WHERE f.id_propuesta = p.id_propuesta)) AS condicion_pago,
         v_os_activas                                                           AS os_activas,
         v_eq_pend                                                              AS equipos_pendientes,
+        v_eq_total                                                             AS total_equipos_cotizados,
+        IF(v_eq_total = 0, NULL, GREATEST(v_eq_total - v_eq_usados, 0))        AS equipos_maximos,
         -- 3. Documento
         IFNULL(os.fecha_emision, NOW())                                        AS fecha_emision,
         p.id_requerimiento, r.numero AS numero_rq,
         os.fecha_programada_desde, os.fecha_programada_hasta,
         os.observaciones,
-        -- 7. Certificado (solo OM). Tercerizado: los datos son editables y vienen del tercero de la propuesta.
+        -- 7. Certificado (OS y OM desde #4485). Tercerizado: los datos son editables y vienen del tercero de la propuesta.
         IFNULL(p.es_tercerizado, 0)                                            AS es_tercerizado,
         IF(os.id_os IS NOT NULL AND os.cert_razon_social IS NOT NULL, os.cert_razon_social,
            IF(IFNULL(p.es_tercerizado, 0) = 1, p.tercero_razon_social, c.razon_social))       AS cert_razon_social,

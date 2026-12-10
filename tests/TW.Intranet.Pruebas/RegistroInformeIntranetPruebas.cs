@@ -54,6 +54,8 @@ internal sealed class RegistroIntranetRepoFalso(List<string> bitacora) : IRegist
 /// </summary>
 internal sealed class RepoMovilFalso(List<string> bitacora) : ITrabajoEquipoMovilRepositorio, IEvidenciasMovilRepositorio, IEnsayosMovilRepositorio, IInformeEquipoMovilRepositorio
 {
+    public Task<RespuestaDto<List<CabeceraJefaturaMovilDto>>> ListarCabecerasJefaturaAsync(long idUsuario, long idOs, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraJefaturaAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) => throw new NotSupportedException();
     public List<long> Usuarios { get; } = [];
     public RespuestaDto<TrabajoEquipoMovilDto> Trabajo { get; set; } = new(2, "Éxito.");
     public RespuestaDto<InformeGeneradoMovilDto> Generado { get; set; } = new(2, "Éxito.", new(1, "0001-2026", "completado", false));
@@ -87,6 +89,9 @@ internal sealed class RepoMovilFalso(List<string> bitacora) : ITrabajoEquipoMovi
         throw new InvalidOperationException("El SP móvil de forzar no debe usarse desde la intranet: suma al scorecard del técnico.");
 
     Task<RespuestaDto<object>> IEvidenciasMovilRepositorio.QuitarAdicionalAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    Task<RespuestaDto<object>> IEvidenciasMovilRepositorio.ComentarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string? comentario, CancellationToken ct) =>
         throw new NotSupportedException();
 
     Task<RespuestaDto<ArchivoEvidenciaMovilDto>> IEvidenciasMovilRepositorio.ObtenerArchivoAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct) =>

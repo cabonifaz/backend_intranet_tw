@@ -17,6 +17,7 @@ public class EvidenciasMovilController(
     ForzarEvidenciaMovilCasoDeUso            forzar,
     QuitarEvidenciaAdicionalMovilCasoDeUso   quitarAdicional,
     ObtenerArchivoEvidenciaMovilCasoDeUso    archivo,
+    ComentarEvidenciaMovilCasoDeUso          comentar,
     ILogger<EvidenciasMovilController>       logger) : ControladorAppMovil(logger)
 {
     private const long TamanoMaximoPeticion = 24 * 1024 * 1024;
@@ -34,6 +35,8 @@ public class EvidenciasMovilController(
         public string? DuracionSeg { get; set; }
         /// <summary>Contenido leído del QR (solo evidencia "qr").</summary>
         public string? QrTexto     { get; set; }
+        /// <summary>Comentario opcional de la foto (se envía junto con ella cuando se tomó sin señal).</summary>
+        public string? Comentario  { get; set; }
         /// <summary>Foto JPEG, o el video MP4 del encendido.</summary>
         public IFormFile? Archivo  { get; set; }
         /// <summary>Cuadro JPEG del video (lo analiza la IA y sirve de miniatura).</summary>
@@ -56,7 +59,7 @@ public class EvidenciasMovilController(
     public async Task<IActionResult> Registrar(long idOs, long idOsEquipo, [FromForm] CapturaEvidenciaFormulario f, CancellationToken ct)
     {
         var dto = new CapturaEvidenciaMovilDto(f.Codigo, f.Pagina ?? 1, Decimal(f.Latitud), Decimal(f.Longitud), Decimal(f.PrecisionMetros), FechaUtc(f.CapturadoEn),
-            Decimal(f.DuracionSeg), f.QrTexto);
+            Decimal(f.DuracionSeg), f.QrTexto, f.Comentario);
         await using var a = f.Archivo?.OpenReadStream();
         await using var c = f.Cuadro?.OpenReadStream();
         return Responder(await registrar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, dto, a, f.Archivo?.Length ?? 0, c, f.Cuadro?.Length ?? 0, ct));
@@ -67,6 +70,12 @@ public class EvidenciasMovilController(
     [RequestSizeLimit(4 * 1024)]
     public async Task<IActionResult> Forzar(long idOs, long idOsEquipo, long idEvidencia, [FromBody] PeticionForzarEvidenciaMovilDto? d, CancellationToken ct)
         => Responder(await forzar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, idEvidencia, d, ct));
+
+    /// <summary>Escribe, cambia o borra el comentario opcional de una foto (hasta 200 caracteres). Solo con el equipo en ejecución. Devuelve el panel actualizado.</summary>
+    [HttpPut("{idEvidencia:long}/comentario")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> Comentar(long idOs, long idOsEquipo, long idEvidencia, [FromBody] PeticionComentarEvidenciaMovilDto? d, CancellationToken ct)
+        => Responder(await comentar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, idEvidencia, d, ct));
 
     /// <summary>Quita una foto ADICIONAL (las extras opcionales; las 9 del panel no se quitan). Solo con el equipo en ejecución. Devuelve el panel actualizado.</summary>
     [HttpDelete("adicionales/{idEvidencia:long}")]

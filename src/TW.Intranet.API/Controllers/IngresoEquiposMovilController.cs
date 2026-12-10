@@ -38,6 +38,7 @@ public class IngresoEquiposMovilController(
     /// Agrega a la OS un equipo ya registrado del mismo cliente, a partir del QR o código escaneado (?codigo=). Con ?verificar=true solo valida y devuelve los datos del equipo
     /// (no lo agrega): la app los muestra y pide confirmar antes de llamar de nuevo sin verificar. El equipo ocupa el lugar del equipo de un objetivo sin iniciar
     /// (?objetivo= = id_os_equipo del objetivo; sin indicar, el primero sin iniciar) para no crear objetivos nuevos.
+    /// El reemplazo no se aplica aquí: se crea una solicitud para Jefatura (requiereAprobacion = true) y se aplica al aprobarla.
     /// </summary>
     [HttpPost("agregar")]
     public async Task<IActionResult> Agregar(long idOs, [FromQuery] string? codigo, [FromQuery] bool verificar, [FromQuery] long? objetivo, CancellationToken ct)

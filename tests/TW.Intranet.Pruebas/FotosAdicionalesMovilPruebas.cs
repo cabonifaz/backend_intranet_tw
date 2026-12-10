@@ -11,10 +11,22 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
     public int Llamadas { get; private set; }
     public (string Codigo, int Pagina, string? Ruta, string IaEstado)? Registrado { get; private set; }
     public long? Quitada { get; private set; }
+    /// <summary>Ruta de la foto Inicial ya registrada (null = el equipo todavía no la tiene).</summary>
+    public string? RutaInicial { get; set; }
+    public (long IdEvidencia, string? Texto)? Comentado { get; private set; }
+    public bool FallaComentario { get; set; }
+
+    public Task<RespuestaDto<object>> ComentarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string? comentario, CancellationToken ct)
+    {
+        Llamadas++;
+        Comentado = (idEvidencia, comentario);
+        return Task.FromResult(FallaComentario ? new RespuestaDto<object>(3, "Error") : new RespuestaDto<object>(2, "Comentario guardado."));
+    }
 
     private RespuestaDto<EvidenciasMovilDto> Panel() => new(2, "OK", new EvidenciasMovilDto(
         new CabeceraEvidenciasMovilDto(1, 2, "OS-000003", "Balanza", 1, null, null, null, null, null, null, "en_ejecucion", PuedeRegistrar, null, 9, 0, 0, 0, 2, false),
-        [], []));
+        RutaInicial is null ? [] : [new EvidenciaMovilDto(2, "inicial", "Inicial", "", true, "foto", "aprobada", 10, 1, false, null, 1, null, null, null, null, 0, null, null, false)],
+        []));
 
     public Task<RespuestaDto<EvidenciasMovilDto>> ObtenerAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false) => Task.FromResult(Panel());
 
@@ -34,14 +46,20 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
     { Llamadas++; Quitada = idEvidencia; return Task.FromResult(new RespuestaDto<object>(2, "Foto adicional quitada.")); }
 
     public Task<RespuestaDto<ArchivoEvidenciaMovilDto>> ObtenerArchivoAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct)
-    { Llamadas++; return Task.FromResult(new RespuestaDto<ArchivoEvidenciaMovilDto>(1, "No")); }
+    {
+        Llamadas++;
+        return Task.FromResult(RutaInicial is null
+            ? new RespuestaDto<ArchivoEvidenciaMovilDto>(1, "No")
+            : new RespuestaDto<ArchivoEvidenciaMovilDto>(2, "OK", new ArchivoEvidenciaMovilDto(RutaInicial, null, false)));
+    }
 }
 
 internal sealed class ValidadorIaFalso : IValidadorEvidenciaIa
 {
     public int Llamadas { get; private set; }
+    public SolicitudValidacionEvidenciaIa? Ultima { get; private set; }
     public Task<ResultadoValidacionEvidenciaIa> ValidarAsync(SolicitudValidacionEvidenciaIa solicitud, CancellationToken ct)
-    { Llamadas++; return Task.FromResult(new ResultadoValidacionEvidenciaIa("aprobada", null, null)); }
+    { Llamadas++; Ultima = solicitud; return Task.FromResult(new ResultadoValidacionEvidenciaIa("aprobada", null, null)); }
 }
 
 /// <summary>Fotos adicionales del Registro fotográfico: extras opcionales, sin IA y fuera de las 9 del panel.</summary>
@@ -101,6 +119,35 @@ public class FotosAdicionalesMovilPruebas
         Assert.Equal("aprobada", repo.Registrado!.Value.IaEstado);
     }
 
+    [Theory]
+    [InlineData("final", true)]
+    [InlineData("desmontaje", true)]
+    [InlineData("placa", false)]
+    [InlineData("informe", false)]
+    public async Task La_ia_compara_con_la_foto_inicial_solo_las_tomas_del_equipo(string codigo, bool compara)
+    {
+        var (caso, repo, ia, almacen) = Armar();
+        repo.RutaInicial = "evidencias/1/2/inicial.jpg";
+        await almacen.GuardarAsync(repo.RutaInicial, new MemoryStream(Jpeg), CancellationToken.None);
+        await using var foto = new MemoryStream(Jpeg);
+
+        await caso.EjecutarAsync(5, 1, 2, Captura(codigo), foto, foto.Length, null, 0);
+
+        Assert.Equal(compara, ia.Ultima!.Referencia is not null);
+    }
+
+    [Fact]
+    public async Task Sin_foto_inicial_no_se_compara_y_no_se_bloquea()
+    {
+        var (caso, repo, ia, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        await caso.EjecutarAsync(5, 1, 2, Captura("final"), foto, foto.Length, null, 0);
+
+        Assert.Null(ia.Ultima!.Referencia);
+        Assert.Equal("final", repo.Registrado!.Value.Codigo);
+    }
+
     [Fact]
     public async Task Adicional_que_no_es_jpeg_se_rechaza_y_no_se_guarda()
     {
@@ -147,6 +194,111 @@ public class FotosAdicionalesMovilPruebas
     {
         var repo = new EvidenciasRepoFalso();
         var r = await new QuitarEvidenciaAdicionalMovilCasoDeUso(repo).EjecutarAsync(idUsuario, idOs, idOsEquipo, idEvidencia);
+
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Equal(0, repo.Llamadas);
+    }
+
+    [Fact]
+    public async Task El_comentario_que_llega_con_la_foto_se_guarda_en_esa_evidencia()
+    {
+        var (caso, repo, _, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("inicial") with { Comentario = "  Tapa golpeada  " }, foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal((77L, (string?)"Tapa golpeada"), repo.Comentado);
+    }
+
+    [Fact]
+    public async Task Sin_comentario_no_se_llama_al_sp_de_comentar()
+    {
+        var (caso, repo, _, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        await caso.EjecutarAsync(5, 1, 2, Captura("inicial") with { Comentario = "   " }, foto, foto.Length, null, 0);
+
+        Assert.Null(repo.Comentado);
+    }
+
+    [Fact]
+    public async Task Si_el_comentario_falla_la_foto_queda_registrada_y_se_avisa()
+    {
+        var (caso, repo, _, almacen) = Armar();
+        repo.FallaComentario = true;
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("adicional") with { Comentario = "Nota" }, foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Contains("El comentario no se guardó", r.Datos!.Mensaje);
+        Assert.Single(almacen.Archivos);
+    }
+
+    [Fact]
+    public void Un_comentario_de_mas_de_200_caracteres_se_rechaza_antes_de_subir()
+    {
+        Assert.NotNull(RegistrarEvidenciaMovilCasoDeUso.Validar(Captura("inicial") with { Comentario = new string('a', 201) }));
+        Assert.Null(RegistrarEvidenciaMovilCasoDeUso.Validar(Captura("inicial") with { Comentario = new string('a', 200) }));
+    }
+
+    [Fact]
+    public async Task El_qr_con_foto_pasa_por_la_ia_y_guarda_el_archivo()
+    {
+        var (caso, repo, ia, almacen) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("qr"), foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(1, ia.Llamadas);
+        Assert.NotNull(repo.Registrado!.Value.Ruta);
+        Assert.Single(almacen.Archivos);
+    }
+
+    [Fact]
+    public async Task El_qr_solo_con_texto_se_registra_sin_archivo_ni_ia()
+    {
+        var (caso, repo, ia, almacen) = Armar();
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("qr") with { QrTexto = "ABC-123" }, null, 0, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(0, ia.Llamadas);
+        Assert.Null(repo.Registrado!.Value.Ruta);
+        Assert.Empty(almacen.Archivos);
+    }
+
+    [Fact]
+    public async Task El_qr_sin_foto_ni_texto_se_rechaza()
+    {
+        var (caso, repo, _, _) = Armar();
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("qr"), null, 0, null, 0);
+
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Registrado);
+    }
+
+    [Fact]
+    public async Task Comentar_vacio_borra_el_comentario_y_devuelve_el_panel()
+    {
+        var repo = new EvidenciasRepoFalso();
+        var r = await new ComentarEvidenciaMovilCasoDeUso(repo).EjecutarAsync(5, 1, 2, 77, new PeticionComentarEvidenciaMovilDto { Comentario = " " });
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal((77L, (string?)null), repo.Comentado);
+        Assert.NotNull(r.Datos);
+    }
+
+    [Theory]
+    [InlineData(0, 77, "Nota")]
+    [InlineData(5, 0, "Nota")]
+    public async Task Comentar_con_ids_no_validos_no_llega_al_sp(long idUsuario, long idEvidencia, string texto)
+    {
+        var repo = new EvidenciasRepoFalso();
+        var r = await new ComentarEvidenciaMovilCasoDeUso(repo).EjecutarAsync(idUsuario, 1, 2, idEvidencia, new PeticionComentarEvidenciaMovilDto { Comentario = texto });
 
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal(0, repo.Llamadas);

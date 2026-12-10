@@ -116,6 +116,13 @@ public record ClienteHabilitadoTecnicoDto(long IdCliente, string RazonSocial, lo
 public record ExpedienteTecnicoSsomaDto(PerfilTecnicoSsomaDto Perfil, IReadOnlyList<DocExpedienteSsomaDto> Documentos,
                                         IReadOnlyList<ClienteHabilitadoTecnicoDto> HabilitadoPara);
 
+/// <summary>
+/// Evento del historial del expediente del técnico. Tipo: doc_subido · doc_reemplazado · solicitud_contabilidad · doc_vencido.
+/// IdEvento es correlativo dentro de la respuesta. Usuario null en doc_vencido.
+/// </summary>
+public record EventoExpedienteTecnicoDto(long IdEvento, string Tipo, DateTime Fecha, string? Usuario, string Descripcion,
+                                         long? IdRequisito, long? IdDoc);
+
 public record DocSsomaGuardadoDto(long IdDoc, int Version, long IdVersion, string? FechaVencimiento, string Estado);
 
 public record VersionDocSsomaDto(long IdVersion, int Version, string NombreArchivo, string? TipoContenido, long TamanoBytes,
@@ -156,14 +163,17 @@ public record ValidacionSsomaOsDto(long IdOs, string? Numero, string? Tipo, long
 public record FiltrosBandejaSsomaDto(string? Estado, long? IdCliente, long? IdTipoServicio, bool SoloMias, string? Alerta, string? Busqueda,
                                      int Pagina = 1, int Tamano = 20);
 
+/// <summary>HabilitadasHoy: OS que hoy pasaron a habilitada_ssoma o habilitada_con_excepcion.</summary>
 public record KpisBandejaSsomaDto(int Total, int PendienteSsoma, int HabilitadaSsoma, int HabilitadaConExcepcion, int EnviadaCliente,
-                                  int AceptadaCliente, int SinMatriz, int SinTipoServicio, int SinAsignar, int Mias);
+                                  int AceptadaCliente, int SinMatriz, int SinTipoServicio, int SinAsignar, int Mias, int HabilitadasHoy);
 
+/// <summary>RequisitosFaltantes: requisitos individuales de la celda sin cumplir (personal + proyecto + empresa); 0 sin matriz.</summary>
 public record FilaBandejaSsomaDto(long IdOs, string? Numero, string? Tipo, string? EstadoOs, DateTime? FechaEmision,
                                   string? FechaProgramadaDesde, string? FechaProgramadaHasta, long IdCliente, string? RazonSocial,
                                   long? IdTipoServicio, string? TipoServicio, string EstadoSsoma, bool SinMatriz, bool PersonalOk,
                                   bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados, bool ConHomologacion,
-                                  long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? EstadoDesde, int DiasEnEstado);
+                                  long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? EstadoDesde, int DiasEnEstado,
+                                  int RequisitosFaltantes);
 
 public record BandejaSsomaDto(KpisBandejaSsomaDto Kpis, int Total, int Pagina, int Tamano, IReadOnlyList<FilaBandejaSsomaDto> Filas);
 

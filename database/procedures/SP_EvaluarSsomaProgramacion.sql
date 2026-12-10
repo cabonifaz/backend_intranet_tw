@@ -23,6 +23,9 @@
 --   técnico (ssoma_doc_tecnico). En ese modo la falta del documento siempre bloquea (estado pendiente), como exige el M10 nuevo.
 --   Sin celda configurada se aplica el modelo anterior (requisito_ssoma_cliente / ssoma_documento) sin cambios.
 --   Las tablas de salida (tmp_ssoma_det, tmp_ssoma_res) mantienen sus columnas: la Programación y la app móvil no cambian.
+-- Fix 10/12/2026 (falso positivo): una orden SIN tipo de servicio no se puede cruzar con la matriz. Antes caía en conforme
+--   con 0 de 0 requisitos. Ahora cada técnico sale PENDIENTE (bloquea, como un documento faltante) con el faltante Tipo de
+--   servicio de la orden y tmp_ssoma_res.evaluable = 0. Sin orden (p_id_os NULL, requisitos generales) no cambia.
 DROP PROCEDURE IF EXISTS SP_EvaluarSsomaProgramacion;
 
 DELIMITER $$
@@ -41,6 +44,7 @@ BEGIN
     DECLARE v_exigir       INT;
     DECLARE v_con_req      INT DEFAULT 0;
     DECLARE v_id_celda     BIGINT DEFAULT NULL;
+    DECLARE v_sin_tipo     TINYINT DEFAULT 0;
 
     CALL SP_LimpiarSsomaProgramacion();
 
@@ -48,6 +52,9 @@ BEGIN
     SET v_id_sede    = (SELECT id_sede          FROM orden_servicio WHERE id_os = p_id_os);
     SET v_tipo_serv  = (SELECT id_tipo_servicio FROM orden_servicio WHERE id_os = p_id_os);
     SET v_fecha      = IFNULL(p_fecha, CURDATE());
+    IF v_tipo_serv IS NULL AND EXISTS (SELECT 1 FROM orden_servicio WHERE id_os = p_id_os) THEN
+        SET v_sin_tipo = 1;
+    END IF;
 
     CALL SP_LeerParametroProgramacion('DIAS_POR_VENCER_SSOMA', 30, v_param);
     SET v_por_vencer = GREATEST(CAST(v_param AS SIGNED), 0);
@@ -71,7 +78,14 @@ BEGIN
         KEY (id_usuario)
     );
 
-    IF v_id_celda IS NOT NULL THEN
+    IF v_sin_tipo = 1 THEN
+        -- Orden sin tipo de servicio: no evaluable → falta un dato que bloquea (estado pendiente), nunca conforme
+        SET v_exigir = 1;
+        INSERT INTO tmp_ssoma_det (id_usuario, id_requisito, id_tipo_documento, requisito, requerido, bloquea,
+                                   estado_doc, fecha_vencimiento, situacion)
+        SELECT i.id_usuario, NULL, NULL, 'Tipo de servicio de la orden', 1, 1, NULL, NULL, 'sin_documento'
+        FROM   tmp_ssoma_in i;
+    ELSEIF v_id_celda IS NOT NULL THEN
         SET v_exigir = 1;
         INSERT INTO tmp_ssoma_det (id_usuario, id_requisito, id_tipo_documento, requisito, requerido, bloquea,
                                    estado_doc, fecha_vencimiento, situacion)
@@ -203,10 +217,12 @@ BEGIN
            IFNULL(a.n_por_vencer, 0)                                                  AS n_por_vencer,
            IFNULL(a.n_sin_verificar, 0)                                               AS n_sin_verificar,
            IF(b.id_usuario IS NULL, 0, 1)                                             AS bloqueado_en_otra_os,
-           TRIM(BOTH '; ' FROM CONCAT(IFNULL(a.motivo_bloqueo, ''),
+           TRIM(BOTH '; ' FROM CONCAT(IF(v_sin_tipo = 1, 'No se puede evaluar SSOMA: la orden no tiene tipo de servicio', ''),
+                                      IFNULL(CONCAT('; ', a.motivo_bloqueo), ''),
                                       IF(b.id_usuario IS NULL, '', CONCAT('; bloqueado por SSOMA en ', b.numero)))) AS motivo_bloqueo,
            a.faltantes,
-           IF(v_exigir = 1, 1, 0)                                                     AS exige_documento
+           IF(v_exigir = 1, 1, 0)                                                     AS exige_documento,
+           IF(v_sin_tipo = 1, 0, 1)                                                   AS evaluable
     FROM tmp_ssoma_in i
     LEFT JOIN tmp_ssoma_agg a ON a.id_usuario = i.id_usuario
     LEFT JOIN (SELECT p.id_usuario, MIN(o.numero) AS numero

@@ -5,6 +5,9 @@
 --   p_alerta: sin_matriz | sin_tipo_servicio | sin_asignar, p_busqueda (número de OS/OM o cliente). Paginado (p_pagina desde 1;
 --   p_tamano 1..500; 0 = sin paginar, para exportar).
 -- KPIs: sobre todas las OS de la bandeja (sin filtros). Acción ssoma_os_ver.
+--   habilitadas_hoy (07/12/2026): OS que HOY pasaron a habilitada_ssoma o habilitada_con_excepcion (evento con estadoNuevo).
+-- Filas · requisitos_faltantes (07/12/2026): requisitos de la celda sin cumplir, contados uno a uno con las mismas reglas
+--   del detalle de la ficha (SP_ObtenerFichaSsomaOs, columna cumple). Sin matriz configurada = 0 (lo marca sin_matriz).
 -- Resultados: 1 mensaje · 2 KPIs · 3 total filtrado · 4 filas.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ListarBandejaSsoma;
@@ -57,7 +60,11 @@ proc: BEGIN
            IFNULL(SUM(v.sin_matriz = 1 AND os.id_tipo_servicio IS NOT NULL), 0) AS sin_matriz,
            IFNULL(SUM(os.id_tipo_servicio IS NULL), 0)                 AS sin_tipo_servicio,
            IFNULL(SUM(v.id_usuario_asignado IS NULL), 0)               AS sin_asignar,
-           IFNULL(SUM(v.id_usuario_asignado = p_id_usuario), 0)        AS mias
+           IFNULL(SUM(v.id_usuario_asignado = p_id_usuario), 0)        AS mias,
+           IFNULL(SUM(EXISTS (SELECT 1 FROM ssoma_evento e
+                              WHERE  e.id_os = v.id_os AND e.registrado_en >= CURDATE()
+                                AND  JSON_UNQUOTE(JSON_EXTRACT(e.payload, '$.estadoNuevo')) IN ('habilitada_ssoma', 'habilitada_con_excepcion'))), 0)
+                                                                       AS habilitadas_hoy
     FROM   ssoma_validacion_os v
     JOIN   orden_servicio os ON os.id_os = v.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada';
 
@@ -83,7 +90,25 @@ proc: BEGIN
            IF(v.id_homologacion IS NULL, 0, 1) AS con_homologacion,
            v.id_usuario_asignado, NULLIF(TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))), '') AS usuario_asignado,
            IFNULL(v.actualizado_en, v.creado_en) AS estado_desde,
-           DATEDIFF(NOW(), IFNULL(v.actualizado_en, v.creado_en)) AS dias_en_estado
+           DATEDIFF(NOW(), IFNULL(v.actualizado_en, v.creado_en)) AS dias_en_estado,
+           (SELECT COUNT(*)
+            FROM   ssoma_celda_matriz cm
+            JOIN   ssoma_celda_matriz_requisito cr ON cr.id_celda = cm.id_celda
+            JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.estado = 'activo' AND r.eliminado_en IS NULL
+            WHERE  cm.id_cliente = os.id_cliente AND cm.id_tipo_servicio = os.id_tipo_servicio AND cm.configurada = 1
+              AND  CASE r.tipo
+                       WHEN 'personal' THEN NOT EXISTS (
+                                SELECT 1 FROM ssoma_doc_tecnico d
+                                JOIN   usuario ut ON ut.id_usuario = d.id_tecnico AND ut.eliminado_en IS NULL AND ut.estado = 'activo'
+                                                 AND ut.area IN ('servicio_tecnico', 'metrologia')
+                                WHERE  d.id_requisito = r.id_requisito AND (d.fecha_vencimiento IS NULL OR d.fecha_vencimiento >= CURDATE()))
+                       WHEN 'proyecto' THEN v.id_homologacion IS NULL AND NOT EXISTS (
+                                SELECT 1 FROM ssoma_doc_proyecto_os dp
+                                WHERE  dp.id_os = os.id_os AND dp.id_requisito = r.id_requisito AND dp.vigente = 1 AND dp.observado_cliente = 0)
+                       ELSE NOT EXISTS (
+                                SELECT 1 FROM ssoma_doc_tw tw
+                                WHERE  tw.id_requisito = r.id_requisito AND (tw.fecha_vencimiento IS NULL OR tw.fecha_vencimiento >= CURDATE()))
+                   END) AS requisitos_faltantes
     FROM   ssoma_validacion_os v
     JOIN   orden_servicio os ON os.id_os = v.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
     JOIN   cliente c ON c.id_cliente = os.id_cliente

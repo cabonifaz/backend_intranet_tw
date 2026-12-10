@@ -17,6 +17,9 @@ public interface IEvidenciasMovilRepositorio
     /// <summary>Quita (borrado lógico) una foto adicional del técnico mientras el equipo está en ejecución.</summary>
     Task<RespuestaDto<object>> QuitarAdicionalAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct);
 
+    /// <summary>Guarda (o borra, con null) el comentario de una foto mientras el equipo está en ejecución.</summary>
+    Task<RespuestaDto<object>> ComentarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string? comentario, CancellationToken ct);
+
     Task<RespuestaDto<ArchivoEvidenciaMovilDto>> ObtenerArchivoAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct);
 }
 

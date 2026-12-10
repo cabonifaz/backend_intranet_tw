@@ -6,7 +6,7 @@
 --     "datos":   {"responsableNombre","responsableCargo","responsableTelefono"}                         → "Quién atiende en planta"
 --     "detalle": {"tipoEquipo","celdas":[mV…],"sumatoriaHasta","comparacionHasta","anillosFijacion","checks":["codigo"…]}   → Detalle Serv.
 --     "recomendaciones":[{"titulo","descripcion","prioridad"}] · "sinRecomendaciones":bool
---     "fallas":[{"clasificacion","componente","severidad","descripcion","fotos":[idEvidencia…],"pruebas":[{"tipo","posicion","carga","indicacion"}]}] · "sinFallas":bool
+--     "fallas":[{"clasificacion","severidad","descripcion","fotos":[idEvidencia…],"pruebas":[{"tipo","posicion","carga","indicacion"}]}] · "sinFallas":bool
 --     "comentarioPruebas" · "diagnostico":{"severidadGeneral","estadoEquipo","revisionJefatura","precotizacion","segundaVisita","aplicaGarantia"} }
 --   Reglas: la OS es del técnico, Hard Stop de llegada y equipo iniciado (SP_ContextoEquipoMovil); el equipo EN EJECUCIÓN y el informe aún sin generar (HU-16).
 --   REGLA DE LA HU-15: cada falla exige una prueba que la justifique (repetibilidad, pesaje o excentricidad) con L e I digitados; el servidor CALCULA E = I − L y el EMP
@@ -263,9 +263,11 @@ proc: BEGIN
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM tmp_cab_fal f
                             WHERE NOT EXISTS (SELECT 1 FROM tabla_maestra m WHERE m.Descripcion = 'CLASIFICACION_FALLA' AND m.IdEmpresa = 1 AND m.String2 = f.clasificacion)) > 0 THEN
         SET v_err = 'Elige la clasificación de cada falla.';
+    -- El componente ya no se pide (la app no lo envía); si la intranet aún lo manda, debe ser de la clasificación
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM tmp_cab_fal f
-                            WHERE NOT EXISTS (SELECT 1 FROM tabla_maestra m WHERE m.Descripcion = 'COMPONENTE_FALLA' AND m.IdEmpresa = 1 AND m.String2 = f.componente AND m.String3 = f.clasificacion)) > 0 THEN
-        SET v_err = 'Elige el componente de cada falla (debe corresponder a su clasificación).';
+                            WHERE f.componente IS NOT NULL
+                              AND NOT EXISTS (SELECT 1 FROM tabla_maestra m WHERE m.Descripcion = 'COMPONENTE_FALLA' AND m.IdEmpresa = 1 AND m.String2 = f.componente AND m.String3 = f.clasificacion)) > 0 THEN
+        SET v_err = 'El componente de la falla no corresponde a su clasificación.';
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM tmp_cab_fal f WHERE IFNULL(f.severidad, '') NOT IN ('baja', 'media', 'alta', 'critica')) > 0 THEN
         SET v_err = 'Elige la severidad de cada falla (Baja, Media, Alta o Crítica).';
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM tmp_cab_fal f WHERE f.descripcion IS NULL OR CHAR_LENGTH(TRIM(f.descripcion)) < 5 OR CHAR_LENGTH(TRIM(f.descripcion)) > 1000) > 0 THEN
@@ -274,6 +276,8 @@ proc: BEGIN
                                OR p.carga IS NULL OR p.carga <= 0 OR p.carga > 100000000 OR p.ind IS NULL OR p.ind < 0 OR p.ind > 100000000
                                OR (p.posicion IS NOT NULL AND (p.posicion < 1 OR p.posicion > 9))) > 0 THEN
         SET v_err = 'Revisa la prueba de cada falla: tipo válido, carga L mayor que 0 e indicación I digitada.';
+    ELSEIF v_h_fal = 1 AND v_e > 0 AND v_e = TRUNCATE(v_e, 0) AND (SELECT COUNT(*) FROM tmp_cab_pru p WHERE p.ind <> TRUNCATE(p.ind, 0)) > 0 THEN
+        SET v_err = 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.';
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM (SELECT p.falla FROM tmp_cab_pru p GROUP BY p.falla HAVING COUNT(*) > 12) x) > 0 THEN
         SET v_err = 'Una falla admite hasta 12 lecturas de prueba.';
     ELSEIF v_h_fal = 1 THEN
@@ -376,9 +380,9 @@ proc: BEGIN
         WHILE v_i <= v_n_fal DO
             SELECT f.clasificacion, f.componente, f.severidad, TRIM(f.descripcion) INTO v_f_cla, v_f_com, v_f_sev, v_f_des FROM tmp_cab_fal f WHERE f.n = v_i;
             SELECT m.String1 INTO v_cla_nom FROM tabla_maestra m WHERE m.Descripcion = 'CLASIFICACION_FALLA' AND m.IdEmpresa = 1 AND m.String2 = v_f_cla LIMIT 1;
-            SELECT m.String1 INTO v_com_nom FROM tabla_maestra m WHERE m.Descripcion = 'COMPONENTE_FALLA' AND m.IdEmpresa = 1 AND m.String2 = v_f_com LIMIT 1;
+            SET v_com_nom = (SELECT m.String1 FROM tabla_maestra m WHERE m.Descripcion = 'COMPONENTE_FALLA' AND m.IdEmpresa = 1 AND m.String2 = v_f_com LIMIT 1);
             INSERT INTO informe_observacion (id_informe, codigo, orden, titulo, descripcion, ubicacion, detalle_extra, nivel_afectacion, origen, creado_por, clasificacion, componente)
-            VALUES (v_informe, CONCAT('OBS-', LPAD(v_i, 2, '0')), v_i, LEFT(v_com_nom, 200), v_f_des, LEFT(v_com_nom, 200), LEFT(v_cla_nom, 200),
+            VALUES (v_informe, CONCAT('OBS-', LPAD(v_i, 2, '0')), v_i, LEFT(IFNULL(v_com_nom, v_cla_nom), 200), v_f_des, LEFT(v_com_nom, 200), LEFT(v_cla_nom, 200),
                     CASE v_f_sev WHEN 'baja' THEN 'bajo' WHEN 'media' THEN 'medio' WHEN 'alta' THEN 'alto' ELSE 'critico' END, 'tecnico', p_id_usuario, v_f_cla, v_f_com);
             SET v_obs = LAST_INSERT_ID();
             INSERT INTO informe_observacion_prueba (id_observacion, tipo, orden, posicion, carga, indicacion, error, emp, resultado, creado_por)

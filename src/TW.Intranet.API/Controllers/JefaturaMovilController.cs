@@ -18,6 +18,8 @@ public class JefaturaMovilController(
     ObtenerRutaServicioJefaturaMovilCasoDeUso    obtenerRuta,
     RegistrarSeguimientoJefaturaMovilCasoDeUso   registrarSeguimiento,
     ListarEnviosDiferidosJefaturaMovilCasoDeUso  listarEnviosDiferidos,
+    ListarCabecerasJefaturaMovilCasoDeUso        listarCabeceras,
+    DescargarCabeceraJefaturaMovilCasoDeUso      descargarCabecera,
     ILogger<JefaturaMovilController>             logger) : ControladorAppMovil(logger)
 {
     /// <summary>
@@ -48,6 +50,21 @@ public class JefaturaMovilController(
     [HttpGet("servicios/{idOs:long}/envios-diferidos")]
     public async Task<IActionResult> ObtenerEnviosDiferidos(long idOs, CancellationToken ct)
         => Responder(await listarEnviosDiferidos.EjecutarAsync(IdUsuarioActual, idOs, ct));
+
+    /// <summary>Equipos del servicio y si ya tienen cabecera de informe para descargar. Mismo alcance que el detalle del servicio.</summary>
+    [HttpGet("servicios/{idOs:long}/cabeceras")]
+    public async Task<IActionResult> ListarCabeceras(long idOs, CancellationToken ct)
+        => Responder(await listarCabeceras.EjecutarAsync(IdUsuarioActual, idOs, ct));
+
+    /// <summary>PDF de la cabecera del informe de un equipo, con el diseño según el trabajo y lo que el técnico lleva guardado. Solo lectura.</summary>
+    [HttpGet("servicios/{idOs:long}/equipos/{idOsEquipo:long}/cabecera/pdf")]
+    public async Task<IActionResult> DescargarCabecera(long idOs, long idOsEquipo, CancellationToken ct)
+    {
+        var r = await descargarCabecera.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null)
+            return r.IdTipoMensaje == 1 ? BadRequest(new RespuestaDto<object>(1, r.Mensaje)) : StatusCode(500, new RespuestaDto<object>(3, r.Mensaje));
+        return File(r.Datos, "application/pdf", $"cabecera-informe-{idOs}-{idOsEquipo}.pdf");
+    }
 
     /// <summary>HU-30 — Ubicación y ruta: última posición, recorrido GPS, velocidad, ETA, distancia, demora registrada por el técnico y eventos en ruta.</summary>
     [HttpGet("servicios/{idOs:long}/ruta")]

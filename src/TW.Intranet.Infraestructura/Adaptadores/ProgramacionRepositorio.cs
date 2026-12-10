@@ -119,7 +119,10 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                         Entero(r, "ssoma_requeridos"), Entero(r, "ssoma_cumplidos"),
                         Entero(r, "servicios_cliente"), Texto(r, "experiencia_cliente") ?? "sin_experiencia",
                         DecimalNulo(r, "scorecard_pct"), Texto(r, "scorecard_nivel"), EnteroNulo(r, "scorecard_servicios"),
-                        []));
+                        [])
+                    {
+                        SsomaEvaluable = Entero(r, "ssoma_evaluable") != 0
+                    });
 
                 await r.NextResultAsync(ct);
                 var documentos = new Dictionary<long, List<DocumentoSsomaTecnicoDto>>();

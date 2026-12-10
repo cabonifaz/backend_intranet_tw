@@ -513,7 +513,27 @@ public record ComandoCierreSeguimiento(
 /// EstadoSeguimiento: aceptada | rechazada. SiguienteEtapa: ordenes_compra (aceptación) o null.
 /// Adjuntos: cantidad de archivos de evidencia registrados con la aceptación.
 /// </summary>
-public record ResultadoCierreSeguimientoDto(long IdSeguimiento, string EstadoSeguimiento, string? SiguienteEtapa, int Adjuntos = 0);
+public record ResultadoCierreSeguimientoDto(long IdSeguimiento, string EstadoSeguimiento, string? SiguienteEtapa, int Adjuntos = 0,
+                                           DictamenAceptacionDto? DictamenIa = null);
+
+// ══════════════════════ #4480 — Validación con IA de la evidencia de aceptación ══════════════════════
+
+/// <summary>
+/// Dictamen de la IA sobre la evidencia de aceptación.
+/// Estado: aprobada (hay aceptación clara: se puede registrar) · rechazada (no se puede registrar: corregir o subir otra evidencia) ·
+/// omitida (la IA no respondió o no está configurada: se permite registrar y queda "sin validar").
+/// NivelConfianza: alta · media · baja. FechaAceptacion: AAAA-MM-DD si la evidencia la muestra. CitaTextual: fragmento que la fundamenta.
+/// ArchivosNoLeidos: adjuntos que la IA no puede leer (Word .doc, Excel) o que excedían el tamaño de la consulta; no cuentan como evidencia.
+/// </summary>
+public record DictamenAceptacionDto(string Estado, bool AceptacionDetectada, string? NivelConfianza, string Motivo,
+                                    string? FechaAceptacion, string? CitaTextual, string? Motor, IReadOnlyList<string> ArchivosNoLeidos);
+
+/// <summary>Archivo de evidencia para la IA (contenido completo en memoria; Extension en minúsculas con el punto).</summary>
+public record ArchivoAceptacionIa(string Nombre, string Extension, byte[] Contenido);
+
+/// <summary>Evidencia y contexto de la propuesta que la IA debe reconocer en ella.</summary>
+public record SolicitudValidacionAceptacionIa(IReadOnlyList<ArchivoAceptacionIa> Archivos, string Cliente, string? Ruc, string NumeroPropuesta,
+                                              string? Monto, string? Contacto);
 
 public record CabeceraCierreSeguimientoDto
 {

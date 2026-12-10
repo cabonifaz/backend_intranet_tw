@@ -73,7 +73,7 @@ proc: BEGIN
     SELECT IFNULL(SUM(g.monto), 0), IFNULL(SUM(IF(g.estado = 'aprobado', g.monto, 0)), 0), IFNULL(SUM(IF(g.estado = 'rechazado', g.monto, 0)), 0)
       INTO v_sol, v_apr, v_rec
     FROM gasto_viatico g
-    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL
+    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.fuera_rendicion = 0
       AND (g.id_programacion = v_prog OR (g.id_programacion IS NULL AND g.id_os = v_id_os));
     SET v_saldo = (v_sol - v_rec) - v_asignado;
 

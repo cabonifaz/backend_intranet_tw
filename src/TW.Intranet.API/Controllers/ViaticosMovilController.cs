@@ -14,6 +14,7 @@ public class ViaticosMovilController(
     ObtenerViaticosMovilCasoDeUso    obtener,
     RendirGastoMovilCasoDeUso        rendir,
     ObtenerConceptosGastoMovilCasoDeUso conceptos,
+    ObtenerOrdenesGastoMovilCasoDeUso ordenes,
     ObtenerFotoGastoMovilCasoDeUso   foto,
     ILogger<ViaticosMovilController> logger) : ControladorAppMovil(logger)
 {
@@ -44,6 +45,11 @@ public class ViaticosMovilController(
     [HttpGet("conceptos")]
     public async Task<IActionResult> Conceptos(CancellationToken ct)
         => Responder(await conceptos.EjecutarAsync(IdUsuarioActual, ct));
+
+    /// <summary>OS u OM del técnico sobre las que puede registrar un gasto, incluidas las finalizadas (últimos 180 días).</summary>
+    [HttpGet("ordenes")]
+    public async Task<IActionResult> Ordenes(CancellationToken ct)
+        => Responder(await ordenes.EjecutarAsync(IdUsuarioActual, ct));
 
     /// <summary>
     /// HU-27 Rendir un gasto (del adelanto con reparto, o reembolso) en una sola petición con sus fotos. Un reintento con el mismo idCliente devuelve el

@@ -79,6 +79,20 @@ public class AprobacionesMovilController(
     public async Task<IActionResult> ResolverEnsayo(long id, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct)
         => Responder(await resolverJefe.EjecutarAsync(IdUsuarioActual, "ensayo", id, dto, ct));
 
+    /// <summary>Reemplazo de equipo pedido desde campo: el equipo actual del objetivo y el escaneado por el técnico.</summary>
+    [HttpGet("reemplazos/{id:long}")]
+    public async Task<IActionResult> ObtenerReemplazo(long id, CancellationToken ct)
+        => Responder(await obtenerDetalle.EjecutarAsync(IdUsuarioActual, "reemplazo", id, ct));
+
+    /// <summary>
+    /// Aprueba o rechaza el reemplazo: { aprobar, comentario } (comentario obligatorio al rechazar). Al aprobar recién se cambia el equipo en la OS.
+    /// Se notifica a los técnicos.
+    /// </summary>
+    [HttpPut("reemplazos/{id:long}")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> ResolverReemplazo(long id, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct)
+        => Responder(await resolverJefe.EjecutarAsync(IdUsuarioActual, "reemplazo", id, dto, ct));
+
     /// <summary>Gasto rendido: monto, origen, reparto, fotos, motivo sin foto y lectura de la IA. Fotos: GET gastos/{id}/fotos/{n}.</summary>
     [HttpGet("gastos/{id:long}")]
     public async Task<IActionResult> ObtenerGasto(long id, CancellationToken ct)

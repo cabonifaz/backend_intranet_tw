@@ -424,7 +424,8 @@ public class PrepararCierreSeguimientoCasoDeUso(ISeguimientoComercialRepositorio
 ///   - Sin archivos (JSON, flujo actual del front): registra el cierre y el front sube la evidencia
 ///     enseguida con POST registros/{idSeguimiento}/adjuntos. El modal no deja guardar sin archivos.
 /// </summary>
-public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialRepositorio repositorio, IAlmacenArchivos almacen)
+public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialRepositorio repositorio, IAlmacenArchivos almacen,
+                                                     IValidadorAceptacionIa ia)
 {
     public async Task<RespuestaDto<ResultadoCierreSeguimientoDto>> EjecutarAsync(
         long idPropuesta, RegistrarAceptacionDto dto, IReadOnlyList<SubirAdjuntosSeguimientoCasoDeUso.ArchivoEntrada> archivos,
@@ -440,7 +441,8 @@ public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialReposi
         var comando = new ComandoCierreSeguimiento(
             "aceptacion", dto.IdTipoAceptacion, null, dto.IdContacto, dto.Fecha, dto.Comentario?.Trim(), []);
 
-        // Flujo actual del front: la evidencia llega después por el endpoint de adjuntos
+        // Flujo actual del front: la evidencia llega después por el endpoint de adjuntos (el front debe validarla antes con
+        // POST .../aceptacion/validar; para que el bloqueo lo garantice el back, usar la variante multipart).
         if (archivos.Count == 0)
             return await repositorio.CerrarAsync(idPropuesta, comando, idUsuario, false, ct);
 
@@ -448,24 +450,46 @@ public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialReposi
         var validacion = await repositorio.CerrarAsync(idPropuesta, comando, idUsuario, true, ct);
         if (validacion.IdTipoMensaje != 2) return validacion;
 
-        // 2. Guardar la evidencia
+        // 2. #4480: la IA valida la evidencia. Rechazada → no se registra; omitida (IA caída) → se registra "sin validar".
+        var contenidos = await ValidacionAceptacionIa.LeerAsync(archivos, ct);
+        var dictamen = await ValidacionAceptacionIa.ValidarAsync(repositorio, ia, idPropuesta, dto.IdContacto, contenidos, idUsuario, ct);
+        if (dictamen.IdTipoMensaje != 2) return new(dictamen.IdTipoMensaje, dictamen.Mensaje);
+        if (dictamen.Datos!.Estado == "rechazada")
+            return new(1, $"La IA no validó la evidencia: {dictamen.Datos.Motivo}");
+
+        // 3. Guardar la evidencia
         var guardados = new List<EvidenciaCierreDto>();
         try
         {
-            foreach (var a in archivos)
+            foreach (var a in contenidos)
             {
-                var ext  = Path.GetExtension(a.NombreArchivo!).ToLowerInvariant();
-                var ruta = $"seguimientos/aceptaciones/{idPropuesta}/{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext}";
-                await almacen.GuardarAsync(ruta, a.Contenido, ct);
+                var ruta = $"seguimientos/aceptaciones/{idPropuesta}/{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{a.Extension}";
+                await using (var s = new MemoryStream(a.Contenido, writable: false))
+                    await almacen.GuardarAsync(ruta, s, ct);
                 guardados.Add(new EvidenciaCierreDto(
-                    SubirAdjuntosSeguimientoCasoDeUso.NormalizarNombre(a.NombreArchivo!, ext), ruta,
-                    SubirAdjuntosSeguimientoCasoDeUso.TipoContenido(ext), a.TamanoBytes));
+                    SubirAdjuntosSeguimientoCasoDeUso.NormalizarNombre(a.Nombre, a.Extension), ruta,
+                    SubirAdjuntosSeguimientoCasoDeUso.TipoContenido(a.Extension), a.Contenido.LongLength));
             }
 
-            // 3. Registrar el cierre con los adjuntos (misma transacción en el SP)
+            // 4. Registrar el cierre con los adjuntos (misma transacción en el SP)
             var r = await repositorio.CerrarAsync(idPropuesta, comando with { Adjuntos = guardados }, idUsuario, false, ct);
-            if (r.IdTipoMensaje != 2) await EliminarAsync(guardados);
-            return r;
+            if (r.IdTipoMensaje != 2)
+            {
+                await EliminarAsync(guardados);
+                return r;
+            }
+
+            // 5. Auditoría: el dictamen queda en la aceptación (si falla, la aceptación ya está registrada)
+            try
+            {
+                await repositorio.GuardarDictamenIaAceptacionAsync(r.Datos!.IdSeguimiento,
+                    System.Text.Json.JsonSerializer.Serialize(dictamen.Datos, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
+                    idUsuario, CancellationToken.None);
+            }
+            catch { /* la auditoría no revierte la aceptación */ }
+
+            var mensaje = dictamen.Datos.Estado == "omitida" ? $"{r.Mensaje} Evidencia registrada sin validar por la IA." : r.Mensaje;
+            return new(2, mensaje, r.Datos! with { DictamenIa = dictamen.Datos });
         }
         catch
         {
@@ -481,6 +505,67 @@ public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialReposi
             try { await almacen.EliminarAsync(a.Ruta, CancellationToken.None); }
             catch { /* el archivo huérfano no impide responder */ }
         }
+    }
+}
+
+/// <summary>
+/// #4480 — Solo validación (no guarda nada): la IA lee la evidencia y dictamina si muestra la aceptación del cliente.
+/// El front lo llama al adjuntar la evidencia en el modal de aceptación; con "rechazada" no deja registrar.
+/// La misma consulta se repite al registrar (la respuesta de la IA queda en caché 30 min, no gasta cuota de nuevo).
+/// </summary>
+public class ValidarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialRepositorio repositorio, IValidadorAceptacionIa ia)
+{
+    public async Task<RespuestaDto<DictamenAceptacionDto>> EjecutarAsync(
+        long idPropuesta, long? idContacto, IReadOnlyList<SubirAdjuntosSeguimientoCasoDeUso.ArchivoEntrada> archivos,
+        long idUsuario, CancellationToken ct = default)
+    {
+        if (idPropuesta <= 0)     return new(1, "Propuesta no válida.");
+        if (archivos.Count == 0)  return new(1, "Adjunte al menos un archivo de evidencia de la aceptación.");
+        if (SubirAdjuntosSeguimientoCasoDeUso.ValidarArchivos(archivos) is { } error) return new(1, error);
+
+        var contenidos = await ValidacionAceptacionIa.LeerAsync(archivos, ct);
+        return await ValidacionAceptacionIa.ValidarAsync(repositorio, ia, idPropuesta, idContacto, contenidos, idUsuario, ct);
+    }
+}
+
+/// <summary>#4480 — Pasos comunes de la validación con IA de la evidencia de aceptación.</summary>
+public static class ValidacionAceptacionIa
+{
+    public static async Task<List<ArchivoAceptacionIa>> LeerAsync(IReadOnlyList<SubirAdjuntosSeguimientoCasoDeUso.ArchivoEntrada> archivos,
+                                                                  CancellationToken ct)
+    {
+        var lista = new List<ArchivoAceptacionIa>(archivos.Count);
+        foreach (var a in archivos)
+        {
+            using var ms = new MemoryStream();
+            await a.Contenido.CopyToAsync(ms, ct);
+            lista.Add(new ArchivoAceptacionIa(a.NombreArchivo ?? "archivo", Path.GetExtension(a.NombreArchivo ?? "").ToLowerInvariant(), ms.ToArray()));
+        }
+        return lista;
+    }
+
+    /// <summary>Contexto de la propuesta (y permiso del usuario) desde la preparación del cierre; luego la IA.</summary>
+    public static async Task<RespuestaDto<DictamenAceptacionDto>> ValidarAsync(
+        ISeguimientoComercialRepositorio repositorio, IValidadorAceptacionIa ia, long idPropuesta, long? idContacto,
+        IReadOnlyList<ArchivoAceptacionIa> archivos, long idUsuario, CancellationToken ct)
+    {
+        var prep = await repositorio.PrepararCierreAsync(idPropuesta, idUsuario, ct);
+        if (prep.IdTipoMensaje != 2 || prep.Datos is null) return new(prep.IdTipoMensaje, prep.Mensaje);
+
+        var c = prep.Datos.Cabecera;
+        var contacto = idContacto is > 0
+            ? prep.Datos.Contactos.FirstOrDefault(x => x.IdContacto == idContacto)?.Nombres
+            : c.Contacto;
+        var monto = $"{c.MonedaSimbolo ?? c.Moneda} {c.Total:N2}".Trim();
+
+        var dictamen = await ia.ValidarAsync(new SolicitudValidacionAceptacionIa(archivos, c.RazonSocial, c.Ruc, c.Numero, monto, contacto), ct);
+        var mensaje = dictamen.Estado switch
+        {
+            "aprobada"  => "La IA validó la evidencia de aceptación.",
+            "rechazada" => "La IA no validó la evidencia de aceptación.",
+            _           => "La IA no pudo validar la evidencia: la aceptación se registrará sin validar.",
+        };
+        return new(2, mensaje, dictamen);
     }
 }
 

@@ -8,6 +8,12 @@ public interface IInformeEquipoMovilRepositorio
     /// <summary>previo = true: descarga por adelantado con señal (HU-18), sin los Hard Stop de la llegada ni de "equipo iniciado"; solo lectura.</summary>
     Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false);
 
+    /// <summary>Equipos de la OS para el Seguimiento de Jefatura (el procedimiento valida el alcance del jefe).</summary>
+    Task<RespuestaDto<List<CabeceraJefaturaMovilDto>>> ListarCabecerasJefaturaAsync(long idUsuario, long idOs, CancellationToken ct);
+
+    /// <summary>La cabecera de un equipo vista por el jefe: la misma del técnico, con el alcance validado en el procedimiento.</summary>
+    Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraJefaturaAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct);
+
     /// <summary>json: las secciones de la cabecera que se guardan, ya validadas por el caso de uso (el SP vuelve a validar y calcula E, EMP y conformidad).</summary>
     Task<RespuestaDto<ResultadoGuardarCabeceraMovilDto>> GuardarCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, string json, CancellationToken ct);
 

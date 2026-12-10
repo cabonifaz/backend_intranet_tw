@@ -104,7 +104,7 @@ proc: BEGIN
            os.numero                                AS numero_os,
            x.id_prog                                AS id_programacion,
            pr.codigo                                AS codigo_programacion,
-           x.origen, x.concepto_texto, x.motivo_sin_foto, x.monto_ia, x.coincide_ia, x.n_fotos
+           x.origen, x.concepto_texto, x.motivo_sin_foto, x.monto_ia, x.coincide_ia, x.n_fotos, x.hora_gasto, x.fuera_rendicion
     FROM   tmp_gasto_mov x
     JOIN   orden_servicio os ON os.id_os = x.id_os
     LEFT JOIN programacion pr ON pr.id_programacion = x.id_prog

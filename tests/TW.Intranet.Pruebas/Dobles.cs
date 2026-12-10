@@ -66,6 +66,10 @@ internal sealed class GastosMovilRepoFalso : IGastosAprobacionesMovilRepositorio
 
     public Task<RespuestaDto<RevisarGastoResultadoDto>> RevisarGastoAsync(long idUsuario, long idGasto, string accion, string? comentario, CancellationToken ct)
     { Llamadas++; return Task.FromResult(new RespuestaDto<RevisarGastoResultadoDto>(1, "No")); }
+
+    public int Reemplazos { get; private set; }
+    public Task<RespuestaDto<bool>> ResolverReemplazoAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
+    { Llamadas++; Reemplazos++; return Task.FromResult(new RespuestaDto<bool>(2, "OK", true)); }
 }
 
 /// <summary>Repositorio de aprobaciones y viáticos de la intranet.</summary>

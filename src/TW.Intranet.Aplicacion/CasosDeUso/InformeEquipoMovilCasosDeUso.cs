@@ -56,7 +56,6 @@ public static class EntradaInformeEquipoMovil
             {
                 var f = fallas[i];
                 if (EntradaObjetivosMovil.Limpiar(f.Clasificacion) is null) return "Elige la clasificación de cada falla.";
-                if (EntradaObjetivosMovil.Limpiar(f.Componente) is null) return "Elige el componente de cada falla.";
                 if (f.Severidad is null || !Severidades.Contains(f.Severidad)) return "Elige la severidad de cada falla (Baja, Media, Alta o Crítica).";
                 if (Largo(f.Descripcion) is < 5 or > 1000) return "Describe cada falla (de 5 a 1000 caracteres).";
                 var pruebas = f.Pruebas ?? [];

@@ -48,7 +48,8 @@ public class IngresoEquiposMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<EquipoAgregadoMovilDto>(2, mensaje,
                     new EquipoAgregadoMovilDto(EnteroLargo(r, "id_os_equipo"), EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw") ?? string.Empty,
                         Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"), Texto(r, "codigo_cliente"), Texto(r, "ubicacion"),
-                        EnteroLargoNulo(r, "reemplaza_id_os_equipo"), Texto(r, "reemplaza_codigo_tw"), Texto(r, "reemplaza_nombre")));
+                        EnteroLargoNulo(r, "reemplaza_id_os_equipo"), Texto(r, "reemplaza_codigo_tw"), Texto(r, "reemplaza_nombre"),
+                        Booleano(r, "requiere_aprobacion")));
             }, ct);
 
     public Task<RespuestaDto<ResultadoIngresoEquipoMovilDto>> RegistrarAsync(

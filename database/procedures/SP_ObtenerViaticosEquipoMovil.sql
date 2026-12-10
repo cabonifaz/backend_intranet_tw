@@ -93,7 +93,7 @@ proc: BEGIN
                                WHERE g.tipo = 'viatico_asignado' AND g.eliminado_en IS NULL AND g.estado IN ('aprobado', 'rendido')
                                  AND (g.id_programacion = s.id_programacion OR (g.id_programacion IS NULL AND g.id_os = s.id_os))), 0),
         s.rendido    = IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g
-                               WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.estado <> 'rechazado'
+                               WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.estado <> 'rechazado' AND g.fuera_rendicion = 0
                                  AND (g.id_programacion = s.id_programacion OR (g.id_programacion IS NULL AND g.id_os = s.id_os))), 0),
         s.por_revisar = IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g
                                 WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.estado = 'pendiente'

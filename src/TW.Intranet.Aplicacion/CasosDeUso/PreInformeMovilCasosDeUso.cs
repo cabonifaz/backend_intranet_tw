@@ -66,3 +66,32 @@ public class GenerarFormatoCampoMovilCasoDeUso(IInformeEquipoMovilRepositorio re
         return new(2, "Éxito.", pdf.Generar(new DatosPreInformePdf(r.Datos, AhoraLima())));
     }
 }
+
+// ── Seguimiento de Jefatura: descargar la cabecera del informe de cada equipo ────────────────────
+
+/// <summary>Equipos del servicio con (o sin) cabecera de informe. El alcance del jefe lo valida el procedimiento.</summary>
+public class ListarCabecerasJefaturaMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio)
+{
+    public Task<RespuestaDto<List<CabeceraJefaturaMovilDto>>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default) =>
+        idUsuario <= 0 || idOs <= 0
+            ? Task.FromResult(new RespuestaDto<List<CabeceraJefaturaMovilDto>>(1, "El servicio indicado no es válido."))
+            : repositorio.ListarCabecerasJefaturaAsync(idUsuario, idOs, ct);
+}
+
+/// <summary>
+/// PDF de la cabecera del informe para el jefe: la hoja según el trabajo, con lo que el técnico lleva guardado (no exige la cabecera completa, a diferencia del
+/// pre-informe que firma el encargado de planta). Solo lectura.
+/// </summary>
+public class DescargarCabeceraJefaturaMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio, IGeneradorPreInformePdf pdf)
+{
+    private static DateTime AhoraLima() => DateTime.UtcNow.AddHours(-5);
+
+    public async Task<RespuestaDto<byte[]>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        var r = await repositorio.ObtenerCabeceraJefaturaAsync(idUsuario, idOs, idOsEquipo, ct);
+        return r.IdTipoMensaje != 2 || r.Datos is null
+            ? new(r.IdTipoMensaje, r.Mensaje)
+            : new(2, "Éxito.", pdf.Generar(new DatosPreInformePdf(r.Datos, AhoraLima())));
+    }
+}

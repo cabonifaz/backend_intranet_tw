@@ -35,7 +35,7 @@ public record ViaticoTecnicoDto(long IdTecnico, string Nombre, bool Principal, d
 /// Gasto rendido. Estado: pendiente | observado | aprobado | rechazado. Fecha "yyyy-MM-dd". MontoIa / CoincideIa = lectura de la IA del comprobante y si coincide con lo declarado (null si no se leyó).
 /// La foto del comprobante y la decisión (aprobar, observar, rechazar) están en GET/PUT api/movil/aprobaciones/gastos/{id}.
 /// </summary>
-public record ViaticoGastoDto(long IdGasto, long IdTecnico, string Tecnico, string Concepto, decimal Monto, string Estado, string? Fecha, bool TieneComprobante, decimal? MontoIa, bool? CoincideIa);
+public record ViaticoGastoDto(long IdGasto, long IdTecnico, string Tecnico, string Concepto, decimal Monto, string Estado, string? Fecha, bool TieneComprobante, decimal? MontoIa, bool? CoincideIa, string? HoraGasto = null);
 
 public record ViaticoServicioDto(ViaticoServicioCabeceraDto Cabecera, List<ViaticoTecnicoDto> Tecnicos, List<ViaticoGastoDto> Gastos);
 

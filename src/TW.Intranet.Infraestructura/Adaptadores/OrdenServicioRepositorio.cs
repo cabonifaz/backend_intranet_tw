@@ -304,6 +304,8 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     Estado                 = Texto(r, "estado") ?? "emitida",
                     OsActivas              = Tiene(r, "os_activas") ? Entero(r, "os_activas") : 0,
                     EquiposPendientes      = Tiene(r, "equipos_pendientes") ? Entero(r, "equipos_pendientes") : 0,
+                    TotalEquiposCotizados  = Tiene(r, "total_equipos_cotizados") ? Entero(r, "total_equipos_cotizados") : 0,
+                    EquiposMaximos         = Tiene(r, "equipos_maximos") ? EnteroNulo(r, "equipos_maximos") : null,
                     IdSolicitudAprobada    = EnteroLargoNulo(r, "id_solicitud_aprobada"),
                     MotivoEdicion          = Texto(r, "motivo_edicion"),
                     EdicionAprobadaPor     = Texto(r, "edicion_aprobada_por"),
@@ -327,10 +329,10 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     FechaProgramadaDesde   = FechaHora(r, "fecha_programada_desde"),
                     FechaProgramadaHasta   = FechaHora(r, "fecha_programada_hasta"),
                     Observaciones          = Texto(r, "observaciones"),
-                    Certificado            = tipo == "OM"
-                        ? new CertificadoOsDto(Booleano(r, "es_tercerizado"), Booleano(r, "es_tercerizado"), Texto(r, "cert_razon_social"),
-                                               Texto(r, "cert_ruc"), Texto(r, "cert_direccion"), Texto(r, "cert_contacto"))
-                        : null,
+                    // #4485: también en OS
+                    Certificado            = new CertificadoOsDto(Booleano(r, "es_tercerizado"), Booleano(r, "es_tercerizado"),
+                                               Texto(r, "cert_razon_social"), Texto(r, "cert_ruc"), Texto(r, "cert_direccion"),
+                                               Texto(r, "cert_contacto")),
                 };
 
                 await r.NextResultAsync(ct);
