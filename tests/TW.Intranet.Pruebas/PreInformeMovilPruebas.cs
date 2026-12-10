@@ -35,7 +35,7 @@ public class PreInformeMovilPruebas
 {
     static PreInformeMovilPruebas() => QuestPDF.Settings.License = LicenseType.Community;
 
-    private static CabeceraInformeMovilDto Completa() => new(
+    internal static CabeceraInformeMovilDto Completa() => new(
         new DatosInformeMovilDto(1, "OS-000003", "OS", "RQ-1", null, null, false, true, "ANTAMINA S.A.", "20330262428", "Zona Industrial", "Carlos Mendoza", "Jefe", "+51 987", "c@x.com",
             "LOMA", "LCW-6000", "LCW-1", "GAL-1", "EQ-TW-1", "20 000 kg", "10 kg", "10 kg", "Muelle A", "III", "PR-1", "Comercial", "Pedro", "2026-11-19", "08:00", "12:00", "Mantenimiento",
             "Luis Pérez", "Jefe de planta", "999", null),

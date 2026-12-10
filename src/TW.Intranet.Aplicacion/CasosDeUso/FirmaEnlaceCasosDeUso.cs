@@ -44,16 +44,63 @@ public class ObtenerFirmaPublicaCasoDeUso(IFirmaEnlaceRepositorio repositorio)
             : Task.FromResult(new RespuestaDto<ContextoFirmaPublicaDto>(1, ReglasEnlaceFirma.NoDisponible));
 }
 
-/// <summary>PDF del informe de un equipo, para que el cliente lo lea antes de firmar. Solo los informes de la OS del enlace.</summary>
-public class InformePublicoPdfCasoDeUso(ObtenerFirmaPublicaCasoDeUso firma, GenerarFormatoCampoMovilCasoDeUso hoja)
+/// <summary>
+/// PDF del informe de un equipo, para que el cliente lo lea antes de firmar: la hoja llena con lo registrado y el detalle del trabajo con sus fotos.
+/// Solo los informes de la OS del enlace; los datos se leen con el técnico que creó el enlace.
+/// </summary>
+public class InformePublicoPdfCasoDeUso(
+    ObtenerFirmaPublicaCasoDeUso firma, IInformeEquipoMovilRepositorio informes, IEvidenciasMovilRepositorio evidencias,
+    IAlmacenArchivos almacen, IGeneradorInformeClientePdf pdf)
 {
+    public const int MaximoFotos = 30;
+    private const long MaximoBytesFoto = 8 * 1024 * 1024;
+
     public async Task<RespuestaDto<byte[]>> EjecutarAsync(string? token, long idOsEquipo, CancellationToken ct = default)
     {
         var c = await firma.EjecutarAsync(token, ct);
         if (c.IdTipoMensaje != 2 || c.Datos is null) return new(c.IdTipoMensaje, c.Mensaje);
         if (!c.Datos.Datos.Informes.Any(i => i.IdOsEquipo == idOsEquipo)) return new(1, "Informe no encontrado.");
-        return await hoja.EjecutarAsync(c.Datos.IdUsuario, c.Datos.IdOs, idOsEquipo, ct);
+        var (idUsuario, idOs) = (c.Datos.IdUsuario, c.Datos.IdOs);
+
+        var cabecera = await informes.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct, previo: true);
+        if (cabecera.IdTipoMensaje != 2 || cabecera.Datos is null) return new(cabecera.IdTipoMensaje, cabecera.Mensaje);
+        var panel = await evidencias.ObtenerAsync(idUsuario, idOs, idOsEquipo, ct, previo: true);
+        if (panel.IdTipoMensaje != 2 || panel.Datos is null) return new(panel.IdTipoMensaje, panel.Mensaje);
+
+        async Task<byte[]?> Imagen(long idEvidencia)
+        {
+            var archivo = await evidencias.ObtenerArchivoAsync(idUsuario, idOs, idOsEquipo, idEvidencia, ct);
+            if (archivo.IdTipoMensaje != 2 || archivo.Datos is null) return null;
+            // De un video se muestra su cuadro
+            await using var s = await almacen.AbrirLecturaAsync(archivo.Datos.RutaCuadro ?? archivo.Datos.Ruta, ct);
+            if (s is null) return null;
+            using var memoria = new MemoryStream();
+            await s.CopyToAsync(memoria, ct);
+            var bytes = memoria.ToArray();
+            return bytes.LongLength <= MaximoBytesFoto && EsImagen(bytes) ? bytes : null;
+        }
+
+        var fotosFalla = new Dictionary<long, byte[]>();
+        foreach (var id in cabecera.Datos.Fallas.SelectMany(f => f.Fotos).Distinct().Take(MaximoFotos))
+            if (await Imagen(id) is { } bytes) fotosFalla[id] = bytes;
+
+        // Solo las tomas válidas (las rechazadas que nadie forzó no forman parte del informe) y las adicionales
+        var tomas = panel.Datos.Evidencias
+            .Where(e => e.IdEvidencia is not null && e.TieneFoto && e.Estado is "aprobada" or "omitida" or "forzada")
+            .OrderBy(e => e.Orden)
+            .Select(e => (Id: e.IdEvidencia!.Value, Titulo: e.EsVideo ? $"{e.Nombre} (imagen del video)" : e.Nombre, e.Comentario))
+            .Concat(panel.Datos.Adicionales.Select(a => (Id: a.IdEvidencia, Titulo: $"Foto adicional {a.Numero}", a.Comentario)))
+            .Take(MaximoFotos);
+        var fotos = new List<FotoInformeClientePdf>();
+        foreach (var t in tomas)
+            if (await Imagen(t.Id) is { } bytes) fotos.Add(new(t.Titulo, t.Comentario, bytes));
+
+        return new(2, "Éxito.", pdf.Generar(new DatosInformeClientePdf(cabecera.Datos, fotos, fotosFalla, DateTime.UtcNow.AddHours(-5))));
     }
+
+    /// <summary>JPEG o PNG por sus primeros bytes: un archivo dañado no debe tumbar todo el PDF.</summary>
+    private static bool EsImagen(byte[] b) =>
+        b.Length > 8 && (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF || b[0] == 0x89 && b[1] == (byte)'P' && b[2] == (byte)'N' && b[3] == (byte)'G');
 }
 
 /// <summary>

@@ -77,14 +77,18 @@ public static class HojaCabeceraPdf
 
     /// <summary>El PDF completo: siempre UNA hoja A4. Si lo registrado no entra (muchas fallas o lecturas), la hoja se reduce en vez de pasar a otra página.</summary>
     public static byte[] Documento(CabeceraInformeMovilDto c, string marca, bool enBlanco) =>
-        Document.Create(documento => documento.Page(pagina =>
+        Document.Create(documento => Pagina(documento, c, marca, enBlanco)).GeneratePdf();
+
+    /// <summary>Agrega la hoja como una página del documento (para anteponerla a otras páginas).</summary>
+    public static void Pagina(IDocumentContainer documento, CabeceraInformeMovilDto c, string marca, bool enBlanco) =>
+        documento.Page(pagina =>
         {
             pagina.Size(PageSizes.A4);
             pagina.Margin(22);
             pagina.DefaultTextStyle(t => t.FontSize(9.5f).FontColor(Tinta));
             pagina.Header().Element(e => Encabezado(e, c.Datos, marca));
             pagina.Content().ScaleToFit().Element(e => Componer(e, c, enBlanco));
-        })).GeneratePdf();
+        });
 
     public static void Componer(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
     {

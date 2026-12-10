@@ -433,6 +433,7 @@ builder.Services.AddScoped<IFirmaEnlaceRepositorio, FirmaEnlaceRepositorio>();
 builder.Services.AddSingleton<IGeneradorQr, GeneradorQr>();
 builder.Services.AddScoped<CrearEnlaceFirmaMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerFirmaPublicaCasoDeUso>();
+builder.Services.AddSingleton<IGeneradorInformeClientePdf, GeneradorInformeClientePdf>();
 builder.Services.AddScoped<InformePublicoPdfCasoDeUso>();
 builder.Services.AddScoped<FirmarEnlaceClienteCasoDeUso>();
 builder.Services.AddScoped<FirmarResponsableMovilCasoDeUso>();
