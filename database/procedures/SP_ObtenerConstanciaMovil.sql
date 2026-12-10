@@ -22,6 +22,7 @@ proc: BEGIN
     DECLARE v_num   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
     DECLARE v_inf INT; DECLARE v_comp INT; DECLARE v_firm INT; DECLARE v_resp INT; DECLARE v_ok INT; DECLARE v_listo TINYINT;
+    DECLARE v_enlace TINYINT DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -44,6 +45,10 @@ proc: BEGIN
     INSERT IGNORE INTO tmp_pesos_equipo (id_equipo) SELECT e.id_equipo FROM tmp_fm_inf e WHERE e.completo = 1 AND e.id_equipo IS NOT NULL;
     CALL SP_CalcularPesosEquipos();
 
+    -- El cliente tiene un link o QR de conformidad que todavía sirve
+    SET v_enlace = IF(EXISTS (SELECT 1 FROM os_firma_enlace e
+                              WHERE e.id_os = p_id_os AND e.clave IS NULL AND e.usado_en IS NULL AND e.vence_en > UTC_TIMESTAMP()), 1, 0);
+
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     SELECT os.id_os AS id_os, v_num AS numero_os, COALESCE(NULLIF(c.nombre_comercial, ''), c.razon_social) AS cliente, c.direccion_fiscal AS direccion,
@@ -55,7 +60,8 @@ proc: BEGIN
            IF(k.ruta_foto IS NULL, 0, 1) AS tiene_foto,
            IF(k.firmado_en IS NULL, 0, 1) AS firmada, CONVERT_TZ(k.generada_en, '+00:00', '-05:00') AS generada_en, CONVERT_TZ(k.cerrada_en, '+00:00', '-05:00') AS cerrada_en,
            IFNULL(k.envio_estado, 'en_espera') AS envio_estado, k.envio_destino AS envio_destino, CONVERT_TZ(k.envio_en, '+00:00', '-05:00') AS envio_en, k.envio_detalle AS envio_detalle,
-           IF(k.firmado_en IS NOT NULL AND v_comp > 0 AND k.cerrada_en IS NULL, 1, 0) AS puede_generar,
+           IF(v_comp > 0 AND k.cerrada_en IS NULL AND (k.firmado_en IS NOT NULL OR (v_enlace = 1 AND v_comp >= v_inf)), 1, 0) AS puede_generar,
+           v_enlace AS enlace_enviado,
            IF(IFNULL((SELECT MAX(m.Num2) FROM tabla_maestra m WHERE m.Descripcion = 'PARAMETRO_PROGRAMACION' AND m.String2 = 'CONSTANCIA_ENVIO_CORREO' AND m.eliminado_en IS NULL), 0) = 1, 1, 0) AS envio_activo
     FROM   orden_servicio os
     LEFT JOIN cliente c ON c.id_cliente = os.id_cliente

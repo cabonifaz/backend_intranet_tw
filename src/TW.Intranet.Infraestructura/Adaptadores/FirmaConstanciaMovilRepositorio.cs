@@ -107,7 +107,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                     Texto(r, "contacto_telefono"), Texto(r, "contacto_correo"), Texto(r, "numero_rq"), Texto(r, "fecha"), Entero(r, "informes"), Entero(r, "completos"),
                     Entero(r, "firmados"), Entero(r, "responsables"), Entero(r, "resueltos"), Texto(r, "modo"), Texto(r, "firmante"), FechaHora(r, "firmado_en"),
                     Json(Texto(r, "trazos")), Booleano(r, "tiene_foto"), Booleano(r, "firmada"), FechaHora(r, "generada_en"), FechaHora(r, "cerrada_en"),
-                    Texto(r, "envio_estado") ?? "en_espera", Texto(r, "envio_destino"), FechaHora(r, "envio_en"), Texto(r, "envio_detalle"), Booleano(r, "puede_generar"), Booleano(r, "envio_activo"));
+                    Texto(r, "envio_estado") ?? "en_espera", Texto(r, "envio_destino"), FechaHora(r, "envio_en"), Texto(r, "envio_detalle"), Booleano(r, "puede_generar"), Booleano(r, "envio_activo"), Booleano(r, "enlace_enviado"));
 
                 await r.NextResultAsync(ct);
                 var equipos = new List<EquipoConstanciaMovilDto>();

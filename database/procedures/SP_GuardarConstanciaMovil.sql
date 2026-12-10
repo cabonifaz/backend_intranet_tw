@@ -90,9 +90,11 @@ proc: BEGIN
                modo = IF(trazos IS NULL, 'fisico', modo), modificado_por = p_id_usuario WHERE id_os = p_id_os;
         SET v_firmada = IFNULL(v_firmada, v_ahora), v_texto = CONCAT('Formato físico de la constancia firmado por ', p_nombre, '.');
     ELSE
-        IF v_firmada IS NULL THEN
+        -- Sin firma todavía solo se genera si el cliente ya tiene su link o QR vigente; el servicio no se cierra hasta que firme
+        IF v_firmada IS NULL AND (v_comp < v_inf OR NOT EXISTS (SELECT 1 FROM os_firma_enlace e
+                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND e.usado_en IS NULL AND e.vence_en > v_ahora)) THEN
             ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia.' AS Mensaje; LEAVE proc;
+            SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia o debes enviarle el link o QR.' AS Mensaje; LEAVE proc;
         END IF;
         IF v_gen IS NULL THEN
             UPDATE os_constancia SET generada_en = v_ahora, generada_por = p_id_usuario, modificado_por = p_id_usuario WHERE id_os = p_id_os;
