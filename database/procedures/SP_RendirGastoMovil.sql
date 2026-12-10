@@ -14,9 +14,11 @@
 --   Sin ninguna foto, p_motivo_sin_foto es obligatorio (3 a 300 caracteres).
 --   p_monto_ia / p_coincide_ia: lo que leyó la IA en la primera foto nueva (NULL = sin lectura). Al corregir sin fotos nuevas se conserva la lectura anterior.
 -- Reglas: monto > 0 y hasta GASTO_MONTO_MAXIMO (5 000 por defecto); el técnico está asignado a la OS u OM (no anulada). La programación debe estar confirmada,
---   salvo que la orden ya esté FINALIZADA (estado finalizada o constancia cerrada). Con la rendición cerrada, o en una orden finalizada sin programación
---   confirmada, el gasto queda FUERA DE RENDICIÓN (solo reembolso): lo revisa el Jefe de Operaciones y no cambia los totales de la rendición.
--- Fecha y hora: p_fecha_gasto trae el momento en que el técnico registró el gasto (la app lo pone sola); sin hora, se toma la actual si es de hoy.
+--   salvo un GASTO sobre una orden ya FINALIZADA (estado finalizada o constancia cerrada).
+-- VIÁTICO y GASTO son cosas distintas: origen 'viatico' = el técnico rinde lo que gastó de lo que le asignó Jefatura (fecha que él indica, sin hora, y no admite
+--   más cuando la rendición se cierra); origen 'reembolso' = GASTO aparte de lo asignado (fuera_rendicion = 1: no descuenta el viático ni entra en su saldo).
+--   La hora automática y los avisos de orden finalizada (o rendición cerrada) son solo del gasto. Todo queda 'pendiente' hasta que lo apruebe Jefatura.
+-- Fecha y hora (gasto): p_fecha_gasto trae el momento en que el técnico registró el gasto (la app lo pone sola); sin hora, se toma la actual si es de hoy.
 --   Al corregir se conservan las originales.
 -- Notifica a quienes revisan gastos (prog_aprobar_reprogramacion); si la orden está finalizada, también al jefe del área y al técnico. Deja auditoría.
 -- Requiere las migraciones 114 y 142.
@@ -99,8 +101,12 @@ proc: BEGIN
     SET v_hoy      = DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR);
     SET v_fecha    = IFNULL(DATE(p_fecha_gasto), v_hoy);
     SET v_hora     = IF(p_fecha_gasto IS NULL OR TIME(p_fecha_gasto) = '00:00:00', NULL, TIME(p_fecha_gasto));
-    IF v_hora IS NULL AND v_fecha = v_hoy THEN SET v_hora = TIME(UTC_TIMESTAMP() - INTERVAL 5 HOUR); END IF;
     SET v_origen   = LOWER(TRIM(IFNULL(p_origen, '')));
+    IF v_origen = 'viatico' THEN
+        SET v_hora = NULL;
+    ELSEIF v_hora IS NULL AND v_fecha = v_hoy THEN
+        SET v_hora = TIME(UTC_TIMESTAMP() - INTERVAL 5 HOUR);
+    END IF;
     SET v_es_nuevo = IF(IFNULL(p_id_gasto, 0) > 0, 0, 1);
     SET v_desc     = NULLIF(TRIM(IFNULL(p_descripcion, '')), '');
     SET v_motivo   = NULLIF(TRIM(IFNULL(p_motivo_sin_foto, '')), '');
@@ -130,8 +136,8 @@ proc: BEGIN
         SET v_error = 'El origen del gasto debe ser viatico o reembolso.';
     ELSEIF p_monto IS NULL OR p_monto <= 0 OR p_monto > v_cap THEN
         SET v_error = CONCAT('El monto debe ser mayor a 0 y de hasta S/ ', FORMAT(v_cap, 2), '.');
-    ELSEIF IFNULL(p_id_gasto, 0) <= 0 AND (v_fecha > v_hoy OR v_fecha < v_hoy - INTERVAL 90 DAY) THEN
-        SET v_error = 'La fecha del gasto no es válida (no futura y de los últimos 90 días): revisa la fecha del teléfono.';
+    ELSEIF (IFNULL(p_id_gasto, 0) <= 0 OR v_origen = 'viatico') AND (v_fecha > v_hoy OR v_fecha < v_hoy - INTERVAL 90 DAY) THEN
+        SET v_error = 'Indica una fecha válida (no futura y de los últimos 90 días).';
     ELSEIF v_desc IS NOT NULL AND v_desc REGEXP '[[:cntrl:]]' THEN
         SET v_error = 'La descripción tiene caracteres no permitidos.';
     ELSEIF p_reparto IS NOT NULL AND (NOT JSON_VALID(p_reparto) OR JSON_TYPE(p_reparto) <> 'ARRAY') THEN
@@ -162,6 +168,11 @@ proc: BEGIN
         IF IFNULL(p_id_os, 0) > 0 AND p_id_os <> v_id_os THEN
             SELECT 1 AS IdTipoMensaje, 'El gasto no pertenece a ese servicio.' AS Mensaje;
             LEAVE proc;
+        END IF;
+        -- Al corregir un viático la fecha sí se puede cambiar (la hora y la fecha fijas son del gasto)
+        IF v_origen = 'viatico' THEN
+            SET v_fecha = IFNULL(DATE(p_fecha_gasto), v_fecha);
+            SET v_hora  = NULL;
         END IF;
     ELSE
         SET v_id_os = p_id_os;
@@ -267,20 +278,20 @@ proc: BEGIN
         SELECT codigo, estado INTO v_codigo, v_estado_pg FROM programacion WHERE id_programacion = v_prog FOR UPDATE;
     END IF;
 
-    SET v_final   = IF(v_estado_os = 'finalizada' OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = v_id_os AND k.cerrada_en IS NOT NULL), 1, 0);
+    SET v_final   = IF(v_origen = 'reembolso' AND (v_estado_os = 'finalizada'
+                       OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = v_id_os AND k.cerrada_en IS NOT NULL)), 1, 0);
     SET v_cerrada = IF(EXISTS (SELECT 1 FROM programacion_rendicion WHERE id_programacion = v_prog AND eliminado_en IS NULL), 1, 0);
     IF v_es_nuevo = 1 THEN
-        SET v_fuera = IF(v_cerrada = 1 OR (v_final = 1 AND (v_prog IS NULL OR v_estado_pg <> 'confirmada')), 1, 0);
+        SET v_fuera = IF(v_origen = 'reembolso', 1, 0);
     END IF;
+    IF v_origen = 'reembolso' AND v_cerrada = 1 THEN SET v_final = 1; END IF;
 
     IF v_numero IS NULL OR v_estado_os = 'anulada' THEN
         SET v_error = 'El servicio no existe o fue anulado.';
-    ELSEIF v_fuera = 0 AND (v_prog IS NULL OR v_estado_pg <> 'confirmada') THEN
+    ELSEIF v_final = 0 AND (v_prog IS NULL OR v_estado_pg <> 'confirmada') THEN
         SET v_error = 'El servicio no tiene una programación confirmada: aún no admite gastos.';
-    ELSEIF v_fuera = 0 AND v_cerrada = 1 THEN
-        SET v_error = 'La rendición de este servicio ya se cerró mientras corregías: registra el gasto otra vez como reembolso.';
-    ELSEIF v_fuera = 1 AND v_origen = 'viatico' THEN
-        SET v_error = 'La rendición de este servicio ya se cerró: registra el gasto como reembolso.';
+    ELSEIF v_origen = 'viatico' AND v_cerrada = 1 THEN
+        SET v_error = 'La rendición de este viático ya se cerró. Si fue un gasto aparte, regístralo como gasto.';
     ELSEIF NOT (IFNULL(v_principal, 0) = p_id_usuario
                 OR EXISTS (SELECT 1 FROM programacion_tecnico pt WHERE pt.id_programacion = v_prog AND pt.id_usuario = p_id_usuario AND pt.eliminado_en IS NULL)
                 OR EXISTS (SELECT 1 FROM os_personal op WHERE op.id_os = v_id_os AND op.id_usuario = p_id_usuario AND op.eliminado_en IS NULL)) THEN
@@ -382,9 +393,9 @@ proc: BEGIN
     CALL SP_ArmarAprobadoresOsMovil(v_id_os);
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
     SELECT u.id_usuario, 5,
-           LEFT(CONCAT(IF(v_es_nuevo = 1, 'Gasto por revisar', 'Gasto corregido'), IF(v_final = 1 OR v_fuera = 1, ' (orden finalizada)', ''), ': ', v_numero), 150),
+           LEFT(CONCAT(IF(v_es_nuevo = 1, 'Gasto por revisar', 'Gasto corregido'), IF(v_final = 1, ' (orden finalizada)', ''), ': ', v_numero), 150),
            LEFT(CONCAT(IFNULL(CONCAT(v_codigo, ' · '), ''), v_numero, ' · ', IFNULL(v_texto, IFNULL(v_conc_nom, 'Gasto')), ' S/ ', FORMAT(p_monto, 2),
-                       ' · ', v_cuando, IF(v_origen = 'reembolso', ' (reembolso)', ''), IF(v_fuera = 1, ' · fuera de la rendición', ''),
+                       ' · ', v_cuando, IF(v_origen = 'reembolso', ' (reembolso)', ''), IF(v_fuera = 1, ' · aparte del viático', ''),
                        IF(v_n_nuevas + v_n_cons = 0, ' · sin foto', ''), '.'), 3000),
            IF(v_prog IS NULL, 'orden_servicio', 'programacion'), IFNULL(v_prog, v_id_os), NOW(), p_id_usuario
     FROM usuario u
@@ -392,11 +403,11 @@ proc: BEGIN
     LEFT JOIN tabla_maestra cu ON cu.IdMaestro = 80 AND cu.IdEmpresa = 1 AND cu.String2 = u.cargo
     WHERE u.eliminado_en IS NULL AND u.estado = 'activo' AND u.id_usuario <> p_id_usuario
       AND (FN_PermisoAccion(u.id_usuario, 'prog_aprobar_reprogramacion') = 1
-           OR ((v_final = 1 OR v_fuera = 1) AND u.rol_sistema = 'supervisor' AND v_area IS NOT NULL
+           OR (v_final = 1 AND u.rol_sistema = 'supervisor' AND v_area IS NOT NULL
                AND COALESCE(NULLIF(u.area, ''), NULLIF(cu.String3, ''), IF(u.cargo LIKE 'jefe\_%', SUBSTRING(u.cargo, 6), NULL)) = v_area));
     DROP TEMPORARY TABLE IF EXISTS tmp_aprobadores;
 
-    IF v_final = 1 OR v_fuera = 1 THEN
+    IF v_final = 1 THEN
         INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
         VALUES (p_id_usuario, 5, LEFT(CONCAT('Gasto registrado en orden finalizada: ', v_numero), 150),
                 LEFT(CONCAT(IFNULL(v_texto, IFNULL(v_conc_nom, 'Gasto')), ' S/ ', FORMAT(p_monto, 2), ' · ', v_cuando, '. Queda pendiente de revisión.'), 3000),
@@ -407,7 +418,7 @@ proc: BEGIN
     VALUES (IF(v_prog IS NULL, 'orden_servicio', 'programacion'), IFNULL(v_prog, v_id_os), IF(v_es_nuevo = 1, 'rendir_gasto', 'corregir_gasto'),
             IF(v_es_nuevo = 1, NULL, 'observado'), 'pendiente',
             LEFT(CONCAT('Gasto ', CONCAT('GS-', LPAD(v_g_id, 6, '0')), IF(v_es_nuevo = 1, ' rendido', ' corregido'), ' desde la app: ',
-                        IFNULL(v_texto, IFNULL(v_conc_nom, 'Gasto')), ' S/ ', FORMAT(p_monto, 2), ' (', v_origen, IF(v_fuera = 1, ', fuera de rendición', ''), ').'), 900),
+                        IFNULL(v_texto, IFNULL(v_conc_nom, 'Gasto')), ' S/ ', FORMAT(p_monto, 2), ' (', v_origen, IF(v_fuera = 1, ', aparte del viático', ''), ').'), 900),
             p_id_usuario, NOW(),
             JSON_OBJECT('idGasto', v_g_id, 'origen', v_origen, 'monto', p_monto, 'fotos', v_n_nuevas + v_n_cons, 'reparto', v_n_rep,
                         'montoIa', p_monto_ia, 'fueraRendicion', v_fuera, 'advertencias', (SELECT COUNT(*) FROM tmp_rg_adv)));
@@ -415,7 +426,7 @@ proc: BEGIN
     COMMIT;
 
     SELECT 2 AS IdTipoMensaje,
-           IF(v_es_nuevo = 1, IF(v_final = 1 OR v_fuera = 1, 'Gasto registrado en una orden finalizada: se avisó a Jefatura y queda pendiente de revisión.',
+           IF(v_es_nuevo = 1, IF(v_final = 1, 'Gasto registrado en una orden finalizada: se avisó a Jefatura y queda pendiente de revisión.',
                                                                'Gasto registrado: queda pendiente de la revisión del Jefe de Operaciones.'),
                               'Gasto corregido: vuelve a la revisión del Jefe de Operaciones.') AS Mensaje;
     SELECT v_g_id AS id_gasto, CONCAT('GS-', LPAD(v_g_id, 6, '0')) AS codigo, 'pendiente' AS estado, 0 AS duplicado;

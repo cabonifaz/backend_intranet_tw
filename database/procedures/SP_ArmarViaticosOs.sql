@@ -34,14 +34,14 @@ BEGIN
     WHERE g.tipo = 'viatico_asignado' AND g.eliminado_en IS NULL
       AND (g.id_programacion = p_id_programacion OR (g.id_programacion IS NULL AND g.id_os = p_id_os));
 
-    SELECT IFNULL(SUM(g.monto), 0),
-           IFNULL(SUM(IF(g.estado = 'aprobado', g.monto, 0)), 0),
-           IFNULL(SUM(IF(g.estado = 'rechazado', g.monto, 0)), 0),
+    SELECT IFNULL(SUM(IF(g.fuera_rendicion = 0, g.monto, 0)), 0),
+           IFNULL(SUM(IF(g.estado = 'aprobado' AND g.fuera_rendicion = 0, g.monto, 0)), 0),
+           IFNULL(SUM(IF(g.estado = 'rechazado' AND g.fuera_rendicion = 0, g.monto, 0)), 0),
            IFNULL(SUM(IF(g.estado IN ('pendiente', 'observado'), g.monto, 0)), 0),
            IFNULL(SUM(g.estado IN ('pendiente', 'observado')), 0)
       INTO v_sol, v_apr, v_rec, v_rev, v_n_rev
     FROM gasto_viatico g
-    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.fuera_rendicion = 0
+    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL
       AND (g.id_programacion = p_id_programacion OR (g.id_programacion IS NULL AND g.id_os = p_id_os));
 
     SET v_rendido = v_sol - v_rec;

@@ -52,7 +52,7 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Solo el Jefe de Operaciones puede revisar los gastos rendidos.' AS Mensaje;
         LEAVE proc;
     END IF;
-    -- Un gasto fuera de rendición (orden finalizada) se revisa aunque la rendición esté cerrada o no haya programación
+    -- Un gasto aparte del viático (fuera_rendicion) se revisa aunque la rendición esté cerrada o no haya programación
     SELECT IFNULL(MAX(fuera_rendicion), 0), MAX(id_os) INTO v_fuera, v_id_os
     FROM gasto_viatico WHERE id_gasto = p_id_gasto AND tipo = 'gasto_solicitado' AND eliminado_en IS NULL;
     IF v_fuera = 0 AND IFNULL(p_id_programacion, 0) <= 0 THEN
@@ -148,6 +148,17 @@ proc: BEGIN
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
     VALUES (v_g_tec, 5, v_titulo, v_cuerpo, IF(IFNULL(p_id_programacion, 0) > 0, 'programacion', 'orden_servicio'),
             IF(IFNULL(p_id_programacion, 0) > 0, p_id_programacion, v_id_os), NOW(), p_id_usuario);
+
+    IF v_nuevo = 'aprobado' AND v_fuera = 1 THEN
+        INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+        SELECT u.id_usuario, 5, LEFT(CONCAT('Gasto por pagar: ', v_numero), 150),
+               LEFT(CONCAT('Gasto GS-', LPAD(p_id_gasto, 6, '0'), ' aprobado · ', v_numero, ' · ', v_concepto, ' S/ ', FORMAT(v_g_monto, 2),
+                           ' · ', (SELECT TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))) FROM usuario t WHERE t.id_usuario = v_g_tec),
+                           '. Se paga aparte del viático.'), 3000),
+               IF(IFNULL(p_id_programacion, 0) > 0, 'programacion', 'orden_servicio'), IF(IFNULL(p_id_programacion, 0) > 0, p_id_programacion, v_id_os), NOW(), p_id_usuario
+        FROM usuario u
+        WHERE u.eliminado_en IS NULL AND u.estado = 'activo' AND u.area = 'contabilidad' AND u.id_usuario <> p_id_usuario;
+    END IF;
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES (IF(IFNULL(p_id_programacion, 0) > 0, 'programacion', 'orden_servicio'), IF(IFNULL(p_id_programacion, 0) > 0, p_id_programacion, v_id_os), CONCAT('gasto_', v_nuevo), v_g_estado, v_nuevo,

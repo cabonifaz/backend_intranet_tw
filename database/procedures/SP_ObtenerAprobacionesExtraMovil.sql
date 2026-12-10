@@ -140,7 +140,7 @@ proc: BEGIN
                os.numero,
                NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), ''),
                COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social),
-               LEFT(CONCAT_WS(' · ', CONCAT('GS-', LPAD(g.id_gasto, 6, '0')), IF(g.origen = 'reembolso', 'reembolso', NULL), IF(g.fuera_rendicion = 1, 'orden finalizada', NULL),
+               LEFT(CONCAT_WS(' · ', CONCAT('GS-', LPAD(g.id_gasto, 6, '0')), IF(g.origen = 'reembolso', 'reembolso', NULL),
                               IF(NULLIF(TRIM(IFNULL(g.url_comprobante, '')), '') IS NULL, 'sin foto', NULL),
                               IF(g.coincide_ia = 0, CONCAT('la IA leyó S/ ', FORMAT(g.monto_ia, 2)), NULL)), 500),
                os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i'),
