@@ -11,10 +11,10 @@ public record EnlaceFirmaMovilDto(string Url, string QrPng, DateTime? VenceEn, s
 public record InformeFirmaPublicaDto(long IdOsEquipo, string? NumeroInforme, string? Equipo, string? Codigo);
 
 /// <summary>Lo único que recibe el navegador del cliente.</summary>
-public record FirmaPublicaDto(string NumeroOs, string? Cliente, string? ContactoNombre, List<InformeFirmaPublicaDto> Informes);
+public record FirmaPublicaDto(string Tipo, string NumeroOs, string? Cliente, string? ContactoNombre, List<InformeFirmaPublicaDto> Informes);
 
 /// <summary>Interno: incluye la OS y el técnico del enlace, que no salen al navegador.</summary>
-public record ContextoFirmaPublicaDto(long IdOs, long IdUsuario, FirmaPublicaDto Datos);
+public record ContextoFirmaPublicaDto(long IdOs, long IdUsuario, string? Clave, FirmaPublicaDto Datos);
 
 public record FirmanteEnlaceDto(long IdOs, long IdUsuario);
 

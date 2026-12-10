@@ -82,22 +82,26 @@ public class FirmaClienteController(
     }
 }
 
-/// <summary>El técnico pide el enlace y el QR para que el cliente firme.</summary>
+/// <summary>El técnico pide el enlace y el QR: para la conformidad del cliente o para que un responsable firme sus informes.</summary>
 [ApiController]
 [Authorize]
-[Route("api/movil/servicios/{idOs:long}/constancia/enlace")]
+[Route("api/movil/servicios/{idOs:long}")]
 public class EnlaceFirmaMovilController(
     CrearEnlaceFirmaMovilCasoDeUso      crear,
     IConfiguration                      configuracion,
     ILogger<EnlaceFirmaMovilController> logger) : ControladorAppMovil(logger)
 {
-    [HttpPost]
-    public async Task<IActionResult> Crear(long idOs, CancellationToken ct)
-    {
-        // Detrás del proxy la petición llega como http: la URL pública se arma en https salvo en la máquina de desarrollo
-        var base_ = configuracion["FirmaCliente:UrlBase"];
-        if (string.IsNullOrWhiteSpace(base_))
-            base_ = $"{(Request.Host.Host is "localhost" or "127.0.0.1" ? Request.Scheme : "https")}://{Request.Host}";
-        return Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, base_, ct));
-    }
+    // Detrás del proxy la petición llega como http: la URL pública se arma en https salvo en la máquina de desarrollo
+    private string UrlPublica =>
+        configuracion["FirmaCliente:UrlBase"] is { Length: > 0 } fija
+            ? fija
+            : $"{(Request.Host.Host is "localhost" or "127.0.0.1" ? Request.Scheme : "https")}://{Request.Host}";
+
+    [HttpPost("constancia/enlace")]
+    public async Task<IActionResult> Conformidad(long idOs, CancellationToken ct) =>
+        Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, UrlPublica, null, ct));
+
+    [HttpPost("firma-informes/{clave}/enlace")]
+    public async Task<IActionResult> Responsable(long idOs, string clave, CancellationToken ct) =>
+        Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, UrlPublica, clave, ct));
 }

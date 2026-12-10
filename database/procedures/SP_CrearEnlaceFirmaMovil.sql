@@ -11,12 +11,12 @@ DELIMITER $$
 CREATE PROCEDURE SP_CrearEnlaceFirmaMovil(
     IN p_id_usuario BIGINT,
     IN p_id_os      BIGINT,
-    IN p_token      VARCHAR(43) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_token      VARCHAR(43) CHARACTER SET ascii COLLATE ascii_bin
 )
 proc: BEGIN
     DECLARE v_msg   VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_num   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
-    DECLARE v_token VARCHAR(43)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_token VARCHAR(43)  CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL;
     DECLARE v_hasta DATETIME DEFAULT NULL;
     DECLARE v_lock  BIGINT DEFAULT NULL;
     DECLARE v_ahora DATETIME DEFAULT UTC_TIMESTAMP();
@@ -54,7 +54,7 @@ proc: BEGIN
     END IF;
 
     SELECT e.token, e.vence_en INTO v_token, v_hasta FROM os_firma_enlace e
-    WHERE  e.id_os = p_id_os AND e.usado_en IS NULL AND e.vence_en > v_ahora ORDER BY e.id_enlace DESC LIMIT 1;
+    WHERE  e.id_os = p_id_os AND e.clave IS NULL AND e.usado_en IS NULL AND e.vence_en > v_ahora ORDER BY e.id_enlace DESC LIMIT 1;
     IF v_token IS NULL THEN
         SET v_token = p_token, v_hasta = v_ahora + INTERVAL 30 DAY;
         INSERT INTO os_firma_enlace (id_os, token, creado_por, creado_en, vence_en) VALUES (p_id_os, v_token, p_id_usuario, v_ahora, v_hasta);

@@ -12,6 +12,8 @@ public class FirmaEnlacePruebas
         public int Consultas;
         public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct) =>
             Task.FromResult(new RespuestaDto<EnlaceFirmaDto>(2, "Éxito.", new EnlaceFirmaDto(token, null, "OS-1")));
+        public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct) =>
+            CrearAsync(idUsuario, idOs, token, ct);
         public Task<RespuestaDto<ContextoFirmaPublicaDto>> ObtenerAsync(string token, CancellationToken ct)
         {
             Consultas++;
@@ -59,9 +61,16 @@ public class FirmaEnlacePruebas
     }
 
     [Fact]
+    public async Task Un_responsable_mal_identificado_no_genera_enlace()
+    {
+        var r = await new CrearEnlaceFirmaMovilCasoDeUso(new RepositorioFalso(), new QrFalso()).EjecutarAsync(7, 9, "https://ejemplo.pe", "no-es-una-clave");
+        Assert.Equal(1, r.IdTipoMensaje);
+    }
+
+    [Fact]
     public async Task Sin_nombre_no_se_firma()
     {
-        var caso = new FirmarEnlaceClienteCasoDeUso(new RepositorioFalso(), null!);
+        var caso = new FirmarEnlaceClienteCasoDeUso(new RepositorioFalso(), null!, null!);
         var r = await caso.EjecutarAsync(ReglasEnlaceFirma.NuevoToken(), new PeticionFirmaEnlaceDto(" ", null), null);
         Assert.Equal(1, r.IdTipoMensaje);
     }

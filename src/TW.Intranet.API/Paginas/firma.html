@@ -41,10 +41,10 @@
   </div>
 
   <div id="formulario" hidden>
-    <h1>Conformidad del servicio</h1>
+    <h1 id="encabezado">Conformidad del servicio</h1>
     <p class="sub" id="servicio"></p>
 
-    <h2>Informes del servicio</h2>
+    <h2>Informes</h2>
     <div id="informes"></div>
 
     <h2>Tu firma</h2>
@@ -54,7 +54,7 @@
       <label>Firma con el dedo o el mouse</label>
       <canvas id="lienzo"></canvas>
       <button type="button" class="borde" id="limpiar">Limpiar firma</button>
-      <label class="check"><input type="checkbox" id="acepto"><span>Revisé los informes y doy mi conformidad al servicio. Con esta firma se completa la constancia y cualquier informe que aún no esté firmado.</span></label>
+      <label class="check"><input type="checkbox" id="acepto"><span id="declaracion">Revisé los informes y doy mi conformidad al servicio. Con esta firma se completa la constancia y cualquier informe que aún no esté firmado.</span></label>
       <div class="aviso" id="error" hidden></div>
       <button type="button" class="principal" id="firmar" disabled>Firmar</button>
     </div>
@@ -126,7 +126,7 @@
     pedir(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: $('nombre').value.trim(), trazos: { trazos: trazos } }) })
       .then(function (r) {
         if (r.idTipoMensaje !== 2) throw new Error(r.mensaje);
-        final('✅', 'Firma registrada', 'Gracias. Tu conformidad quedó registrada y este enlace ya no dará acceso.');
+        final('✅', 'Firma registrada', 'Gracias. Tu firma quedó registrada y este enlace ya no dará acceso.');
       })
       .catch(function (e) {
         enviando = false; $('firmar').textContent = 'Firmar'; listo();
@@ -137,6 +137,10 @@
   pedir(base + '/datos').then(function (r) {
     if (r.idTipoMensaje !== 2 || !r.datos) { final('🔒', 'Enlace no disponible', r.mensaje); return; }
     var d = r.datos;
+    if (d.tipo === 'informes') {
+      $('encabezado').textContent = 'Firma de informes';
+      $('declaracion').textContent = 'Revisé mis informes y estoy conforme con ellos.';
+    }
     $('servicio').textContent = [d.numeroOs, d.cliente].filter(Boolean).join(' · ');
     $('nombre').value = d.contactoNombre || '';
     d.informes.forEach(function (i) {
