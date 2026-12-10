@@ -46,7 +46,7 @@ public class EvidenciasMovilRepositorio(CadenaConexionBd conexion)
                         EnteroNulo(r, "intento"), Booleano(r, "es_video"), DecimalNulo(r, "duracion_seg"), Entero(r, "paginas"), Texto(r, "motivo_rechazo_ia"),
                         Texto(r, "motivo_forzado"), Texto(r, "forzada_por") is { Length: > 0 } fp ? fp : null, FechaHora(r, "forzada_en"), Entero(r, "intentos_previos"),
                         FechaHora(r, "capturada_en"), Json(Texto(r, "resultado_ia")), Booleano(r, "tiene_cuadro"),
-                        Booleano(r, "enviada_tarde"), FechaHora(r, "recibida_en"), Entero(r, "retraso_seg"), Texto(r, "comentario")));
+                        Booleano(r, "enviada_tarde"), FechaHora(r, "recibida_en"), Entero(r, "retraso_seg"), Texto(r, "comentario"), Booleano(r, "tiene_foto")));
 
                 // Fotos adicionales (un SP anterior sin este resultado deja la lista vacía)
                 var adicionales = new List<AdicionalEvidenciaMovilDto>();

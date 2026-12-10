@@ -4,9 +4,10 @@
 --   - Acceso: SP_ContextoEquipoMovil (OS del técnico, Hard Stop) y el equipo EN EJECUCIÓN.
 --   - p_codigo: una de las 9 evidencias (SP_CatalogoEvidenciasMovil). p_pagina: solo el informe a mano admite varias hojas (1 a 10).
 --   - Encendido (HU-13): el microvideo dura de 3 a 5 s (se tolera 0,5 s). p_ruta_cuadro = cuadro de la imagen que analizó la IA.
---   - QR: p_qr_texto es lo que leyó la cámara; debe corresponder a ESTE equipo (N/S, código del cliente o COD TW, igual que la búsqueda por QR de la HU-07) o ser una
---     etiqueta QR de TW (enlace q.me-qr.com/… o tw.com.pe/e/…, SP_NormalizarQrMovil) vinculada a este equipo en equipo_qr: la primera lectura de una etiqueta que no
---     pertenece a nadie la vincula a este equipo; una etiqueta de OTRO equipo se rechaza.
+--   - QR: es una FOTO de la etiqueta (p_ruta_archivo) más lo que decodificó la cámara (p_qr_texto). Corresponde al equipo si el texto es su N/S, código del cliente o COD TW
+--     (igual que la búsqueda por QR de la HU-07), si es una etiqueta QR de TW (q.me-qr.com/… o tw.com.pe/e/…, SP_NormalizarQrMovil) vinculada a este equipo en equipo_qr, o si la IA
+--     leyó impreso en la etiqueta un código o serie de este equipo. Una etiqueta de nadie se vincula en la primera lectura (salvo foto rechazada o código impreso de otro);
+--     una etiqueta de OTRO equipo se rechaza. Rechazado se puede forzar como cualquier foto (no vincula la etiqueta). La intranet y las apps anteriores envían solo el texto.
 --   - p_ia_estado = aprobada | rechazada | omitida (la IA no estuvo disponible: no bloquea) con p_ia_motivo y p_ia_json (lo que leyó).
 --     Placa: si la IA leyó la serie y no coincide con la del equipo, la toma se RECHAZA aquí (la regla vive solo en este SP).
 --   - Cada captura es un intento nuevo (intento = 1, 2, 3…); la última queda vigente y reemplaza a la anterior. Una toma rechazada se puede
@@ -70,6 +71,13 @@ proc: BEGIN
     DECLARE v_filas    INT DEFAULT 0;
     DECLARE v_vinculado TINYINT DEFAULT 0;
     DECLARE v_motivo_qr VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_foto      TINYINT DEFAULT 0;
+    DECLARE v_cod_leido VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ser_leida VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_cod_norm  VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ser_norm  VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_impreso   TINYINT DEFAULT NULL;
+    DECLARE v_sugerencia VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -113,8 +121,10 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'El microvideo debe durar de 3 a 5 segundos.' AS Mensaje; LEAVE proc;
     END IF;
     IF v_medio = 'qr' THEN
+        -- El QR es una foto de la etiqueta (v_foto) más lo que decodificó la cámara. La intranet y las apps anteriores envían solo el texto
+        SET v_foto = IF(NULLIF(TRIM(IFNULL(p_ruta_archivo, '')), '') IS NULL, 0, 1);
         SET v_qr = UPPER(TRIM(IFNULL(p_qr_texto, '')));
-        IF v_qr = '' OR CHAR_LENGTH(v_qr) > 300 THEN
+        IF (v_qr = '' AND v_foto = 0) OR CHAR_LENGTH(v_qr) > 300 THEN
             SELECT 1 AS IdTipoMensaje, 'El código leído no es válido.' AS Mensaje; LEAVE proc;
         END IF;
     ELSEIF NULLIF(TRIM(IFNULL(p_ruta_archivo, '')), '') IS NULL THEN
@@ -162,16 +172,33 @@ proc: BEGIN
 
     -- Reglas propias de cada evidencia
     IF v_medio = 'qr' THEN
-        SET v_coincide = IF(UPPER(IFNULL(v_serie, '')) = v_qr OR UPPER(IFNULL(v_cod_cli, '')) = v_qr OR UPPER(IFNULL(v_cod_tw, '')) = v_qr
+        -- v_estado / v_motivo / v_json llegan con lo que dijo la IA sobre la foto de la etiqueta (sin foto: 'omitida' y sin datos).
+        -- La IA no decodifica el QR: lee el código o la serie IMPRESOS en la etiqueta. v_impreso = 1 son de este equipo · 0 son otros · NULL no leyó ninguno
+        IF v_foto = 1 AND v_json IS NOT NULL THEN
+            SET v_cod_leido  = LEFT(NULLIF(TRIM(IFNULL(IF(JSON_TYPE(JSON_EXTRACT(v_json, '$.codigo')) = 'STRING', JSON_UNQUOTE(JSON_EXTRACT(v_json, '$.codigo')), NULL), '')), ''), 80);
+            SET v_ser_leida  = LEFT(NULLIF(TRIM(IFNULL(IF(JSON_TYPE(JSON_EXTRACT(v_json, '$.serie')) = 'STRING', JSON_UNQUOTE(JSON_EXTRACT(v_json, '$.serie')), NULL), '')), ''), 80);
+            SET v_sugerencia = LEFT(IF(JSON_TYPE(JSON_EXTRACT(v_json, '$.sugerencia')) = 'STRING', JSON_UNQUOTE(JSON_EXTRACT(v_json, '$.sugerencia')), NULL), 200);
+            SET v_cod_norm = NULLIF(UPPER(REGEXP_REPLACE(IFNULL(v_cod_leido, ''), '[^A-Za-z0-9]', '')), '');
+            SET v_ser_norm = NULLIF(UPPER(REGEXP_REPLACE(IFNULL(v_ser_leida, ''), '[^A-Za-z0-9]', '')), '');
+            IF v_cod_norm IS NOT NULL OR v_ser_norm IS NOT NULL THEN
+                SET v_impreso = IF(IFNULL(v_cod_norm, '-') IN (UPPER(REGEXP_REPLACE(IFNULL(v_cod_tw, ''), '[^A-Za-z0-9]', '')),
+                                                               UPPER(REGEXP_REPLACE(IFNULL(v_cod_cli, ''), '[^A-Za-z0-9]', '')),
+                                                               UPPER(REGEXP_REPLACE(IFNULL(v_serie, ''), '[^A-Za-z0-9]', '')))
+                                   OR IFNULL(v_ser_norm, '-') = UPPER(REGEXP_REPLACE(IFNULL(v_serie, ''), '[^A-Za-z0-9]', '')), 1, 0);
+            END IF;
+        END IF;
+
+        SET v_coincide = IF(v_qr <> '' AND (UPPER(IFNULL(v_serie, '')) = v_qr OR UPPER(IFNULL(v_cod_cli, '')) = v_qr OR UPPER(IFNULL(v_cod_tw, '')) = v_qr
                             OR (CHAR_LENGTH(IFNULL(v_cod_tw, '')) >= 5 AND LOCATE(UPPER(v_cod_tw), v_qr) > 0)
-                            OR (CHAR_LENGTH(IFNULL(v_cod_cli, '')) >= 5 AND LOCATE(UPPER(v_cod_cli), v_qr) > 0), 1, 0);
+                            OR (CHAR_LENGTH(IFNULL(v_cod_cli, '')) >= 5 AND LOCATE(UPPER(v_cod_cli), v_qr) > 0)), 1, 0);
         -- Etiqueta QR de TW (enlace corto q.me-qr.com/… o tw.com.pe/e/…): no trae el código del equipo, así que se reconoce por su clave (SP_NormalizarQrMovil).
-        -- Si ya está vinculada a ESTE equipo, coincide; si no pertenece a nadie, queda vinculada a este equipo (primera lectura); si es de otro, se rechaza.
-        IF v_coincide = 0 THEN
+        -- Si ya está vinculada a ESTE equipo, coincide; si es de otro, se rechaza. Si no pertenece a nadie queda vinculada a este equipo (primera lectura),
+        -- salvo que la IA haya rechazado la foto o haya leído en la etiqueta un código de otro equipo.
+        IF v_coincide = 0 AND v_qr <> '' THEN
             CALL SP_NormalizarQrMovil(p_qr_texto, v_clave);
             IF v_clave IS NOT NULL THEN
                 SELECT q.id_equipo INTO v_vinc_eq FROM equipo_qr q WHERE q.clave = v_clave AND q.eliminado_en IS NULL LIMIT 1;
-                IF v_vinc_eq IS NULL THEN
+                IF v_vinc_eq IS NULL AND NOT (v_foto = 1 AND v_estado = 'rechazada') AND IFNULL(v_impreso, 1) = 1 THEN
                     INSERT IGNORE INTO equipo_qr (id_equipo, clave, texto, creado_por) VALUES (v_id_eq, v_clave, LEFT(TRIM(p_qr_texto), 300), p_id_usuario);
                     SET v_filas = ROW_COUNT();
                     SELECT q.id_equipo INTO v_vinc_eq FROM equipo_qr q WHERE q.clave = v_clave AND q.eliminado_en IS NULL LIMIT 1;
@@ -179,16 +206,31 @@ proc: BEGIN
                 END IF;
                 IF v_vinc_eq = v_id_eq THEN
                     SET v_coincide = 1;
-                ELSE
+                ELSEIF v_vinc_eq IS NOT NULL THEN
                     SELECT COALESCE(NULLIF(ec.codigo_cliente, ''), NULLIF(ec.codigo_tw, ''), ec.num_serie) INTO v_vinc_cod FROM equipo_cliente ec WHERE ec.id_equipo = v_vinc_eq;
                     SET v_motivo_qr = LEFT(CONCAT('Este QR ya pertenece a otro equipo (', IFNULL(v_vinc_cod, 'sin código'), '). Escanea la etiqueta del equipo que estás trabajando.'), 300);
                 END IF;
             END IF;
         END IF;
-        SET v_estado = IF(v_coincide = 1, 'aprobada', 'rechazada');
-        SET v_motivo = IF(v_coincide = 1, NULL, COALESCE(v_motivo_qr, 'El QR leído no corresponde a este equipo. Escanea la etiqueta del equipo que estás trabajando.'));
-        SET v_json = JSON_OBJECT('qr', LEFT(TRIM(p_qr_texto), 300), 'vinculado', v_vinculado = 1);
-        SET p_ruta_archivo = 'qr://leido';
+        -- Lo impreso en la etiqueta también identifica al equipo, siempre que el QR no sea de otro
+        IF v_coincide = 0 AND v_vinc_eq IS NULL AND v_impreso = 1 THEN SET v_coincide = 1; END IF;
+
+        IF v_coincide = 1 THEN
+            SET v_estado = 'aprobada', v_motivo = NULL;
+        ELSEIF v_qr = '' AND v_estado = 'omitida' THEN
+            -- Solo la foto y la IA no estuvo disponible: como las demás evidencias, no bloquea al técnico
+            SET v_coincide = NULL, v_motivo = NULL;
+        ELSE
+            SET v_motivo = LEFT(COALESCE(v_motivo_qr,
+                    IF(v_impreso = 0, CONCAT('El código de la etiqueta (', COALESCE(v_cod_leido, v_ser_leida), ') no corresponde a este equipo.'), NULL),
+                    IF(v_foto = 1 AND v_estado = 'rechazada', v_motivo, NULL),
+                    IF(v_qr = '', 'No se pudo leer el QR ni un código del equipo en la foto. Acércate y enfoca la etiqueta.', NULL),
+                    'El QR leído no corresponde a este equipo. Escanea la etiqueta del equipo que estás trabajando.'), 300);
+            SET v_estado = 'rechazada';
+        END IF;
+        SET v_json = JSON_OBJECT('qr', NULLIF(LEFT(TRIM(IFNULL(p_qr_texto, '')), 300), ''), 'vinculado', v_vinculado = 1,
+                                 'codigoLeido', v_cod_leido, 'serie', v_ser_leida, 'sugerencia', v_sugerencia);
+        IF v_foto = 0 THEN SET p_ruta_archivo = 'qr://leido'; END IF;
     ELSEIF p_codigo = 'placa' AND v_estado = 'aprobada' AND v_json IS NOT NULL THEN
         SET v_serie_ia = NULLIF(UPPER(REGEXP_REPLACE(IFNULL(JSON_UNQUOTE(JSON_EXTRACT(v_json, '$.serie')), ''), '[^A-Za-z0-9]', '')), '');
         IF v_serie_ia IS NOT NULL AND v_serie IS NOT NULL THEN
@@ -228,7 +270,7 @@ proc: BEGIN
 
     SELECT 2 AS IdTipoMensaje,
            CASE WHEN v_medio = 'qr' AND v_estado = 'aprobada' THEN IF(v_vinculado = 1, 'QR leído y vinculado a este equipo.', 'QR del equipo leído.')
-                WHEN v_medio = 'qr' THEN 'El QR no corresponde a este equipo.'
+                WHEN v_medio = 'qr' AND v_estado = 'rechazada' THEN 'El QR no corresponde a este equipo.'
                 WHEN p_codigo = 'adicional' THEN 'Foto adicional guardada.'
                 ELSE CASE v_estado WHEN 'aprobada' THEN 'Evidencia guardada y validada por la IA.'
                          WHEN 'omitida'  THEN 'Evidencia guardada (la IA no estuvo disponible para validarla).'

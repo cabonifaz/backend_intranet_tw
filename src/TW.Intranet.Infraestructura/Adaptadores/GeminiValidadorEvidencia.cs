@@ -48,6 +48,7 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
             ["firmaVisible"]     = Tipo("BOOLEAN", true),
             ["displayDetectado"] = Tipo("BOOLEAN", true),
             ["lectura"]          = Tipo("STRING", true),
+            ["codigo"]           = Tipo("STRING", true),
         }),
     }, ["aprobada"]);
 
@@ -76,6 +77,10 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
                    + "Llena datos.legibilidad (BUENA, REGULAR o MALA), datos.hojaCompleta y datos.firmaVisible.",
         "encendido" => "Evidencia: CUADRO DE UN MICROVIDEO DEL ENCENDIDO del equipo. Aprueba si se ve el display o indicador de la balanza encendido. "
                      + "Llena datos.displayDetectado (true/false) y datos.lectura con lo que muestra el display (por ejemplo \"0 kg\") si se lee.",
+        "qr" => "Evidencia: ETIQUETA QR del equipo. Referencia aprobada: acercamiento a la etiqueta adhesiva con su código QR completo, pegada en el equipo. "
+              + "Aprueba si se ve la etiqueta con el código QR, nítida y sin cortes. Rechaza si no hay ningún código QR, si está tapado, cortado o desenfocado. "
+              + "No intentes decodificar el QR. Llena datos.codigo solo con el código de identificación del EQUIPO que esté impreso en texto en la etiqueta, y datos.serie solo si el número de serie está impreso; "
+              + "ignora direcciones web, teléfonos y el nombre de la empresa. Si no hay un código o una serie escritos, déjalos en null.",
         _ => "Evidencia fotográfica del equipo: aprueba si es nítida y muestra el equipo.",
     };
 

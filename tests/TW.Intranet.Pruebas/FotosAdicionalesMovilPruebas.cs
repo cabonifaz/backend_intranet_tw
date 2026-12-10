@@ -206,6 +206,44 @@ public class FotosAdicionalesMovilPruebas
     }
 
     [Fact]
+    public async Task El_qr_con_foto_pasa_por_la_ia_y_guarda_el_archivo()
+    {
+        var (caso, repo, ia, almacen) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("qr"), foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(1, ia.Llamadas);
+        Assert.NotNull(repo.Registrado!.Value.Ruta);
+        Assert.Single(almacen.Archivos);
+    }
+
+    [Fact]
+    public async Task El_qr_solo_con_texto_se_registra_sin_archivo_ni_ia()
+    {
+        var (caso, repo, ia, almacen) = Armar();
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("qr") with { QrTexto = "ABC-123" }, null, 0, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(0, ia.Llamadas);
+        Assert.Null(repo.Registrado!.Value.Ruta);
+        Assert.Empty(almacen.Archivos);
+    }
+
+    [Fact]
+    public async Task El_qr_sin_foto_ni_texto_se_rechaza()
+    {
+        var (caso, repo, _, _) = Armar();
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("qr"), null, 0, null, 0);
+
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Registrado);
+    }
+
+    [Fact]
     public async Task Comentar_vacio_borra_el_comentario_y_devuelve_el_panel()
     {
         var repo = new EvidenciasRepoFalso();

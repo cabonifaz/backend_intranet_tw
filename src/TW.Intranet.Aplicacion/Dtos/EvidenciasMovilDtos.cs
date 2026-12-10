@@ -63,7 +63,9 @@ public record EvidenciaMovilDto(
     DateTime?    RecibidaEn = null,
     int          RetrasoSeg = 0,
     // Comentario opcional que el técnico escribió en la foto (hasta 200 caracteres).
-    string?      Comentario = null);
+    string?      Comentario = null,
+    // La toma tiene un archivo que mostrar (una lectura de QR sin foto no lo tiene).
+    bool         TieneFoto = false);
 
 /// <summary>Una foto adicional (extra opcional del servicio): no cuenta en las 9 ni pasa por la IA. Numero = 1, 2, 3… Hora de Lima.</summary>
 public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn, string? Comentario = null);

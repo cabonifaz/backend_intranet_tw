@@ -94,7 +94,9 @@ proc: BEGIN
            IF(ed.id_envio IS NULL, 0, 1) AS enviada_tarde,
            IF(ed.id_envio IS NULL, NULL, CONVERT_TZ(ed.recibido_utc, '+00:00', '-05:00')) AS recibida_en,
            IF(ed.id_envio IS NULL, 0, ed.retraso_seg) AS retraso_seg,
-           f.descripcion AS comentario
+           f.descripcion AS comentario,
+           -- Las lecturas de QR sin foto (intranet y apps anteriores) quedan como 'qr://leido'
+           IF(f.id_evidencia IS NOT NULL AND f.url_archivo NOT LIKE 'qr://%', 1, 0) AS tiene_foto
     FROM   tmp_cat_evid c
     LEFT JOIN evidencia_fotografica f
            ON f.id_evidencia = (SELECT MAX(f2.id_evidencia) FROM evidencia_fotografica f2

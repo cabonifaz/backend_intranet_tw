@@ -46,7 +46,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         if (d.Latitud is { } la && (la is < -90m or > 90m) || d.Longitud is { } lo && (lo is < -180m or > 180m)) return "La ubicación GPS no es válida.";
         if (d.Precision is < 0m or > 5000m) return "La precisión del GPS no es válida.";
         if (codigo == "encendido" && (d.DuracionSeg is null || d.DuracionSeg < 2.5m || d.DuracionSeg > 5.5m)) return "El microvideo debe durar de 3 a 5 segundos.";
-        if (codigo == "qr" && (EntradaObjetivosMovil.Limpiar(d.QrTexto) is not { Length: <= 300 })) return "El código leído no es válido.";
+        if (codigo == "qr" && EntradaObjetivosMovil.Limpiar(d.QrTexto) is { Length: > 300 }) return "El código leído no es válido.";
         if (EntradaObjetivosMovil.Limpiar(d.Comentario) is { Length: > ComentarEvidenciaMovilCasoDeUso.MaxComentario })
             return $"El comentario puede tener hasta {ComentarEvidenciaMovilCasoDeUso.MaxComentario} caracteres.";
         return null;
@@ -71,6 +71,10 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         var codigo = d!.Codigo!.Trim().ToLowerInvariant();
         var qr = codigo == "qr";
         var video = codigo == "encendido";
+        // El QR es una foto de la etiqueta más lo que decodificó la cámara; la intranet y las apps anteriores envían solo el texto
+        var textoQr = qr ? EntradaObjetivosMovil.Limpiar(d.QrTexto) : null;
+        var conArchivo = !qr || (archivo is not null && tamanoArchivo > 0);
+        if (!conArchivo && textoQr is null) return new(1, "El código leído no es válido.");
 
         // Acceso y datos del equipo antes de gastar IA (el SP vuelve a validar todo al guardar)
         var panel = await repositorio.ObtenerAsync(idUsuario, idOs, idOsEquipo, ct);
@@ -80,7 +84,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
 
         string? rutaArchivo = null, rutaCuadro = null;
         var ia0 = new ResultadoValidacionEvidenciaIa("omitida", null, null);
-        if (!qr)
+        if (conArchivo)
         {
             // Foto JPEG de la cámara; en el encendido, un MP4 más el cuadro (JPEG) que analiza la IA
             var principal = await LeerAsync(archivo, tamanoArchivo, video ? TamanoMaximoVideoBytes : TamanoMaximoFotoBytes, video ? "el video" : "la foto", ct);
@@ -116,7 +120,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         }
 
         var r = await repositorio.RegistrarAsync(idUsuario, idOs, idOsEquipo, codigo, codigo == "informe" ? d.Pagina : 1, rutaArchivo, rutaCuadro, video ? d.DuracionSeg : null,
-            d.Latitud, d.Longitud, d.Precision, d.CapturadoUtc, qr ? EntradaObjetivosMovil.Limpiar(d.QrTexto) : null, ia0, ct);
+            d.Latitud, d.Longitud, d.Precision, d.CapturadoUtc, textoQr, ia0, ct);
 
         // Si el SP no la registró no deben quedar archivos huérfanos
         if (r.IdTipoMensaje != 2)
@@ -125,7 +129,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
             if (rutaCuadro is not null) await almacen.EliminarAsync(rutaCuadro, CancellationToken.None);
         }
         // Comentario escrito sin señal: llega junto con la foto. Si no se pudiera guardar, la foto ya quedó registrada y se avisa.
-        else if (!qr && r.Datos is not null && EntradaObjetivosMovil.Limpiar(d.Comentario) is { } comentario)
+        else if (conArchivo && r.Datos is not null && EntradaObjetivosMovil.Limpiar(d.Comentario) is { } comentario)
         {
             var c = await repositorio.ComentarAsync(idUsuario, idOs, idOsEquipo, r.Datos.IdEvidencia, comentario, ct);
             if (c.IdTipoMensaje != 2)
