@@ -49,6 +49,8 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
             ["displayDetectado"] = Tipo("BOOLEAN", true),
             ["lectura"]          = Tipo("STRING", true),
             ["codigo"]           = Tipo("STRING", true),
+            ["mismaBalanza"]     = Enumeracion("SI", "NO", "NO_SE"),
+            ["diferencia"]       = Tipo("STRING", true),
         }),
     }, ["aprobada"]);
 
@@ -84,15 +86,23 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
         _ => "Evidencia fotográfica del equipo: aprueba si es nítida y muestra el equipo.",
     };
 
+    private const string PedidoMismaBalanza =
+        "VERIFICACIÓN DE LA MISMA BALANZA. La PRIMERA imagen es la foto INICIAL del equipo con el que empezó el trabajo; la SEGUNDA es la toma que debes validar. "
+        + "Además de validar la segunda, compara el equipo de ambas y llena datos.mismaBalanza: "
+        + "NO solo si se ve con claridad que es otro equipo (distinta forma o tamaño del plato o plataforma, otro color o material de la carcasa, otro indicador o display, otra marca o modelo); "
+        + "SI si es la misma; NO_SE si la toma no permite compararlo (acercamiento al interior, equipo desarmado o encuadre parcial). "
+        + "Cambios propios del trabajo NO son diferencias: tapa o plato retirados, limpieza, pesas encima, cambio de lugar, de ángulo, de fondo o de luz. "
+        + "Si es NO, escribe en datos.diferencia en una oración corta en español qué se ve distinto.";
+
     public async Task<ResultadoValidacionEvidenciaIa> ValidarAsync(SolicitudValidacionEvidenciaIa s, CancellationToken ct)
     {
         if (!Disponible) return new("omitida", "La IA no está configurada.", null);
 
-        var partes = new JsonArray
-        {
-            new JsonObject { ["inlineData"] = new JsonObject { ["mimeType"] = "image/jpeg", ["data"] = Convert.ToBase64String(s.Imagen) } },
-            new JsonObject { ["text"] = Pedido(s) },
-        };
+        static JsonObject Imagen(byte[] jpeg) => new() { ["inlineData"] = new JsonObject { ["mimeType"] = "image/jpeg", ["data"] = Convert.ToBase64String(jpeg) } };
+        var partes = new JsonArray();
+        if (s.Referencia is not null) partes.Add(Imagen(s.Referencia));
+        partes.Add(Imagen(s.Imagen));
+        partes.Add(new JsonObject { ["text"] = s.Referencia is null ? Pedido(s) : $"{PedidoMismaBalanza}\n\n{Pedido(s)}" });
 
         var (salida, error) = await GenerarAsync(Instruccion, partes, Esquema(), ct);
         if (error is not null) return new("omitida", error, null);
@@ -108,6 +118,14 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
             var motivo = Recortar(Cadena(j, "motivo"), 280);
             if (!aprobada && motivo is null)
                 motivo = s.Codigo == "encendido" ? "No se detectó el display. Acércate y enfoca la pantalla del equipo." : "La IA no pudo validar la toma.";
+
+            // Otra balanza: la toma se rechaza (se puede repetir o forzar). El texto inicial lo reconoce SP_ForzarEvidenciaMovil
+            if (s.Referencia is not null && datos is not null && Cadena(datos, "mismaBalanza") == "NO")
+            {
+                aprobada = false;
+                var diferencia = Cadena(datos, "diferencia");
+                motivo = Recortar($"No parece la misma balanza de la foto Inicial{(string.IsNullOrWhiteSpace(diferencia) ? "." : $": {diferencia}")}", 280);
+            }
 
             var extra = new JsonObject { ["sugerencia"] = Recortar(Cadena(j, "sugerencia"), 200) };
             if (datos is not null) foreach (var (k, v) in datos.ToList()) { datos.Remove(k); extra[k] = v; }

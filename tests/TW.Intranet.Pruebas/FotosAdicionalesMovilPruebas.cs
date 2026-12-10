@@ -11,6 +11,8 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
     public int Llamadas { get; private set; }
     public (string Codigo, int Pagina, string? Ruta, string IaEstado)? Registrado { get; private set; }
     public long? Quitada { get; private set; }
+    /// <summary>Ruta de la foto Inicial ya registrada (null = el equipo todavía no la tiene).</summary>
+    public string? RutaInicial { get; set; }
     public (long IdEvidencia, string? Texto)? Comentado { get; private set; }
     public bool FallaComentario { get; set; }
 
@@ -23,7 +25,8 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
 
     private RespuestaDto<EvidenciasMovilDto> Panel() => new(2, "OK", new EvidenciasMovilDto(
         new CabeceraEvidenciasMovilDto(1, 2, "OS-000003", "Balanza", 1, null, null, null, null, null, null, "en_ejecucion", PuedeRegistrar, null, 9, 0, 0, 0, 2, false),
-        [], []));
+        RutaInicial is null ? [] : [new EvidenciaMovilDto(2, "inicial", "Inicial", "", true, "foto", "aprobada", 10, 1, false, null, 1, null, null, null, null, 0, null, null, false)],
+        []));
 
     public Task<RespuestaDto<EvidenciasMovilDto>> ObtenerAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false) => Task.FromResult(Panel());
 
@@ -43,14 +46,20 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
     { Llamadas++; Quitada = idEvidencia; return Task.FromResult(new RespuestaDto<object>(2, "Foto adicional quitada.")); }
 
     public Task<RespuestaDto<ArchivoEvidenciaMovilDto>> ObtenerArchivoAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct)
-    { Llamadas++; return Task.FromResult(new RespuestaDto<ArchivoEvidenciaMovilDto>(1, "No")); }
+    {
+        Llamadas++;
+        return Task.FromResult(RutaInicial is null
+            ? new RespuestaDto<ArchivoEvidenciaMovilDto>(1, "No")
+            : new RespuestaDto<ArchivoEvidenciaMovilDto>(2, "OK", new ArchivoEvidenciaMovilDto(RutaInicial, null, false)));
+    }
 }
 
 internal sealed class ValidadorIaFalso : IValidadorEvidenciaIa
 {
     public int Llamadas { get; private set; }
+    public SolicitudValidacionEvidenciaIa? Ultima { get; private set; }
     public Task<ResultadoValidacionEvidenciaIa> ValidarAsync(SolicitudValidacionEvidenciaIa solicitud, CancellationToken ct)
-    { Llamadas++; return Task.FromResult(new ResultadoValidacionEvidenciaIa("aprobada", null, null)); }
+    { Llamadas++; Ultima = solicitud; return Task.FromResult(new ResultadoValidacionEvidenciaIa("aprobada", null, null)); }
 }
 
 /// <summary>Fotos adicionales del Registro fotográfico: extras opcionales, sin IA y fuera de las 9 del panel.</summary>
@@ -108,6 +117,35 @@ public class FotosAdicionalesMovilPruebas
 
         Assert.Equal(1, ia.Llamadas);
         Assert.Equal("aprobada", repo.Registrado!.Value.IaEstado);
+    }
+
+    [Theory]
+    [InlineData("final", true)]
+    [InlineData("desmontaje", true)]
+    [InlineData("placa", false)]
+    [InlineData("informe", false)]
+    public async Task La_ia_compara_con_la_foto_inicial_solo_las_tomas_del_equipo(string codigo, bool compara)
+    {
+        var (caso, repo, ia, almacen) = Armar();
+        repo.RutaInicial = "evidencias/1/2/inicial.jpg";
+        await almacen.GuardarAsync(repo.RutaInicial, new MemoryStream(Jpeg), CancellationToken.None);
+        await using var foto = new MemoryStream(Jpeg);
+
+        await caso.EjecutarAsync(5, 1, 2, Captura(codigo), foto, foto.Length, null, 0);
+
+        Assert.Equal(compara, ia.Ultima!.Referencia is not null);
+    }
+
+    [Fact]
+    public async Task Sin_foto_inicial_no_se_compara_y_no_se_bloquea()
+    {
+        var (caso, repo, ia, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        await caso.EjecutarAsync(5, 1, 2, Captura("final"), foto, foto.Length, null, 0);
+
+        Assert.Null(ia.Ultima!.Referencia);
+        Assert.Equal("final", repo.Registrado!.Value.Codigo);
     }
 
     [Fact]

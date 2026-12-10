@@ -102,7 +102,9 @@ public record ResultadoForzarEvidenciaMovilDto(long IdEvidencia, DateTime? Forza
 public record ArchivoEvidenciaMovilDto(string Ruta, string? RutaCuadro, bool EsVideo);
 
 /// <summary>Lo que la IA necesita para validar una captura (la imagen ya es JPEG; para un video es un cuadro de la grabación).</summary>
-public record SolicitudValidacionEvidenciaIa(string Codigo, byte[] Imagen, string? Marca, string? Modelo, string? NumeroSerie);
+public record SolicitudValidacionEvidenciaIa(string Codigo, byte[] Imagen, string? Marca, string? Modelo, string? NumeroSerie,
+    /// <summary>Foto Inicial del equipo: si viene, la IA verifica además que la toma sea de la misma balanza.</summary>
+    byte[]? Referencia = null);
 
 /// <summary>Estado: aprobada | rechazada | omitida (la IA no estuvo disponible: no bloquea al técnico). DatosJson = lo que leyó, o null.</summary>
 public record ResultadoValidacionEvidenciaIa(string Estado, string? Motivo, string? DatosJson);

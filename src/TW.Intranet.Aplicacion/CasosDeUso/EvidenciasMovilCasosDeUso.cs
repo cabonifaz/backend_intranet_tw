@@ -29,6 +29,8 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
     public const long TamanoMaximoVideoBytes = 15 * 1024 * 1024;
     /// <summary>Código de las fotos adicionales: extras opcionales del servicio (sin tope por equipo), sin IA y fuera de las 9 del panel.</summary>
     public const string CodigoAdicional = "adicional";
+    /// <summary>Tomas del equipo posteriores a la Inicial: la IA comprueba que siga siendo la misma balanza.</summary>
+    public static readonly IReadOnlySet<string> CodigosMismaBalanza = new HashSet<string> { "encendido", "desmontaje", "abierto", "prueba", "final" };
     public static readonly IReadOnlySet<string> Codigos = new HashSet<string>
         { "placa", "inicial", "encendido", "desmontaje", "abierto", "prueba", "final", "informe", "qr", CodigoAdicional };
 
@@ -61,6 +63,19 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         if (m.Length == 0) return (null, $"{char.ToUpper(que[0])}{que[1..]} está vacío.");
         if (m.Length > maximo) return (null, $"{char.ToUpper(que[0])}{que[1..]} no puede superar los {maximo / 1024 / 1024} MB.");
         return (m.ToArray(), null);
+    }
+
+    /// <summary>La foto Inicial vigente del equipo; null si todavía no hay o no se puede leer (entonces no se compara: no bloquea al técnico).</summary>
+    private async Task<byte[]?> LeerReferenciaAsync(long idUsuario, long idOs, long idOsEquipo, EvidenciasMovilDto panel, CancellationToken ct)
+    {
+        var inicial = panel.Evidencias.FirstOrDefault(e => e.Codigo == "inicial" && e.IdEvidencia is not null);
+        if (inicial is null) return null;
+        var r = await repositorio.ObtenerArchivoAsync(idUsuario, idOs, idOsEquipo, inicial.IdEvidencia!.Value, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return null;
+        await using var s = await almacen.AbrirLecturaAsync(r.Datos.Ruta, ct);
+        if (s is null) return null;
+        var (bytes, _) = await LeerAsync(s, 1, TamanoMaximoFotoBytes, "la foto inicial", ct);
+        return bytes;
     }
 
     public async Task<RespuestaDto<ResultadoEvidenciaMovilDto>> EjecutarAsync(
@@ -114,7 +129,8 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
             // Las fotos adicionales son extras del servicio: no se validan con IA (quedan "omitida")
             if (codigo != CodigoAdicional)
             {
-                try { ia0 = await ia.ValidarAsync(new SolicitudValidacionEvidenciaIa(codigo, imagen, cab.Marca, cab.Modelo, cab.NumeroSerie), ct); }
+                var referencia = CodigosMismaBalanza.Contains(codigo) ? await LeerReferenciaAsync(idUsuario, idOs, idOsEquipo, panel.Datos, ct) : null;
+                try { ia0 = await ia.ValidarAsync(new SolicitudValidacionEvidenciaIa(codigo, imagen, cab.Marca, cab.Modelo, cab.NumeroSerie, referencia), ct); }
                 catch (Exception) when (!ct.IsCancellationRequested) { ia0 = new("omitida", "La IA no estuvo disponible.", null); }
             }
         }

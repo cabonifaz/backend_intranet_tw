@@ -125,10 +125,19 @@ proc: BEGIN
             p_id_usuario, NOW(),
             JSON_OBJECT('id_evidencia', p_id_evidencia, 'codigo', v_codigo, 'intentos', v_intento, 'motivo', v_motivo, 'motivo_ia', v_motivo_ia));
 
+    -- Otra balanza (verificación de la IA contra la foto Inicial): queda además en las observaciones del equipo
+    IF v_motivo_ia LIKE 'No parece la misma balanza%' THEN
+        INSERT INTO os_equipo_observacion (id_os, id_equipo, id_usuario, texto, fecha_utc)
+        VALUES (p_id_os, v_id_eq, p_id_usuario,
+                LEFT(CONCAT('Verificación de balanza (evidencia «', v_codigo, '» aceptada a la fuerza): ', v_motivo_ia, ' Motivo del técnico: ', v_motivo), 1000),
+                v_forzada);
+    END IF;
+
     -- Visible para Jefatura: aviso al encargado del área (si no hay, a los administradores)
     CALL SP_ContactoEncargadoEnsayoMovil(p_id_os, v_area, v_id_enc, v_nom_enc, v_car_enc, v_tel_enc);
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_tec FROM usuario u WHERE u.id_usuario = p_id_usuario LIMIT 1;
-    SET v_texto = LEFT(CONCAT(v_nombre_tec, ' aceptó a la fuerza la evidencia «', v_codigo, '» de ', v_nombre, ' (', v_num_os, '), rechazada por la IA. Motivo: ', v_motivo), 500);
+    SET v_texto = LEFT(CONCAT(v_nombre_tec, ' aceptó a la fuerza la evidencia «', v_codigo, '» de ', v_nombre, ' (', v_num_os, '), rechazada por la IA',
+                        IF(v_motivo_ia LIKE 'No parece la misma balanza%', ' porque no parece la misma balanza', ''), '. Motivo: ', v_motivo), 500);
     -- Regla Área + Rol (SP_ArmarAprobadoresOsMovil): ven y reciben el aviso las áreas que ven todo y el Supervisor del área de la OS
     CALL SP_ArmarAprobadoresOsMovil(p_id_os);
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
