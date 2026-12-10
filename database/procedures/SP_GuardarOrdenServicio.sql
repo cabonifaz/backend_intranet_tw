@@ -4,7 +4,7 @@
 --   Supervisor y administrador (con os_guardar) editan directamente, sin solicitud (queda en la auditoría como edición directa).
 --   p_id_os = 0: crea la orden desde la propuesta aceptada p_id_propuesta. Una propuesta puede ejecutarse en varias
 --     OS/OM (los equipos se dividen en lotes) mientras le queden equipos cotizados sin OS/OM activa.
---   p_datos: { idContacto, idTipoServicio (TIPO_SERVICIO, para la matriz SSOMA; opcional por ahora; si no viene, 1 = Mantenimiento Preventivo), fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
+--   p_datos: { idContacto, idTipoServicio (TIPO_SERVICIO, para la matriz SSOMA; opcional; si no viene se deduce de los suministros de los conceptos (Obs 4) y, si ninguno tiene tipo, 1 = Mantenimiento Preventivo), fechaProgramadaDesde, fechaProgramadaHasta (solo OS, AAAA-MM-DD), observaciones,
 --              certRazonSocial, certRuc, certDireccion, certContacto (OS y OM desde #4485; editables solo si es tercerizado;
 --              obligatorios solo en OM) }
 --   p_conceptos: [{ idSuministro, alcance?, idOsConcepto?, idItem? }]  (idItem = línea de la propuesta, #4435)  suministros de clase servicio, sin precios, en orden. Se
@@ -65,6 +65,7 @@ proc: BEGIN
     DECLARE v_eq_cot     INT DEFAULT 0;
     DECLARE v_eq_pend    INT DEFAULT 0;
     DECLARE v_tipo_serv  INT DEFAULT NULL;
+    DECLARE v_tipo_deriv INT DEFAULT NULL;
     DECLARE v_eq_total   INT DEFAULT 0;
     DECLARE v_eq_usados  INT DEFAULT 0;
 
@@ -294,6 +295,16 @@ proc: BEGIN
 
     SELECT COUNT(*) INTO v_n_conc FROM tmp_os_g_conc;
     SELECT COUNT(*) INTO v_n_eq   FROM tmp_os_g_eq;
+
+    -- Obs 4 (10/12/2026) Tipo de servicio automático desde los conceptos (suministro_tipo_servicio, #4482): si todos apuntan a
+    -- un solo tipo, ese; si hay varios, el que más conceptos cubre (empate: el del primer concepto). Provisional hasta que el
+    -- cliente confirme la regla para propuestas con varios tipos. Solo se usa si el front no envía idTipoServicio.
+    SELECT st.id_tipo_servicio INTO v_tipo_deriv
+    FROM   tmp_os_g_conc t
+    JOIN   suministro_tipo_servicio st ON st.id_suministro = t.id_suministro
+    GROUP BY st.id_tipo_servicio
+    ORDER BY COUNT(DISTINCT t.pos) DESC, MIN(t.pos), st.id_tipo_servicio
+    LIMIT 1;
     SELECT COUNT(*) INTO v_n_rel  FROM tmp_os_g_rel;
 
     -- #4484 (08/12/2026) Reemplazo 1↔1: la orden puede cambiar equipos de la propuesta por otros, pero no superar el total
@@ -376,7 +387,7 @@ proc: BEGIN
         SELECT v_numero, v_tipo, FN_ExpedienteDePropuesta(p.id_propuesta), p.id_propuesta, p.id_requerimiento, p.id_cliente,
                p.id_sede, v_contacto, v_resp, 'emitida', v_desde, v_hasta, v_obs, v_tercero,
                v_c_razon, v_c_ruc, v_c_dir, v_c_cont, 0, NOW(), p_id_usuario, NOW(), NOW(), p_id_usuario,
-               IFNULL(v_tipo_serv, 1)  -- Workaround demo 03/12/2026: sin tipo → 1 (Mantenimiento Preventivo)
+               COALESCE(v_tipo_serv, v_tipo_deriv, 1)  -- front → conceptos (Obs 4) → 1 Mantenimiento Preventivo (workaround demo 03/12)
         FROM propuesta_comercial p WHERE p.id_propuesta = v_id_prop;
         SET v_id_os = LAST_INSERT_ID();
     ELSE
@@ -389,7 +400,7 @@ proc: BEGIN
             cert_ruc               = v_c_ruc,
             cert_direccion         = v_c_dir,
             cert_contacto          = v_c_cont,
-            id_tipo_servicio       = COALESCE(v_tipo_serv, id_tipo_servicio, 1),  -- Workaround demo: 1 = Mantenimiento Preventivo
+            id_tipo_servicio       = COALESCE(v_tipo_serv, id_tipo_servicio, v_tipo_deriv, 1),  -- conserva el que tenía; si no, conceptos → 1
             id_expediente          = IFNULL(id_expediente, FN_ExpedienteDePropuesta(v_id_prop)),
             estado                 = IF(estado = 'borrador', 'emitida', estado),
             fecha_emision          = IFNULL(fecha_emision, NOW()),
