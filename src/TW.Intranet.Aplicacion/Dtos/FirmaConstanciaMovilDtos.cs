@@ -41,7 +41,9 @@ public record CabeceraConstanciaMovilDto(
     long IdOs, string NumeroOs, string? Cliente, string? Direccion, string? ContactoNombre, string? ContactoCargo, string? ContactoTelefono, string? ContactoCorreo,
     string? NumeroRq, string? Fecha, int Informes, int Completos, int Firmados, int Responsables, int Resueltos,
     string? Modo, string? Firmante, DateTime? FirmadoEn, JsonElement? Trazos, bool TieneFoto, bool Firmada, DateTime? GeneradaEn, DateTime? CerradaEn,
-    string EnvioEstado, string? EnvioDestino, DateTime? EnvioEn, string? EnvioDetalle, bool PuedeGenerar, bool EnvioActivo);
+    string EnvioEstado, string? EnvioDestino, DateTime? EnvioEn, string? EnvioDetalle, bool PuedeGenerar, bool EnvioActivo,
+    // El cliente tiene un link o QR de conformidad vigente
+    bool EnlaceEnviado = false);
 
 public record EquipoConstanciaMovilDto(
     string? Equipo, string? Marca, string? Modelo, string? Serie, string? Capacidad, string? D, string? E, string? Ubicacion, string? Codigo, string? Procedencia, string? Certificado);
