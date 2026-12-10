@@ -274,6 +274,8 @@ proc: BEGIN
                                OR p.carga IS NULL OR p.carga <= 0 OR p.carga > 100000000 OR p.ind IS NULL OR p.ind < 0 OR p.ind > 100000000
                                OR (p.posicion IS NOT NULL AND (p.posicion < 1 OR p.posicion > 9))) > 0 THEN
         SET v_err = 'Revisa la prueba de cada falla: tipo válido, carga L mayor que 0 e indicación I digitada.';
+    ELSEIF v_h_fal = 1 AND v_e > 0 AND v_e = TRUNCATE(v_e, 0) AND (SELECT COUNT(*) FROM tmp_cab_pru p WHERE p.ind <> TRUNCATE(p.ind, 0)) > 0 THEN
+        SET v_err = 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.';
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM (SELECT p.falla FROM tmp_cab_pru p GROUP BY p.falla HAVING COUNT(*) > 12) x) > 0 THEN
         SET v_err = 'Una falla admite hasta 12 lecturas de prueba.';
     ELSEIF v_h_fal = 1 THEN

@@ -5,6 +5,7 @@
 --   - Acceso (SP_ContextoEnsayoMovil): OS del técnico, llegada registrada (Hard Stop), equipo EN EJECUCIÓN y variables ambientales guardadas (HU-09).
 --   - p_json = {"pesaje":[{"carga":10000,"indicacion":10005}], "excentricidad":[{"carga":26000,"lecturas":[26000,26004,null,…]}]}. Se puede guardar
 --     incompleto (borrador); cada guardado REEMPLAZA las lecturas del técnico de ese informe.
+--   - La indicación I admite decimales solo si la división de verificación e los tiene.
 --   - Excentricidad: posiciones por forma del plato (rectangular y circular 5, triangular 4); la lectura 1 es el centro.
 --   - Error crítico = una lectura fuera del EMP. Se puede guardar igual (borrador); para FINALIZAR hay que corregirlo o aceptarlo con un motivo (3 a 300
 --     caracteres, "Guardar de todas formas"): el motivo se guarda, el ensayo queda marcado con error en el informe y se avisa al encargado del área.
@@ -145,6 +146,14 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje,
                IF(v_n = 0, 'No hay lecturas para guardar.',
                   'Revisa las lecturas: cada carga debe ser mayor que 0, las indicaciones no pueden ser negativas y no se aceptan más de 12 cargas de pesaje, 10 de excentricidad ni posiciones fuera del plato.') AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    -- Con e entera la indicación I es un número entero; con e decimal admite decimales
+    IF v_e = TRUNCATE(v_e, 0) AND (SELECT COUNT(*) FROM tmp_ens_filas WHERE ind <> TRUNCATE(ind, 0)) > 0 THEN
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
+        SELECT 1 AS IdTipoMensaje, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.' AS Mensaje;
         LEAVE proc;
     END IF;
 
