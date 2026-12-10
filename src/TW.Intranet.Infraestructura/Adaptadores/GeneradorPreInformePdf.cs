@@ -136,7 +136,7 @@ public class GeneradorPreInformePdf : IGeneradorPreInformePdf
                             s.Item().Border(1).BorderColor(Borde).Padding(6).Column(fc =>
                             {
                                 fc.Spacing(3);
-                                fc.Item().Text($"{n}. {Texto(f.ClasificacionNombre ?? f.Clasificacion)} · {Texto(f.ComponenteNombre ?? f.Componente)} — Severidad {Severidad(f.Severidad)}").Bold();
+                                fc.Item().Text($"{n}. {Texto(f.ClasificacionNombre ?? f.Clasificacion)} — Severidad {Severidad(f.Severidad)}").Bold();
                                 fc.Item().Text(Texto(f.Descripcion));
                                 if (f.Fotos.Count > 0) fc.Item().Text($"Fotos de la falla: {f.Fotos.Count}").FontColor(Gris).FontSize(8.5f);
                                 if (f.Pruebas.Count > 0)

@@ -120,7 +120,7 @@ proc: BEGIN
     ORDER BY r.orden, r.id_recomendacion;
 
     -- 5. Fallas
-    SELECT o.id_observacion, o.codigo, o.orden, o.clasificacion, o.componente, o.titulo AS componente_nombre, o.detalle_extra AS clasificacion_nombre,
+    SELECT o.id_observacion, o.codigo, o.orden, o.clasificacion, o.componente, IF(o.componente IS NULL, NULL, o.titulo) AS componente_nombre, o.detalle_extra AS clasificacion_nombre,
            o.descripcion, o.nivel_afectacion
     FROM   informe_observacion o
     WHERE  o.id_informe = v_informe AND o.origen = 'tecnico' AND o.eliminado_en IS NULL
