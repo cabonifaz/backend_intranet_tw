@@ -1,12 +1,13 @@
 using System.Globalization;
 using QuestPDF.Fluent;
+using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 using TW.Intranet.Aplicacion.Dtos;
 
 namespace TW.Intranet.Infraestructura.Adaptadores;
 
 /// <summary>
-/// La HOJA de la cabecera del informe (primera página de los PDF de la app), con el diseño según el trabajo del equipo:
+/// La HOJA de la cabecera del informe (la única página de los PDF de la app), con el diseño según el trabajo del equipo:
 ///   - "mantenimiento" → Informe de Mantenimiento y Ajuste (checklist del servicio con su descripción complementaria).
 ///   - "servicio"      → Informe de Servicio (motivo de intervención, detalle libre, dibujo).
 /// Con enBlanco = true (formato de campo) lo que se registra durante el trabajo sale vacío para escribirlo a mano.
@@ -21,6 +22,17 @@ public static class HojaCabeceraPdf
     private const int CargasPorTabla = 5;
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private static readonly byte[] Logo = LeerLogo();
+
+    private static byte[] LeerLogo()
+    {
+        using var origen = typeof(HojaCabeceraPdf).Assembly.GetManifestResourceStream("logo-total-weight.png")
+            ?? throw new InvalidOperationException("Falta el recurso del logo.");
+        using var memoria = new MemoryStream();
+        origen.CopyTo(memoria);
+        return memoria.ToArray();
+    }
 
     public static bool EsMantenimiento(DatosInformeMovilDto d) => d.Formato == "mantenimiento";
 
@@ -50,15 +62,11 @@ public static class HojaCabeceraPdf
     private static string Unir(params string?[] partes) => string.Join(" / ", partes.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
     private static string FechaCorta(string? f) => DateTime.TryParse(f, Inv, DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy", Inv) : f ?? "";
 
-    /// <summary>Encabezado de todas las páginas: marca, título de la hoja y estado del documento.</summary>
+    /// <summary>Encabezado de la hoja: logo, título y estado del documento.</summary>
     public static void Encabezado(IContainer contenedor, DatosInformeMovilDto d, string marca) =>
         contenedor.PaddingBottom(5).Row(r =>
         {
-            r.ConstantItem(150).Column(c =>
-            {
-                c.Item().Text("Total Weight").FontSize(17).Bold().Italic().FontColor(Rojo);
-                c.Item().Text("Cuando la calidad PESA...").FontSize(7).Italic().FontColor(Azul);
-            });
+            r.ConstantItem(140).AlignMiddle().Image(Logo).FitWidth();
             r.RelativeItem().AlignMiddle().AlignCenter().Text(Titulo(d)).FontSize(12.5f).Bold().FontColor(Azul);
             r.ConstantItem(120).Column(c =>
             {
@@ -66,6 +74,17 @@ public static class HojaCabeceraPdf
                 c.Item().AlignRight().Text(d.Generado && !string.IsNullOrWhiteSpace(d.NumeroInforme) ? $"N° {d.NumeroInforme}" : "N° se asigna al generar").FontSize(8).FontColor(Tinta);
             });
         });
+
+    /// <summary>El PDF completo: siempre UNA hoja A4. Si lo registrado no entra (muchas fallas o lecturas), la hoja se reduce en vez de pasar a otra página.</summary>
+    public static byte[] Documento(CabeceraInformeMovilDto c, string marca, bool enBlanco) =>
+        Document.Create(documento => documento.Page(pagina =>
+        {
+            pagina.Size(PageSizes.A4);
+            pagina.Margin(22);
+            pagina.DefaultTextStyle(t => t.FontSize(9.5f).FontColor(Tinta));
+            pagina.Header().Element(e => Encabezado(e, c.Datos, marca));
+            pagina.Content().ScaleToFit().Element(e => Componer(e, c, enBlanco));
+        })).GeneratePdf();
 
     public static void Componer(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
     {

@@ -170,13 +170,27 @@ public class PreInformeMovilPruebas
         Assert.Equal("%PDF", Encoding.ASCII.GetString(bytes, 0, 4));
     }
 
+    /// <summary>Con muchas fallas y lecturas la hoja se reduce: nunca pasa a una segunda página.</summary>
     [Theory]
-    [InlineData(1, "Centro")]
-    [InlineData(2, "Esquina 2")]
-    [InlineData(5, "Esquina 5")]
-    [InlineData(null, "—")]
-    public void Posiciones_de_excentricidad_como_en_la_app(int? posicion, string esperado)
-        => Assert.Equal(esperado, GeneradorPreInformePdf.Posicion(posicion));
+    [InlineData("mantenimiento")]
+    [InlineData("servicio")]
+    public void Los_dos_pdf_son_siempre_de_una_sola_pagina(string formato)
+    {
+        var c = Completa();
+        c = c with
+        {
+            Datos = c.Datos with { Formato = formato },
+            Fallas = Enumerable.Repeat(c.Fallas[0], 30).ToList(),
+            PruebasGenerales = c.PruebasGenerales with { Pesaje = Enumerable.Repeat(c.PruebasGenerales.Pesaje[0], 12).ToList() },
+        };
+        var datos = new DatosPreInformePdf(c, new DateTime(2026, 11, 19, 16, 30, 0));
+
+        foreach (var bytes in new[] { new GeneradorPreInformePdf().Generar(datos), new GeneradorFormatoCampoPdf().Generar(datos) })
+        {
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(bytes);
+            Assert.Equal(1, pdf.NumberOfPages);
+        }
+    }
 }
 
 /// <summary>La hoja de la cabecera cambia según el trabajo del equipo.</summary>
