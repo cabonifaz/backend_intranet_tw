@@ -41,7 +41,7 @@ BEGIN
            IFNULL(SUM(g.estado IN ('pendiente', 'observado')), 0)
       INTO v_sol, v_apr, v_rec, v_rev, v_n_rev
     FROM gasto_viatico g
-    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL
+    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.fuera_rendicion = 0
       AND (g.id_programacion = p_id_programacion OR (g.id_programacion IS NULL AND g.id_os = p_id_os));
 
     SET v_rendido = v_sol - v_rec;

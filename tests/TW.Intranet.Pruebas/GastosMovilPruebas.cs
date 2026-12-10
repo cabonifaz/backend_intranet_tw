@@ -20,6 +20,23 @@ public class GastosMovilPruebas
         Reparto    = (reparto.Length == 0 ? [(1L, monto)] : reparto).Select(x => new RepartoGastoEntradaDto { IdViaticoLinea = x.Linea, Monto = x.Monto }).ToList(),
     };
 
+    [Theory]
+    [InlineData("14:35", "14:35")]
+    [InlineData(" 08:05 ", "08:05")]
+    [InlineData(null, null)]
+    [InlineData("25:00", null)]
+    [InlineData("2:5", null)]
+    public void La_hora_del_gasto_es_opcional_y_solo_se_acepta_HH_mm(string? enviada, string? esperada)
+    {
+        var peticion = Viatico(50m, (1, 50m));
+        peticion.HoraGasto = enviada;
+
+        var (comando, error) = EntradaGastoMovil.Normalizar(0, peticion, 1);
+
+        Assert.Null(error);
+        Assert.Equal(esperada, comando!.HoraGasto?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     private static string Json(PeticionGastoMovilDto d) => JsonSerializer.Serialize(d, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private static List<(Stream, long)> Fotos(params byte[][] archivos) => archivos.Select(a => ((Stream)new MemoryStream(a), (long)a.Length)).ToList();

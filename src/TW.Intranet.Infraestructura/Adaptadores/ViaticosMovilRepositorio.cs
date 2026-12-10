@@ -20,6 +20,19 @@ public class ViaticosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<List<ConceptoGastoMovilDto>>(2, mensaje, lista);
             }, ct);
 
+    public Task<RespuestaDto<List<OrdenGastoMovilDto>>> ObtenerOrdenesGastoAsync(long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<List<OrdenGastoMovilDto>>("SP_ObtenerOrdenesGastoMovil",
+            p => p.AddWithValue("p_id_usuario", idUsuario),
+            async (r, mensaje) =>
+            {
+                var lista = new List<OrdenGastoMovilDto>();
+                await r.NextResultAsync(ct);
+                while (await r.ReadAsync(ct))
+                    lista.Add(new OrdenGastoMovilDto(EnteroLargo(r, "id_os"), Texto(r, "numero_os") ?? string.Empty, Texto(r, "tipo") ?? "OS", Texto(r, "cliente"),
+                        Fecha(r, "fecha_ejecucion"), Booleano(r, "finalizada"), Booleano(r, "rendicion_cerrada"), Booleano(r, "en_curso")));
+                return new RespuestaDto<List<OrdenGastoMovilDto>>(2, mensaje, lista);
+            }, ct);
+
     public Task<RespuestaDto<ViaticosMovilDto>> ObtenerAsync(long idUsuario, CancellationToken ct) =>
         EjecutarAsync<ViaticosMovilDto>("SP_ObtenerViaticosMovil",
             p => p.AddWithValue("p_id_usuario", idUsuario),
@@ -108,7 +121,7 @@ public class ViaticosMovilRepositorio(CadenaConexionBd conexion)
                         Texto(r, "motivo_sin_foto"),
                         DecimalNulo(r, "monto_ia"),
                         DecimalNulo(r, "coincide_ia") is { } c ? c != 0 : null,
-                        Entero(r, "n_fotos")));
+                        Entero(r, "n_fotos"), Texto(r, "hora_gasto"), Booleano(r, "fuera_rendicion")));
 
                 // 6. Reparto de sus gastos
                 var repartos = new List<RepartoGastoMovilDto>();

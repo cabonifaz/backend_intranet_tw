@@ -47,7 +47,7 @@ proc: BEGIN
     IF v_prog IS NULL THEN
         SELECT MAX(id_programacion) INTO v_prog FROM programacion WHERE id_os = v_id_os AND estado <> 'cancelada' AND eliminado_en IS NULL;
     END IF;
-    IF v_prog IS NULL THEN
+    IF v_prog IS NULL AND NOT EXISTS (SELECT 1 FROM gasto_viatico WHERE id_gasto = p_id_gasto AND fuera_rendicion = 1) THEN
         SELECT 1 AS IdTipoMensaje, 'El servicio del gasto no tiene una programación activa.' AS Mensaje;
         LEAVE proc;
     END IF;

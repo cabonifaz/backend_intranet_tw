@@ -18,6 +18,14 @@ public class ObtenerConceptosGastoMovilCasoDeUso(IViaticosMovilRepositorio repos
             : repositorio.ObtenerConceptosAsync(idUsuario, ct);
 }
 
+public class ObtenerOrdenesGastoMovilCasoDeUso(IViaticosMovilRepositorio repositorio)
+{
+    public Task<RespuestaDto<List<OrdenGastoMovilDto>>> EjecutarAsync(long idUsuario, CancellationToken ct = default)
+        => idUsuario <= 0
+            ? Task.FromResult(new RespuestaDto<List<OrdenGastoMovilDto>>(1, "No se pudo identificar al usuario."))
+            : repositorio.ObtenerOrdenesGastoAsync(idUsuario, ct);
+}
+
 public class ObtenerViaticosMovilCasoDeUso(IViaticosMovilRepositorio repositorio)
 {
     public Task<RespuestaDto<ViaticosMovilDto>> EjecutarAsync(long idUsuario, CancellationToken ct = default)

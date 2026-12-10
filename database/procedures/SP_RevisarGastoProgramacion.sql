@@ -33,6 +33,7 @@ proc: BEGIN
     DECLARE v_titulo    VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_cuerpo    VARCHAR(3000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_mensaje   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_fuera     TINYINT DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -51,7 +52,10 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Solo el Jefe de Operaciones puede revisar los gastos rendidos.' AS Mensaje;
         LEAVE proc;
     END IF;
-    IF IFNULL(p_id_programacion, 0) <= 0 THEN
+    -- Un gasto fuera de rendición (orden finalizada) se revisa aunque la rendición esté cerrada o no haya programación
+    SELECT IFNULL(MAX(fuera_rendicion), 0), MAX(id_os) INTO v_fuera, v_id_os
+    FROM gasto_viatico WHERE id_gasto = p_id_gasto AND tipo = 'gasto_solicitado' AND eliminado_en IS NULL;
+    IF v_fuera = 0 AND IFNULL(p_id_programacion, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, 'La programación no existe.' AS Mensaje;
         LEAVE proc;
     END IF;
@@ -77,7 +81,9 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    SELECT id_os INTO v_id_os FROM programacion WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
+    IF v_fuera = 0 THEN
+        SET v_id_os = (SELECT id_os FROM programacion WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL);
+    END IF;
     IF v_id_os IS NULL THEN
         SELECT 1 AS IdTipoMensaje, 'La programación no existe.' AS Mensaje;
         LEAVE proc;
@@ -88,7 +94,9 @@ proc: BEGIN
     SELECT numero INTO v_numero FROM orden_servicio WHERE id_os = v_id_os AND eliminado_en IS NULL FOR UPDATE;
     SELECT codigo, estado INTO v_codigo, v_estado FROM programacion WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL FOR UPDATE;
 
-    IF v_codigo IS NULL THEN
+    IF v_fuera = 1 THEN
+        SET v_codigo = IFNULL(v_codigo, 'Sin programación');
+    ELSEIF v_codigo IS NULL THEN
         SET v_error = 'La programación no existe.';
     ELSEIF v_estado <> 'confirmada' THEN
         SET v_error = CONCAT('La programación ', v_codigo, ' no está Programada: no admite revisión de gastos.');
@@ -138,10 +146,11 @@ proc: BEGIN
                                      WHEN 'observar' THEN CONCAT('Ajusta o adjunta el comprobante: ', v_com)
                                      ELSE CONCAT('No se reembolsará. Motivo: ', v_com) END), 3000);
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
-    VALUES (v_g_tec, 5, v_titulo, v_cuerpo, 'programacion', p_id_programacion, NOW(), p_id_usuario);
+    VALUES (v_g_tec, 5, v_titulo, v_cuerpo, IF(IFNULL(p_id_programacion, 0) > 0, 'programacion', 'orden_servicio'),
+            IF(IFNULL(p_id_programacion, 0) > 0, p_id_programacion, v_id_os), NOW(), p_id_usuario);
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
-    VALUES ('programacion', p_id_programacion, CONCAT('gasto_', v_nuevo), v_g_estado, v_nuevo,
+    VALUES (IF(IFNULL(p_id_programacion, 0) > 0, 'programacion', 'orden_servicio'), IF(IFNULL(p_id_programacion, 0) > 0, p_id_programacion, v_id_os), CONCAT('gasto_', v_nuevo), v_g_estado, v_nuevo,
             LEFT(CONCAT('Gasto ', p_id_gasto, ' (', v_concepto, ' S/ ', FORMAT(v_g_monto, 2), ') ', v_nuevo, ' en ', v_codigo, IF(v_com IS NULL, '', CONCAT(': ', v_com))), 900),
             p_id_usuario, NOW(), JSON_OBJECT('idGasto', p_id_gasto, 'idTecnico', v_g_tec, 'monto', v_g_monto, 'accion', p_accion));
 
@@ -151,8 +160,8 @@ proc: BEGIN
                                   WHEN 'observar' THEN 'Gasto observado: se notificó al técnico para que lo ajuste.'
                                   ELSE 'Gasto rechazado: no se reembolsará.' END;
     SELECT 2 AS IdTipoMensaje, v_mensaje AS Mensaje;
-    SELECT p_id_programacion AS id_programacion, p_id_gasto AS id_gasto, v_nuevo AS estado, v_g_tec AS id_tecnico;
-    CALL SP_ResumenRendicionProgramacion(p_id_programacion, 1);
+    SELECT IFNULL(p_id_programacion, 0) AS id_programacion, p_id_gasto AS id_gasto, v_nuevo AS estado, v_g_tec AS id_tecnico;
+    CALL SP_ResumenRendicionProgramacion(IFNULL(p_id_programacion, 0), 1);
 END$$
 
 DELIMITER ;

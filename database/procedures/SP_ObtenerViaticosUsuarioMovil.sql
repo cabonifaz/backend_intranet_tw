@@ -38,6 +38,8 @@ BEGIN
            g.tipo,
            g.estado,
            g.monto,
+           g.fuera_rendicion,
+           TIME_FORMAT(g.hora_gasto, '%H:%i')                                      AS hora_gasto,
            g.id_concepto,
            IF(cg.String3 = 'OTRO' AND g.concepto_texto IS NOT NULL, CONCAT('Otro: ', g.concepto_texto),
               IFNULL(cg.String1, 'Concepto'))                                      AS concepto,
@@ -95,8 +97,8 @@ BEGIN
             SELECT x.id_prog,
                    SUM(IF(x.tipo = 'viatico_asignado', x.monto, 0))                                          AS asignado,
                    SUM(IF(x.tipo = 'viatico_asignado' AND x.estado IN ('aprobado', 'rendido'), x.monto, 0)) AS depositado,
-                   SUM(IF(x.tipo = 'gasto_solicitado' AND x.estado <> 'rechazado', x.monto, 0))              AS rendido,
-                   SUM(IF(x.tipo = 'gasto_solicitado' AND x.estado = 'aprobado', x.monto, 0))                AS aprobado
+                   SUM(IF(x.tipo = 'gasto_solicitado' AND x.estado <> 'rechazado' AND x.fuera_rendicion = 0, x.monto, 0))              AS rendido,
+                   SUM(IF(x.tipo = 'gasto_solicitado' AND x.estado = 'aprobado' AND x.fuera_rendicion = 0, x.monto, 0))                AS aprobado
             FROM   tmp_gasto_mov x
             WHERE  x.id_prog IS NOT NULL
             GROUP BY x.id_prog

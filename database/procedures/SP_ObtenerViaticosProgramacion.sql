@@ -94,7 +94,7 @@ proc: BEGIN
            IFNULL(pt.rol, 'apoyo') AS rol, IF(pt.id_usuario IS NULL, 0, 1) AS vigente,
            IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g WHERE g.tipo = 'viatico_asignado' AND g.eliminado_en IS NULL AND g.id_usuario = u.id_usuario
                      AND (g.id_programacion = p_id_programacion OR (g.id_programacion IS NULL AND g.id_os = v_id_os AND v_vigente = 1))), 0) AS subtotal_asignado,
-           IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g WHERE g.tipo = 'gasto_solicitado' AND g.estado = 'aprobado' AND g.eliminado_en IS NULL AND g.id_usuario = u.id_usuario
+           IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g WHERE g.tipo = 'gasto_solicitado' AND g.estado = 'aprobado' AND g.fuera_rendicion = 0 AND g.eliminado_en IS NULL AND g.id_usuario = u.id_usuario
                      AND (g.id_programacion = p_id_programacion OR (g.id_programacion IS NULL AND g.id_os = v_id_os AND v_vigente = 1))), 0) AS rendido_aprobado
     FROM usuario u
     LEFT JOIN programacion_tecnico pt ON pt.id_programacion = p_id_programacion AND pt.id_usuario = u.id_usuario AND pt.eliminado_en IS NULL
@@ -141,9 +141,9 @@ proc: BEGIN
            g.descripcion, g.monto,
            IF(g.url_comprobante IS NULL OR g.url_comprobante = '', 0, 1) AS tiene_comprobante,
            g.estado, g.comentario_revision,
-           IF(v_gestiona = 1 AND g.estado IN ('pendiente', 'observado'), 1, 0) AS puede_aprobar,
-           IF(v_gestiona = 1 AND g.estado = 'pendiente', 1, 0) AS puede_observar,
-           IF(v_gestiona = 1 AND g.estado IN ('pendiente', 'observado'), 1, 0) AS puede_rechazar
+           IF((v_gestiona = 1 OR (g.fuera_rendicion = 1 AND v_jefe = 1)) AND g.estado IN ('pendiente', 'observado'), 1, 0) AS puede_aprobar,
+           IF((v_gestiona = 1 OR (g.fuera_rendicion = 1 AND v_jefe = 1)) AND g.estado = 'pendiente', 1, 0) AS puede_observar,
+           IF((v_gestiona = 1 OR (g.fuera_rendicion = 1 AND v_jefe = 1)) AND g.estado IN ('pendiente', 'observado'), 1, 0) AS puede_rechazar
     FROM gasto_viatico g
     JOIN usuario u ON u.id_usuario = g.id_usuario
     LEFT JOIN tabla_maestra cg ON cg.IdMaestro = 25 AND cg.IdEmpresa = 1 AND cg.Num1 = g.id_concepto

@@ -66,7 +66,7 @@ proc: BEGIN
             SELECT 'cerrada', saldo, tipo_saldo INTO v_rend_estado, v_rend_saldo, v_rend_tipo
             FROM programacion_rendicion WHERE id_rendicion = v_id_rend;
         ELSE
-            SELECT IFNULL(SUM(IF(g.tipo = 'gasto_solicitado' AND g.estado <> 'rechazado', g.monto, 0)), 0)
+            SELECT IFNULL(SUM(IF(g.tipo = 'gasto_solicitado' AND g.estado <> 'rechazado' AND g.fuera_rendicion = 0, g.monto, 0)), 0)
                  - IFNULL(SUM(IF(g.tipo = 'viatico_asignado', g.monto, 0)), 0)
               INTO v_rend_saldo
             FROM gasto_viatico g

@@ -9,4 +9,7 @@ public interface IViaticosMovilRepositorio
 
     /// <summary>HU-27: conceptos del catálogo para elegir en un reembolso.</summary>
     Task<RespuestaDto<List<ConceptoGastoMovilDto>>> ObtenerConceptosAsync(long idUsuario, CancellationToken ct);
+
+    /// <summary>OS / OM (también finalizadas) sobre las que el técnico puede registrar un gasto.</summary>
+    Task<RespuestaDto<List<OrdenGastoMovilDto>>> ObtenerOrdenesGastoAsync(long idUsuario, CancellationToken ct);
 }

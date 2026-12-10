@@ -90,7 +90,7 @@ proc: BEGIN
       INTO v_asignado, v_deposit
     FROM gasto_viatico g
     WHERE g.tipo = 'viatico_asignado' AND g.eliminado_en IS NULL AND (g.id_programacion = v_prog OR (g.id_programacion IS NULL AND g.id_os = p_id_os));
-    SELECT IFNULL(SUM(IF(g.estado <> 'rechazado', g.monto, 0)), 0), IFNULL(SUM(IF(g.estado = 'pendiente', g.monto, 0)), 0)
+    SELECT IFNULL(SUM(IF(g.estado <> 'rechazado' AND g.fuera_rendicion = 0, g.monto, 0)), 0), IFNULL(SUM(IF(g.estado = 'pendiente', g.monto, 0)), 0)
       INTO v_rendido, v_revisar
     FROM gasto_viatico g
     WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND (g.id_programacion = v_prog OR (g.id_programacion IS NULL AND g.id_os = p_id_os));
@@ -112,7 +112,7 @@ proc: BEGIN
                    WHERE g.tipo = 'viatico_asignado' AND g.eliminado_en IS NULL AND g.id_usuario = pt.id_usuario AND g.estado IN ('aprobado', 'rendido')
                      AND (g.id_programacion = v_prog OR (g.id_programacion IS NULL AND g.id_os = p_id_os))), 0) AS depositado,
            IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g
-                   WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.id_usuario = pt.id_usuario AND g.estado <> 'rechazado'
+                   WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.id_usuario = pt.id_usuario AND g.estado <> 'rechazado' AND g.fuera_rendicion = 0
                      AND (g.id_programacion = v_prog OR (g.id_programacion IS NULL AND g.id_os = p_id_os))), 0) AS rendido,
            IFNULL((SELECT SUM(g.monto) FROM gasto_viatico g
                    WHERE g.tipo = 'gasto_solicitado' AND g.eliminado_en IS NULL AND g.id_usuario = pt.id_usuario AND g.estado = 'pendiente'
@@ -135,7 +135,7 @@ proc: BEGIN
     -- 5 Gastos rendidos (con el comprobante y la lectura de la IA)
     SELECT g.id_gasto, g.id_usuario AS id_tecnico, TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) AS tecnico,
            IF(cg.String3 = 'OTRO' AND g.concepto_texto IS NOT NULL, CONCAT('Otro: ', g.concepto_texto), IFNULL(cg.String1, 'Concepto')) AS concepto,
-           g.monto, g.estado, DATE_FORMAT(COALESCE(g.fecha_gasto, g.fecha_solicitud), '%Y-%m-%d') AS fecha,
+           g.monto, g.estado, DATE_FORMAT(COALESCE(g.fecha_gasto, g.fecha_solicitud), '%Y-%m-%d') AS fecha, TIME_FORMAT(g.hora_gasto, '%H:%i') AS hora_gasto,
            IF(GREATEST((SELECT COUNT(*) FROM gasto_viatico_foto f WHERE f.id_gasto = g.id_gasto AND f.eliminado_en IS NULL),
                        IF(NULLIF(TRIM(IFNULL(g.url_comprobante, '')), '') IS NULL, 0, 1)) > 0, 1, 0) AS tiene_comprobante,
            g.monto_ia, g.coincide_ia

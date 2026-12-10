@@ -140,7 +140,7 @@ proc: BEGIN
                os.numero,
                NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), ''),
                COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social),
-               LEFT(CONCAT_WS(' · ', CONCAT('GS-', LPAD(g.id_gasto, 6, '0')), IF(g.origen = 'reembolso', 'reembolso', NULL),
+               LEFT(CONCAT_WS(' · ', CONCAT('GS-', LPAD(g.id_gasto, 6, '0')), IF(g.origen = 'reembolso', 'reembolso', NULL), IF(g.fuera_rendicion = 1, 'orden finalizada', NULL),
                               IF(NULLIF(TRIM(IFNULL(g.url_comprobante, '')), '') IS NULL, 'sin foto', NULL),
                               IF(g.coincide_ia = 0, CONCAT('la IA leyó S/ ', FORMAT(g.monto_ia, 2)), NULL)), 500),
                os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i'),
@@ -148,7 +148,7 @@ proc: BEGIN
                COALESCE(g.modificado_en, g.creado_en)
         FROM gasto_viatico g
         JOIN orden_servicio os ON os.id_os = g.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
-        JOIN programacion pr   ON pr.id_programacion = COALESCE(g.id_programacion,
+        LEFT JOIN programacion pr ON pr.id_programacion = COALESCE(g.id_programacion,
                                      (SELECT MAX(p2.id_programacion) FROM programacion p2
                                       WHERE p2.id_os = g.id_os AND p2.estado <> 'cancelada' AND p2.eliminado_en IS NULL))
                               AND pr.estado = 'confirmada' AND pr.eliminado_en IS NULL
@@ -156,7 +156,9 @@ proc: BEGIN
         LEFT JOIN usuario t        ON t.id_usuario = g.id_usuario
         LEFT JOIN tabla_maestra cg ON cg.IdMaestro = 25 AND cg.IdEmpresa = 1 AND cg.Num1 = g.id_concepto
         WHERE g.tipo = 'gasto_solicitado' AND g.estado = 'pendiente' AND g.eliminado_en IS NULL
-          AND NOT EXISTS (SELECT 1 FROM programacion_rendicion r WHERE r.id_programacion = pr.id_programacion AND r.eliminado_en IS NULL);
+          AND (g.fuera_rendicion = 1
+               OR (pr.id_programacion IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM programacion_rendicion r WHERE r.id_programacion = pr.id_programacion AND r.eliminado_en IS NULL)));
     END IF;
 
     SELECT 2 AS IdTipoMensaje, 'OK' AS Mensaje;

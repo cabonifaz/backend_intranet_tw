@@ -75,6 +75,9 @@ public static class EntradaGastoMovil
         if (!DateOnly.TryParseExact(d.FechaGasto?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha))
             return (null, "Indica la fecha del gasto (yyyy-MM-dd).");
 
+        // Opcional: las versiones anteriores de la app no la envían (el procedimiento pone la hora actual si el gasto es de hoy)
+        TimeOnly? hora = TimeOnly.TryParseExact(d.HoraGasto?.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var h) ? h : null;
+
         var descripcion = Limpio(d.Descripcion);
         var texto = Limpio(d.ConceptoTexto);
         var motivo = Limpio(d.MotivoSinFoto);
@@ -118,7 +121,7 @@ public static class EntradaGastoMovil
             return (null, "Sin foto del comprobante, indica el motivo (mínimo 3 caracteres).");
 
         return (new ComandoGastoMovil(Math.Max(idGasto, 0), idCliente, origen, idOs, idConcepto, texto, monto, fecha, descripcion, repartoJson,
-            motivo, [], conservarJson, null, null), null);
+            motivo, [], conservarJson, null, null, hora), null);
     }
 }
 

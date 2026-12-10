@@ -78,7 +78,7 @@ proc: BEGIN
            IFNULL(SUM(tipo = 'gasto_solicitado' AND estado IN ('pendiente', 'observado')), 0)
       INTO v_asig, v_depos, v_solic, v_aprob, v_rech, @pendientes
     FROM gasto_viatico
-    WHERE eliminado_en IS NULL AND (id_programacion = p_id_programacion OR (id_programacion IS NULL AND id_os = v_id_os));
+    WHERE eliminado_en IS NULL AND fuera_rendicion = 0 AND (id_programacion = p_id_programacion OR (id_programacion IS NULL AND id_os = v_id_os));
 
     IF EXISTS (SELECT 1 FROM programacion_rendicion WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL) THEN
         SET v_error = 'La rendición ya fue cerrada.';

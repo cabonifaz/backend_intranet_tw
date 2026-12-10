@@ -67,7 +67,7 @@ public record CabeceraAprobacionMovilDto(
     string? Equipo, int? NCriticas,
     // gasto
     string? Codigo, string? Origen, string? Concepto, decimal? Monto, string? FechaGasto, string? Descripcion, string? MotivoSinFoto,
-    decimal? MontoIa, bool? CoincideIa, string? CodigoProgramacion);
+    decimal? MontoIa, bool? CoincideIa, string? CodigoProgramacion, string? HoraGasto = null);
 
 /// <summary>Lectura de un ensayo que quedó fuera del EMP.</summary>
 public record LecturaEnsayoMovilDto(string? Tipo, string? Punto, decimal? Carga, decimal? Lectura, decimal? Error, decimal? Tolerancia);
