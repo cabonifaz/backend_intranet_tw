@@ -39,7 +39,7 @@ proc: BEGIN
     END;
 
     SET v_tipo = LOWER(TRIM(IFNULL(p_tipo, '')));
-    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto') OR IFNULL(p_id, 0) <= 0 THEN
+    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto', 'reemplazo') OR IFNULL(p_id, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, v_noexiste AS Mensaje;
         LEAVE proc;
     END IF;
@@ -52,6 +52,8 @@ proc: BEGIN
         SELECT MAX(id_os) INTO v_id_os FROM evidencia_fotografica WHERE id_evidencia = p_id AND override_aprobado = 1 AND eliminado_en IS NULL;
     ELSEIF v_tipo = 'ensayo' THEN
         SELECT MAX(id_os) INTO v_id_os FROM informe_tecnico WHERE id_informe = p_id AND error_critico_motivo IS NOT NULL AND eliminado_en IS NULL;
+    ELSEIF v_tipo = 'reemplazo' THEN
+        SELECT MAX(id_os) INTO v_id_os FROM reemplazo_equipo_os WHERE id_solicitud = p_id AND eliminado_en IS NULL;
     ELSE
         SELECT MAX(id_os) INTO v_id_os FROM gasto_viatico WHERE id_gasto = p_id AND tipo = 'gasto_solicitado' AND eliminado_en IS NULL;
     END IF;
@@ -154,6 +156,44 @@ proc: BEGIN
         FROM informe_ensayo ie
         WHERE ie.id_informe = p_id AND ie.critico = 1 AND ie.eliminado_en IS NULL
         ORDER BY ie.tipo, ie.orden, ie.id_ensayo;
+
+        SELECT CAST(NULL AS SIGNED) AS orden FROM DUAL WHERE 1 = 0;
+
+    ELSEIF v_tipo = 'reemplazo' THEN
+        SELECT 'reemplazo' AS tipo, r.id_solicitud AS id,
+               'Reemplazo de equipo' AS titulo,
+               r.estado,
+               os.id_os, os.numero AS numero_os, COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social) AS cliente, sc.nombre AS sede,
+               NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), '') AS tecnico,
+               os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i') AS hora_inicio,
+               r.solicitado_en AS solicitada_en,
+               CAST(NULL AS CHAR(300)) AS motivo,
+               CONCAT_WS(' · ', CONCAT('Equipo actual: ', IFNULL(ea.codigo_tw, '—')),
+                         NULLIF(TRIM(CONCAT(IFNULL(ea.marca, ''), ' ', IFNULL(ea.modelo, ''))), ''),
+                         CONCAT('N/S ', NULLIF(TRIM(ea.num_serie), '')), NULLIF(TRIM(ea.ubicacion_especifica), '')) AS detalle,
+               r.comentario,
+               NULLIF(TRIM(CONCAT(IFNULL(j.nombre, ''), ' ', IFNULL(j.apellido, ''))), '') AS resuelto_por, r.resuelto_en,
+               IF(r.estado = 'pendiente', 1, 0) AS puede_resolver,
+               CAST(NULL AS CHAR(20)) AS codigo_evidencia, CAST(NULL AS CHAR(300)) AS motivo_rechazo_ia, CAST(NULL AS SIGNED) AS es_video,
+               en.codigo_tw AS equipo, CAST(NULL AS SIGNED) AS n_criticas,
+               ea.codigo_tw AS codigo, CAST(NULL AS CHAR(10)) AS origen, CAST(NULL AS CHAR(100)) AS concepto,
+               CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto,
+               CONCAT_WS(' · ', CONCAT('Equipo escaneado: ', IFNULL(en.codigo_tw, '—')),
+                         NULLIF(TRIM(CONCAT(IFNULL(en.marca, ''), ' ', IFNULL(en.modelo, ''))), ''),
+                         CONCAT('N/S ', NULLIF(TRIM(en.num_serie), '')), NULLIF(TRIM(en.ubicacion_especifica), '')) AS descripcion,
+               CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
+               CAST(NULL AS CHAR(20)) AS codigo_programacion
+        FROM reemplazo_equipo_os r
+        JOIN orden_servicio os      ON os.id_os = r.id_os
+        LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
+        LEFT JOIN sede_cliente sc   ON sc.id_sede = os.id_sede
+        LEFT JOIN equipo_cliente ea ON ea.id_equipo = r.id_equipo_anterior
+        LEFT JOIN equipo_cliente en ON en.id_equipo = r.id_equipo_nuevo
+        LEFT JOIN usuario t         ON t.id_usuario = r.id_tecnico
+        LEFT JOIN usuario j         ON j.id_usuario = r.id_jefe
+        WHERE r.id_solicitud = p_id;
+
+        SELECT CAST(NULL AS SIGNED) AS id_viatico_linea FROM DUAL WHERE 1 = 0;
 
         SELECT CAST(NULL AS SIGNED) AS orden FROM DUAL WHERE 1 = 0;
 

@@ -224,6 +224,13 @@ proc: BEGIN
               WHERE  lf.eliminado_en IS NULL AND lf.estado = 'pendiente'
                 AND  (v_aut_general = 1
                       OR (v_aut_area IS NOT NULL AND (lf.area_destino IS NULL OR lf.area_destino = v_aut_area))))
+           -- Reemplazos de equipo pedidos desde campo (migración 141)
+           + (SELECT COUNT(*)
+              FROM   reemplazo_equipo_os re
+              JOIN   orden_servicio os ON os.id_os = re.id_os AND os.eliminado_en IS NULL AND os.estado NOT IN ('anulada', 'finalizada')
+              WHERE  re.eliminado_en IS NULL AND re.estado = 'pendiente'
+                AND  (v_aut_general = 1
+                      OR (v_aut_area IS NOT NULL AND (re.area_destino IS NULL OR re.area_destino = v_aut_area))))
            -- Evidencias forzadas y ensayos con error sin revisar (migración 113), por el área de la RQ
            + (SELECT COUNT(*)
               FROM   evidencia_fotografica f

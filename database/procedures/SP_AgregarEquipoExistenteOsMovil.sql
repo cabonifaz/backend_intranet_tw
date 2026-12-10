@@ -66,6 +66,11 @@ proc: BEGIN
     DECLARE v_n_prog      INT DEFAULT 0;
     DECLARE v_dup         BIGINT DEFAULT NULL;
     DECLARE v_id_dest     BIGINT DEFAULT NULL;
+    DECLARE v_id_equipo_obj BIGINT DEFAULT NULL;
+    DECLARE v_id_sol      BIGINT DEFAULT NULL;
+    DECLARE v_area        VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_tecnico     VARCHAR(210) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_destinos    INT DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -179,8 +184,19 @@ proc: BEGIN
     ORDER BY pr.id_programacion DESC LIMIT 1;
     SELECT COUNT(*) INTO v_n_prog FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
 
-    SELECT oe.id, ec2.codigo_tw, LEFT(TRIM(CONCAT(IFNULL(ec2.marca, ''), ' ', IFNULL(ec2.modelo, ''))), 200)
-    INTO   v_id_obj, v_cod_obj, v_nom_obj
+    -- Si ya pidió cambiar un equipo por este, espera la respuesta (no se duplica la solicitud ni se agrega por otro lado)
+    IF EXISTS (SELECT 1 FROM reemplazo_equipo_os r
+               JOIN   os_equipo vo ON vo.id = r.id_os_equipo AND vo.eliminado_en IS NULL AND vo.id_equipo = r.id_equipo_anterior
+                           AND IFNULL(vo.estado_ejecucion, 'pendiente') = 'pendiente'
+                           AND NOT EXISTS (SELECT 1 FROM os_equipo_ingreso vi WHERE vi.id_os_equipo = vo.id)
+               WHERE  r.id_os = p_id_os AND r.id_equipo_nuevo = v_id_equipo AND r.estado = 'pendiente' AND r.eliminado_en IS NULL) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' ya está en una solicitud de reemplazo pendiente: espera la respuesta de Jefatura.') AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    SELECT oe.id, oe.id_equipo, ec2.codigo_tw, LEFT(TRIM(CONCAT(IFNULL(ec2.marca, ''), ' ', IFNULL(ec2.modelo, ''))), 200)
+    INTO   v_id_obj, v_id_equipo_obj, v_cod_obj, v_nom_obj
     FROM   os_equipo oe
     JOIN   equipo_cliente ec2 ON ec2.id_equipo = oe.id_equipo
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL
@@ -190,11 +206,21 @@ proc: BEGIN
       AND  (v_n_prog = 0 OR oe.ingresado_en_campo = 1
             OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL))
       AND  NOT EXISTS (SELECT 1 FROM os_equipo_ingreso i WHERE i.id_os_equipo = oe.id)
-    ORDER BY IFNULL(oe.orden, oe.id), oe.id
+    ORDER BY EXISTS (SELECT 1 FROM reemplazo_equipo_os r
+                     WHERE r.id_os_equipo = oe.id AND r.id_equipo_anterior = oe.id_equipo AND r.estado = 'pendiente' AND r.eliminado_en IS NULL),
+             IFNULL(oe.orden, oe.id), oe.id
     LIMIT 1;
     IF IFNULL(p_id_os_equipo_objetivo, 0) > 0 AND v_id_obj IS NULL THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'Ese objetivo ya se inició o ya tiene su ingreso registrado: no se puede cambiar su equipo.' AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    IF v_id_obj IS NOT NULL AND EXISTS (SELECT 1 FROM reemplazo_equipo_os r
+                                        WHERE r.id_os_equipo = v_id_obj AND r.id_equipo_anterior = v_id_equipo_obj
+                                          AND r.estado = 'pendiente' AND r.eliminado_en IS NULL) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('Ya pediste reemplazar ', IFNULL(v_cod_obj, 'ese equipo'), ': espera la respuesta de Jefatura.') AS Mensaje;
         LEAVE proc;
     END IF;
 
@@ -203,31 +229,62 @@ proc: BEGIN
         ROLLBACK;
         SELECT 2 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' encontrado: confirma para agregarlo a la OS.') AS Mensaje;
         SELECT 0 AS id_os_equipo, v_id_equipo AS id_equipo, v_codigo_tw AS codigo_tw, v_marca AS marca, v_modelo AS modelo, v_serie AS num_serie,
-               v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, v_id_obj AS reemplaza_id_os_equipo, v_cod_obj AS reemplaza_codigo_tw, v_nom_obj AS reemplaza_nombre;
+               v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, v_id_obj AS reemplaza_id_os_equipo, v_cod_obj AS reemplaza_codigo_tw, v_nom_obj AS reemplaza_nombre,
+               IF(v_id_obj IS NULL, 0, 1) AS requiere_aprobacion;
         LEAVE proc;
     END IF;
 
-    -- Reemplazo: el equipo escaneado ocupa el lugar del equipo pendiente del objetivo (no se crea un objetivo nuevo)
+    -- Reemplazo: NO se aplica aquí. Se crea la solicitud y Jefatura decide (SP_ResolverReemplazoEquipoMovil)
     IF v_id_obj IS NOT NULL THEN
-        SELECT oe.id INTO v_dup FROM os_equipo oe
-        WHERE  oe.id_os = p_id_os AND oe.id_equipo = v_id_equipo AND oe.eliminado_en IS NULL AND oe.id <> v_id_obj LIMIT 1;
-        IF v_dup IS NOT NULL THEN
-            -- el equipo ya tenía una fila (oculta) en esta OS: se deja visible y el objetivo reemplazado sale de la OS
-            UPDATE os_equipo SET ingresado_en_campo = 1 WHERE id = v_dup;
-            UPDATE os_equipo SET eliminado_en = NOW() WHERE id = v_id_obj;
-            SET v_id_dest = v_dup;
-        ELSE
-            UPDATE os_equipo SET id_equipo = v_id_equipo, ingresado_en_campo = 1 WHERE id = v_id_obj;
-            SET v_id_dest = v_id_obj;
+        SELECT TRIM(CONCAT(IFNULL(nombre, ''), ' ', IFNULL(apellido, ''))) INTO v_tecnico FROM usuario WHERE id_usuario = p_id_usuario;
+        SET v_area = (SELECT asr.area_usuario
+                      FROM   orden_servicio os
+                      JOIN   expediente_digital ed ON ed.id_expediente    = os.id_expediente
+                      JOIN   requerimiento      rq ON rq.id_requerimiento = ed.id_requerimiento
+                      JOIN   area_servicio_rq  asr ON asr.id_area_rq      = rq.id_area
+                      WHERE  os.id_os = p_id_os LIMIT 1);
+
+        INSERT INTO reemplazo_equipo_os (id_os, id_os_equipo, id_equipo_anterior, id_equipo_nuevo, id_tecnico, estado, area_destino, solicitado_en, creado_por)
+        VALUES (p_id_os, v_id_obj, v_id_equipo_obj, v_id_equipo, p_id_usuario, 'pendiente', v_area, NOW(), p_id_usuario);
+        SET v_id_sol = LAST_INSERT_ID();
+
+        -- Destinatarios: la misma regla Área + Rol de las demás aprobaciones; si no hay nadie, los administradores
+        DROP TEMPORARY TABLE IF EXISTS tmp_aprobadores;
+        CALL SP_ArmarAprobadoresOsMovil(p_id_os);
+        IF (SELECT COUNT(*) FROM tmp_aprobadores WHERE id_usuario <> p_id_usuario) = 0 THEN
+            INSERT IGNORE INTO tmp_aprobadores (id_usuario)
+            SELECT u.id_usuario FROM usuario u
+            WHERE  u.eliminado_en IS NULL AND u.estado = 'activo' AND u.rol_sistema IN ('administrador', 'admin');
         END IF;
+
+        INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+        SELECT a.id_usuario, 5,
+               CONCAT('Reemplazo de equipo por aprobar: ', v_numero_os),
+               LEFT(CONCAT(v_tecnico, ' pide cambiar ', IFNULL(v_cod_obj, 'el equipo del objetivo'), ' por ', v_codigo_tw, ' en ', v_numero_os, ' (QR escaneado en campo).'), 3000),
+               'orden_servicio', p_id_os, NOW(), p_id_usuario
+        FROM   tmp_aprobadores a
+        WHERE  a.id_usuario <> p_id_usuario;
+        SET v_destinos = ROW_COUNT();
+        DROP TEMPORARY TABLE IF EXISTS tmp_aprobadores;
+
+        INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+        VALUES (p_id_usuario, 5, 'Solicitud de reemplazo enviada',
+                LEFT(CONCAT(v_numero_os, ' · ', IFNULL(v_cod_obj, 'equipo del objetivo'), ' por ', v_codigo_tw, ' · esperando a Jefatura'), 3000),
+                'orden_servicio', p_id_os, NOW(), p_id_usuario);
+
         INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
-        VALUES ('os_equipo', v_id_dest, 'reemplazar_equipo_objetivo', v_cod_obj, v_codigo_tw,
-                LEFT(CONCAT('Equipo ', v_codigo_tw, ' ocupó el lugar de ', v_cod_obj, ' en el objetivo de ', v_numero_os, ' (escaneado en campo)'), 300),
-                p_id_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'id_os_equipo', v_id_dest, 'codigo_tw_nuevo', v_codigo_tw, 'codigo_tw_anterior', v_cod_obj));
+        VALUES ('os_equipo', v_id_obj, 'solicitar_reemplazo_equipo', v_cod_obj, v_codigo_tw,
+                LEFT(CONCAT('El técnico pide reemplazar ', IFNULL(v_cod_obj, 'el equipo'), ' por ', v_codigo_tw, ' en ', v_numero_os), 300),
+                p_id_usuario, NOW(), JSON_OBJECT('id_solicitud', v_id_sol, 'id_os', p_id_os, 'notificados', v_destinos));
         COMMIT;
-        SELECT 2 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' ocupó el lugar de ', v_cod_obj, ' en el objetivo de la OS.') AS Mensaje;
-        SELECT v_id_dest AS id_os_equipo, v_id_equipo AS id_equipo, v_codigo_tw AS codigo_tw, v_marca AS marca, v_modelo AS modelo, v_serie AS num_serie,
-               v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, v_id_obj AS reemplaza_id_os_equipo, v_cod_obj AS reemplaza_codigo_tw, v_nom_obj AS reemplaza_nombre;
+
+        SELECT 2 AS IdTipoMensaje,
+               IF(v_destinos > 0,
+                  CONCAT('Solicitud enviada a Jefatura: ', v_codigo_tw, ' ocupará el lugar de ', IFNULL(v_cod_obj, 'ese equipo'), ' cuando la aprueben.'),
+                  'Solicitud registrada, pero no hay un encargado activo para avisar: comunícalo a tu jefe.') AS Mensaje;
+        SELECT v_id_obj AS id_os_equipo, v_id_equipo AS id_equipo, v_codigo_tw AS codigo_tw, v_marca AS marca, v_modelo AS modelo, v_serie AS num_serie,
+               v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, v_id_obj AS reemplaza_id_os_equipo, v_cod_obj AS reemplaza_codigo_tw, v_nom_obj AS reemplaza_nombre,
+               1 AS requiere_aprobacion;
         LEAVE proc;
     END IF;
 
@@ -243,7 +300,7 @@ proc: BEGIN
         COMMIT;
         SELECT 2 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' agregado a la lista de la OS.') AS Mensaje;
         SELECT v_id_oe AS id_os_equipo, v_id_equipo AS id_equipo, v_codigo_tw AS codigo_tw, v_marca AS marca, v_modelo AS modelo, v_serie AS num_serie,
-               v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, NULL AS reemplaza_id_os_equipo, NULL AS reemplaza_codigo_tw, NULL AS reemplaza_nombre;
+               v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, NULL AS reemplaza_id_os_equipo, NULL AS reemplaza_codigo_tw, NULL AS reemplaza_nombre, 0 AS requiere_aprobacion;
         LEAVE proc;
     END IF;
 
@@ -268,7 +325,7 @@ proc: BEGIN
 
     SELECT 2 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' agregado a la lista de la OS.') AS Mensaje;
     SELECT v_id_oe AS id_os_equipo, v_id_equipo AS id_equipo, v_codigo_tw AS codigo_tw, v_marca AS marca, v_modelo AS modelo, v_serie AS num_serie,
-           v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, NULL AS reemplaza_id_os_equipo, NULL AS reemplaza_codigo_tw, NULL AS reemplaza_nombre;
+           v_cod_cli AS codigo_cliente, v_ubic AS ubicacion, NULL AS reemplaza_id_os_equipo, NULL AS reemplaza_codigo_tw, NULL AS reemplaza_nombre, 0 AS requiere_aprobacion;
 END$$
 
 DELIMITER ;

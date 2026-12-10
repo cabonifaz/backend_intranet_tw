@@ -106,6 +106,29 @@ proc: BEGIN
         LEFT JOIN area_servicio_rq asr  ON asr.id_area_rq = rq.id_area
         WHERE it.eliminado_en IS NULL AND it.error_critico_motivo IS NOT NULL AND it.error_critico_revision IS NULL
           AND (v_general = 1 OR asr.area_usuario IS NULL OR asr.area_usuario = v_area_jefe);
+
+        -- Reemplazos de equipo pedidos desde campo: el técnico está esperando, siempre urgentes
+        INSERT INTO tmp_apx
+        SELECT 'reemplazo', r.id_solicitud,
+               'Reemplazo de equipo',
+               os.numero,
+               NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), ''),
+               COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social),
+               LEFT(CONCAT('Cambiar ', IFNULL(ea.codigo_tw, 'equipo'), ' por ', IFNULL(en.codigo_tw, 'equipo')), 500),
+               os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i'),
+               1,
+               r.solicitado_en
+        FROM reemplazo_equipo_os r
+        JOIN orden_servicio os ON os.id_os = r.id_os AND os.eliminado_en IS NULL AND os.estado NOT IN ('anulada', 'finalizada')
+        LEFT JOIN cliente cl            ON cl.id_cliente = os.id_cliente
+        LEFT JOIN equipo_cliente ea     ON ea.id_equipo = r.id_equipo_anterior
+        LEFT JOIN equipo_cliente en     ON en.id_equipo = r.id_equipo_nuevo
+        LEFT JOIN usuario t             ON t.id_usuario = r.id_tecnico
+        LEFT JOIN expediente_digital ed ON ed.id_expediente = os.id_expediente
+        LEFT JOIN requerimiento rq      ON rq.id_requerimiento = ed.id_requerimiento
+        LEFT JOIN area_servicio_rq asr  ON asr.id_area_rq = rq.id_area
+        WHERE r.eliminado_en IS NULL AND r.estado = 'pendiente'
+          AND (v_general = 1 OR asr.area_usuario IS NULL OR asr.area_usuario = v_area_jefe);
     END IF;
 
     -- Gastos pendientes: solo quien revisa gastos

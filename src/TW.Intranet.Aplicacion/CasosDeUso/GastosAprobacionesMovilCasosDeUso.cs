@@ -237,7 +237,7 @@ internal static class AbrirArchivoAprobacion
 /// <summary>Tipos que el jefe resuelve desde la bandeja de la app además de salidas y llegadas.</summary>
 public static class EntradaAprobacionJefeMovil
 {
-    public static readonly string[] Tipos = ["evidencia", "ensayo", "gasto"];
+    public static readonly string[] Tipos = ["evidencia", "ensayo", "gasto", "reemplazo"];
     public const int MaxComentario = 500;
 
     /// <summary>Evidencia y ensayo: { aprobar, comentario }. Comentario obligatorio al rechazar; hasta 500 caracteres.</summary>
@@ -278,18 +278,21 @@ public class ObtenerArchivoAprobacionMovilCasoDeUso(IGastosAprobacionesMovilRepo
     }
 }
 
-/// <summary>El jefe aprueba o rechaza una evidencia forzada o un ensayo con error. Si otro jefe ya lo resolvió, el SP responde con un mensaje de negocio.</summary>
+/// <summary>El jefe aprueba o rechaza una evidencia forzada, un ensayo con error o un reemplazo de equipo. Si otro jefe ya lo resolvió, el SP responde con un mensaje de negocio.</summary>
 public class ResolverAprobacionJefeMovilCasoDeUso(IGastosAprobacionesMovilRepositorio repositorio)
 {
     public Task<RespuestaDto<bool>> EjecutarAsync(long idUsuario, string tipo, long id, ResolverAutorizacionSalidaDto? dto, CancellationToken ct = default)
     {
         if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<bool>(1, "No se pudo identificar al usuario."));
-        if (tipo is not ("evidencia" or "ensayo")) return Task.FromResult(new RespuestaDto<bool>(1, "Tipo de aprobación no válido."));
+        if (tipo is not ("evidencia" or "ensayo" or "reemplazo")) return Task.FromResult(new RespuestaDto<bool>(1, "Tipo de aprobación no válido."));
         if (EntradaAprobacionJefeMovil.ValidarDecision(id, dto) is { } e) return Task.FromResult(new RespuestaDto<bool>(1, e));
         var comentario = string.IsNullOrWhiteSpace(dto!.Comentario) ? null : dto.Comentario.Trim();
-        return tipo == "evidencia"
-            ? repositorio.ResolverEvidenciaAsync(idUsuario, id, dto.Aprobar, comentario, ct)
-            : repositorio.ResolverEnsayoAsync(idUsuario, id, dto.Aprobar, comentario, ct);
+        return tipo switch
+        {
+            "evidencia" => repositorio.ResolverEvidenciaAsync(idUsuario, id, dto.Aprobar, comentario, ct),
+            "ensayo"    => repositorio.ResolverEnsayoAsync(idUsuario, id, dto.Aprobar, comentario, ct),
+            _           => repositorio.ResolverReemplazoAsync(idUsuario, id, dto.Aprobar, comentario, ct),
+        };
     }
 }
 

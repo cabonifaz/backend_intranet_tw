@@ -173,6 +173,21 @@ public class GastosMovilPruebas
     }
 
     [Fact]
+    public async Task Reemplazo_de_equipo_se_resuelve_por_su_solicitud_y_rechazar_exige_motivo()
+    {
+        var repo = new GastosMovilRepoFalso();
+        var uc = new ResolverAprobacionJefeMovilCasoDeUso(repo);
+
+        var sinMotivo = await uc.EjecutarAsync(1, "reemplazo", 7, new ResolverAutorizacionSalidaDto(false, " "));
+        Assert.Equal(1, sinMotivo.IdTipoMensaje);
+        Assert.Equal(0, repo.Reemplazos);
+
+        var aprobado = await uc.EjecutarAsync(1, "reemplazo", 7, new ResolverAutorizacionSalidaDto(true, null));
+        Assert.Equal(2, aprobado.IdTipoMensaje);
+        Assert.Equal(1, repo.Reemplazos);
+    }
+
+    [Fact]
     public async Task Resolver_jefe_solo_evidencia_o_ensayo()
     {
         var repo = new GastosMovilRepoFalso();
