@@ -29,6 +29,15 @@ proc: BEGIN
     DECLARE v_ve        TINYINT DEFAULT 0;
     DECLARE v_prog      BIGINT;
     DECLARE v_abierta   TINYINT DEFAULT 0;
+    DECLARE v_pl_aplica TINYINT DEFAULT 0;
+    DECLARE v_pl_os     BIGINT;
+    DECLARE v_pl_eq     BIGINT;
+    DECLARE v_pl_otro   BIGINT;
+    DECLARE v_pl_serie  VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_marca  VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_modelo VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_cap    VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pl_texto  VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_noexiste  VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
                         DEFAULT 'No se encontró la aprobación o no corresponde a tu área.';
 
@@ -86,6 +95,11 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Foto de placa de otro equipo: Jefatura ve qué cambiará antes de aprobar
+    IF v_tipo = 'evidencia' AND EXISTS (SELECT 1 FROM evidencia_fotografica WHERE id_evidencia = p_id AND revision_jefe IS NULL) THEN
+        CALL SP_EvaluarPlacaForzada(p_id, v_pl_aplica, v_pl_os, v_pl_eq, v_pl_otro, v_pl_serie, v_pl_marca, v_pl_modelo, v_pl_cap, v_pl_texto);
+    END IF;
+
     SELECT 2 AS IdTipoMensaje, 'OK' AS Mensaje;
 
     -- 2. Cabecera
@@ -98,7 +112,7 @@ proc: BEGIN
                os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i') AS hora_inicio,
                CONVERT_TZ(COALESCE(f.forzada_en, f.timestamp_captura), '+00:00', '-05:00') AS solicitada_en,
                f.motivo_forzado AS motivo,
-               CONCAT_WS(' · ', IF(ec.codigo_tw IS NULL, NULL, CONCAT('Equipo ', ec.codigo_tw)), IF(IFNULL(f.pagina, 1) > 1, CONCAT('hoja ', f.pagina), NULL)) AS detalle,
+               CONCAT_WS(' · ', IF(ec.codigo_tw IS NULL, NULL, CONCAT('Equipo ', ec.codigo_tw)), IF(IFNULL(f.pagina, 1) > 1, CONCAT('hoja ', f.pagina), NULL), v_pl_texto) AS detalle,
                f.comentario_jefe AS comentario,
                NULLIF(TRIM(CONCAT(IFNULL(j.nombre, ''), ' ', IFNULL(j.apellido, ''))), '') AS resuelto_por, f.revisado_jefe_en AS resuelto_en,
                IF(f.revision_jefe IS NULL, 1, 0) AS puede_resolver,

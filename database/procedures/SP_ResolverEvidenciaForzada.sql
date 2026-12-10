@@ -32,6 +32,8 @@ proc: BEGIN
     DECLARE v_com        VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_aprobar    TINYINT DEFAULT 0;
     DECLARE v_nuevo      VARCHAR(12)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_error      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_aviso      VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -114,6 +116,16 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Foto de placa de otro equipo: al aprobarla se actualiza el equipo del servicio (SP_AplicarPlacaForzada)
+    IF v_aprobar = 1 AND v_codigo = 'placa' THEN
+        CALL SP_AplicarPlacaForzada(v_id, p_id_jefe, v_error, v_aviso);
+        IF v_error IS NOT NULL THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, v_error AS Mensaje;
+            LEAVE proc;
+        END IF;
+    END IF;
+
     UPDATE evidencia_fotografica
     SET    revision_jefe = v_nuevo, revisado_jefe_por = p_id_jefe, revisado_jefe_en = NOW(), comentario_jefe = v_com, modificado_por = p_id_jefe
     WHERE  id_evidencia = v_id;
@@ -124,7 +136,7 @@ proc: BEGIN
            LEFT(CONCAT(v_numero, IF(v_cliente IS NULL, '', CONCAT(' · ', v_cliente)), ' · ', v_jefe,
                        IF(v_cargo_jefe IS NULL, '', CONCAT(' (', v_cargo_jefe, ')')),
                        IF(v_aprobar = 1, ' aprobó la evidencia "', ' rechazó la evidencia "'), IFNULL(v_codigo, 'foto'), '".',
-                       IF(v_aprobar = 1, IF(v_com IS NULL, '', CONCAT(' Comentario: ', v_com)), CONCAT(' Vuelve a tomarla. Motivo: ', v_com))), 3000),
+                       IF(v_aprobar = 1, CONCAT(IF(v_aviso IS NULL, '', CONCAT(' ', v_aviso)), IF(v_com IS NULL, '', CONCAT(' Comentario: ', v_com))), CONCAT(' Vuelve a tomarla. Motivo: ', v_com))), 3000),
            'orden_servicio', p_id_os, NOW(), p_id_jefe
     FROM   DUAL
     WHERE  v_tecnico IS NOT NULL AND v_tecnico <> p_id_jefe;
@@ -137,7 +149,7 @@ proc: BEGIN
 
     COMMIT;
 
-    SELECT 2 AS IdTipoMensaje, IF(v_aprobar = 1, 'Evidencia forzada aprobada.', 'Evidencia forzada rechazada: se avisó al técnico.') AS Mensaje;
+    SELECT 2 AS IdTipoMensaje, IF(v_aprobar = 1, CONCAT('Evidencia forzada aprobada.', IF(v_aviso IS NULL, '', CONCAT(' ', v_aviso))), 'Evidencia forzada rechazada: se avisó al técnico.') AS Mensaje;
 END$$
 
 DELIMITER ;
