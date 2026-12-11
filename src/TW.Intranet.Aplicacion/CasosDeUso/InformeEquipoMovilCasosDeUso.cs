@@ -73,6 +73,7 @@ public static class EntradaInformeEquipoMovil
             && ((dg.SeveridadGeneral is not null && !Severidades.Contains(dg.SeveridadGeneral)) || (dg.EstadoEquipo is not null && !EstadosEquipo.Contains(dg.EstadoEquipo))))
             return "El diagnóstico final no es válido: revisa la severidad general y el estado del equipo.";
         if (Largo(d.ComentarioPruebas) > 500) return "El comentario de las pruebas puede tener hasta 500 caracteres.";
+        if (d.DiagnosticoManual is not null && Largo(d.DiagnosticoManual) is < 20 or > 3000) return "El diagnóstico escrito debe tener de 20 a 3000 caracteres.";
         return null;
     }
 
@@ -83,10 +84,12 @@ public static class EntradaInformeEquipoMovil
 /// <summary>Las 3 pestañas de la Cabecera del informe del equipo.</summary>
 public class ObtenerCabeceraInformeMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<CabeceraInformeMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default, bool previo = false) =>
-        idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0
-            ? Task.FromResult(new RespuestaDto<CabeceraInformeMovilDto>(1, "Servicio o equipo no encontrado."))
-            : repositorio.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct, previo);
+    public async Task<RespuestaDto<CabeceraInformeMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default, bool previo = false)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        var r = await repositorio.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct, previo);
+        return r.IdTipoMensaje == 2 && r.Datos is not null ? new(2, r.Mensaje, DiagnosticoMovil.Marcar(r.Datos)) : r;
+    }
 }
 
 /// <summary>Guarda las secciones de la cabecera y devuelve la cabecera ya actualizada (con E, EMP y conformidad calculados por el servidor).</summary>
@@ -100,7 +103,7 @@ public class GuardarCabeceraInformeMovilCasoDeUso(IInformeEquipoMovilRepositorio
         var r = await repositorio.GuardarCabeceraAsync(idUsuario, idOs, idOsEquipo, EntradaInformeEquipoMovil.ArmarJson(d!), ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
         var cabecera = await repositorio.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct);
-        return new(2, r.Mensaje, cabecera.IdTipoMensaje == 2 ? cabecera.Datos : null);
+        return new(2, r.Mensaje, cabecera.IdTipoMensaje == 2 && cabecera.Datos is not null ? DiagnosticoMovil.Marcar(cabecera.Datos) : null);
     }
 }
 
@@ -137,10 +140,28 @@ public class SubirFotoFallaMovilCasoDeUso(IInformeEquipoMovilRepositorio reposit
 /// <summary>HU-16: el servidor valida las 5 etapas (una sola regla) y responde SIEMPRE: validación completa o los pendientes por etapa.</summary>
 public class ValidarCierreEquipoMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<CierreEquipoMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default) =>
-        idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0
-            ? Task.FromResult(new RespuestaDto<CierreEquipoMovilDto>(1, "Servicio o equipo no encontrado."))
-            : repositorio.ValidarCierreAsync(idUsuario, idOs, idOsEquipo, ct);
+    /// <summary>exigirDiagnostico: solo la app exige el diagnóstico final escrito (el registro de informes de la intranet no tiene cómo generarlo).</summary>
+    public async Task<RespuestaDto<CierreEquipoMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default, bool exigirDiagnostico = false)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        var r = await repositorio.ValidarCierreAsync(idUsuario, idOs, idOsEquipo, ct);
+        if (!exigirDiagnostico || r.IdTipoMensaje != 2 || r.Datos is not { YaGenerado: false } cierre) return r;
+
+        var cabecera = await repositorio.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct);
+        if (cabecera.IdTipoMensaje != 2 || cabecera.Datos is null) return r;
+        if (DiagnosticoMovil.Pendiente(cabecera.Datos) is not { } falta) return r;
+
+        // El diagnóstico es parte de la etapa "Cabecera del informe"
+        var etapas = cierre.Etapas.Select(e => e.Codigo != "cabecera" ? e
+            : e with { Estado = "en_curso", Detalle = e.Pendientes.Count > 0 ? e.Detalle : falta, Pendientes = [.. e.Pendientes, falta] }).ToList();
+        return new(2, r.Mensaje, cierre with
+        {
+            PuedeGenerar = false,
+            Conformes = etapas.Count(e => e.Estado is "conforme" or "notificado"),
+            Pendientes = cierre.Pendientes + 1,
+            Etapas = etapas,
+        });
+    }
 }
 
 /// <summary>HU-16: con las 5 etapas conformes genera el informe técnico (N° NNNN-AAAA) y deja el equipo completado. Idempotente.</summary>
@@ -148,9 +169,16 @@ public class ValidarCierreEquipoMovilCasoDeUso(IInformeEquipoMovilRepositorio re
 /// El notificador es opcional para las pruebas que arman el caso de uso a mano.</remarks>
 public class GenerarInformeEquipoMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio, INotificadorTiempoReal? notificador = null)
 {
-    public async Task<RespuestaDto<InformeGeneradoMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default)
+    public async Task<RespuestaDto<InformeGeneradoMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default, bool exigirDiagnostico = false)
     {
         if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        if (exigirDiagnostico)
+        {
+            var c = await repositorio.ObtenerCabeceraAsync(idUsuario, idOs, idOsEquipo, ct);
+            // Si ya está generado, el SP devuelve el mismo informe (repetir no debe fallar)
+            if (c.IdTipoMensaje == 2 && c.Datos is { Datos.Generado: false } && DiagnosticoMovil.Pendiente(c.Datos) is { } falta)
+                return new(1, $"{falta}.");
+        }
         var r = await repositorio.GenerarInformeAsync(idUsuario, idOs, idOsEquipo, ct);
         if (notificador is not null && r.IdTipoMensaje == 2 && r.Datos is { Repetida: false } inf)
             await notificador.InformeRecibidoAsync(inf.IdInforme, idOs, inf.NumeroInforme);

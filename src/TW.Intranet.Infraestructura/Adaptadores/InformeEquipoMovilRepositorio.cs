@@ -87,7 +87,8 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                 var sinRec = Booleano(r, "sin_recomendaciones");
                 var sinFal = Booleano(r, "sin_fallas");
                 var diag = new DiagnosticoInformeMovilDto(Texto(r, "severidad_general"), Texto(r, "estado_equipo_final"), Booleano(r, "rev_jefatura"),
-                    Booleano(r, "requiere_precotizacion"), Booleano(r, "segunda_visita"), Booleano(r, "aplica_garantia"));
+                    Booleano(r, "requiere_precotizacion"), Booleano(r, "segunda_visita"), Booleano(r, "aplica_garantia"),
+                    Texto(r, "diagnostico_texto"), Texto(r, "diagnostico_origen"), Texto(r, "diagnostico_conformidad"), Huella: Texto(r, "diagnostico_huella"));
                 var errorCritico = Texto(r, "error_critico");
                 var finalizado = !EsNulo(r, "ensayos_finalizados_en");
 
@@ -177,6 +178,19 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<ResultadoGuardarCabeceraMovilDto>(2, mensaje,
                     new ResultadoGuardarCabeceraMovilDto(EnteroLargo(r, "id_informe"), FechaHora(r, "guardada_en"), Entero(r, "n_fallas"), Entero(r, "n_recomendaciones")));
             }, ct);
+
+    public Task<RespuestaDto<object>> GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, string texto, string conformidad, string huella, CancellationToken ct) =>
+        EjecutarAsync<object>("SP_GuardarDiagnosticoIaMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_os",        idOs);
+                p.AddWithValue("p_id_os_equipo", idOsEquipo);
+                p.AddWithValue("p_texto",        texto);
+                p.AddWithValue("p_conformidad",  conformidad);
+                p.AddWithValue("p_huella",       huella);
+            },
+            (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 
     public Task<RespuestaDto<FotoFallaMovilDto>> RegistrarFotoFallaAsync(
         long idUsuario, long idOs, long idOsEquipo, string rutaArchivo, decimal? latitud, decimal? longitud, decimal? precision, DateTime? capturadoUtc, CancellationToken ct) =>
