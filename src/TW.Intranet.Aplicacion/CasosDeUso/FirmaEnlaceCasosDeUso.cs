@@ -84,12 +84,13 @@ public class InformePublicoPdfCasoDeUso(
         foreach (var id in cabecera.Datos.Fallas.SelectMany(f => f.Fotos).Distinct().Take(MaximoFotos))
             if (await Imagen(id) is { } bytes) fotosFalla[id] = bytes;
 
-        // Solo las tomas válidas (las rechazadas que nadie forzó no forman parte del informe) y las adicionales
+        // Solo las tomas válidas (las rechazadas que nadie forzó no forman parte del informe) y las adicionales (de los videos, su cuadro)
         var tomas = panel.Datos.Evidencias
             .Where(e => e.IdEvidencia is not null && e.TieneFoto && e.Estado is "aprobada" or "omitida" or "forzada")
             .OrderBy(e => e.Orden)
             .Select(e => (Id: e.IdEvidencia!.Value, Titulo: e.EsVideo ? $"{e.Nombre} (imagen del video)" : e.Nombre, e.Comentario))
             .Concat(panel.Datos.Adicionales.Select(a => (Id: a.IdEvidencia, Titulo: $"Foto adicional {a.Numero}", a.Comentario)))
+            .Concat((panel.Datos.Videos ?? []).Select(v => (Id: v.IdEvidencia, Titulo: $"Video adicional {v.Numero} (imagen del video)", v.Comentario)))
             .Take(MaximoFotos);
         var fotos = new List<FotoInformeClientePdf>();
         foreach (var t in tomas)

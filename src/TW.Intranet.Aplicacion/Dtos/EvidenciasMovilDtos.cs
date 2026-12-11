@@ -68,10 +68,11 @@ public record EvidenciaMovilDto(
     bool         TieneFoto = false);
 
 /// <summary>Una foto adicional (extra opcional del servicio): no cuenta en las 9 ni pasa por la IA. Numero = 1, 2, 3… Hora de Lima.</summary>
-public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn, string? Comentario = null);
+public record AdicionalEvidenciaMovilDto(long IdEvidencia, int Numero, DateTime? CapturadaEn, string? Comentario = null, decimal? DuracionSeg = null);
 
-/// <summary>El panel: la cabecera, las 9 evidencias y las fotos adicionales (sin tope, aparte del avance).</summary>
-public record EvidenciasMovilDto(CabeceraEvidenciasMovilDto Cabecera, List<EvidenciaMovilDto> Evidencias, List<AdicionalEvidenciaMovilDto> Adicionales);
+/// <summary>El panel: la cabecera, las 9 evidencias y las fotos y videos adicionales (sin tope, aparte del avance).</summary>
+public record EvidenciasMovilDto(
+    CabeceraEvidenciasMovilDto Cabecera, List<EvidenciaMovilDto> Evidencias, List<AdicionalEvidenciaMovilDto> Adicionales, List<AdicionalEvidenciaMovilDto>? Videos = null);
 
 /// <summary>Resultado de una captura. Estado: aprobada | rechazada | omitida. Coincide = la placa o el QR corresponden al equipo (null si no se pudo comparar).</summary>
 public record ResultadoEvidenciaMovilDto(
