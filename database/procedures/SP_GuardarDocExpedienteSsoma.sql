@@ -10,6 +10,7 @@
 --   · requisito sin vigencia: el vencimiento queda NULL.
 -- Acción ssoma_expediente_gestionar.
 -- La re-validación de las OS afectadas la hará el motor de validación (fase 5).
+-- #4487 (11/12/2026): el requisito SCTR (es_sctr = 1) no admite subida manual: su documento lo proyecta la póliza SCTR vigente.
 -- Resultados: 1 mensaje · 2 (id_doc, version, id_version, fecha_vencimiento, estado). Con p_solo_validar = 1, solo el mensaje.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarDocExpedienteSsoma;
@@ -39,6 +40,7 @@ proc: BEGIN
     DECLARE v_version    INT;
     DECLARE v_id_version BIGINT;
     DECLARE v_motivo     VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_es_sctr    TINYINT;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -60,10 +62,13 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Técnico no encontrado.' AS Mensaje; LEAVE proc;
     END IF;
 
-    SELECT MAX(tipo), MAX(tiene_vigencia), MAX(vigencia_meses) INTO v_tipo_req, v_vig, v_meses
+    SELECT MAX(tipo), MAX(tiene_vigencia), MAX(vigencia_meses), MAX(es_sctr) INTO v_tipo_req, v_vig, v_meses, v_es_sctr
     FROM   ssoma_requisito WHERE id_requisito = p_id_requisito AND eliminado_en IS NULL AND estado = 'activo';
     IF v_tipo_req IS NULL THEN
         SELECT 1 AS IdTipoMensaje, 'Requisito no encontrado o inactivo.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF v_es_sctr = 1 THEN
+        SELECT 1 AS IdTipoMensaje, 'El SCTR se gestiona desde Pólizas SCTR: vincula al técnico a una póliza vigente.' AS Mensaje; LEAVE proc;
     END IF;
     IF p_origen = 'tecnico' AND v_tipo_req <> 'personal' THEN
         SELECT 1 AS IdTipoMensaje, 'El expediente del técnico solo admite requisitos de tipo personal.' AS Mensaje; LEAVE proc;

@@ -8,6 +8,8 @@
 --   · estado activo | inactivo
 --   · [409] no se puede cambiar el tipo ni el área si el requisito está en uso (en alguna celda de la matriz)
 -- Historial: una fila por campo que cambió (en el alta, una fila 'alta'). Acción ssoma_catalogo_gestionar.
+-- #4487 (11/12/2026): el requisito SCTR (es_sctr = 1) es especial: sigue siendo de tipo personal y con vigencia (la da la póliza).
+--   Se puede cambiar nombre, área, descripción y estado. Se devuelve es_sctr.
 -- Resultados: 1 mensaje · 2 el requisito guardado (mismas columnas que SP_ListarRequisitosSsoma).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarRequisitoSsoma;
@@ -44,6 +46,7 @@ proc: BEGIN
     DECLARE a_estado   VARCHAR(20)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_existe   INT DEFAULT 0;
     DECLARE v_en_uso   INT DEFAULT 0;
+    DECLARE a_sctr     TINYINT DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -59,8 +62,9 @@ proc: BEGIN
     START TRANSACTION;
 
     IF IFNULL(p_id_requisito, 0) > 0 THEN
-        SELECT COUNT(*), MAX(nombre), MAX(tipo), MAX(area_responsable), MAX(tiene_vigencia), MAX(vigencia_meses), MAX(descripcion), MAX(estado)
-        INTO   v_existe, a_nombre, a_tipo, a_area, a_vig, a_meses, a_desc, a_estado
+        SELECT COUNT(*), MAX(nombre), MAX(tipo), MAX(area_responsable), MAX(tiene_vigencia), MAX(vigencia_meses), MAX(descripcion), MAX(estado),
+               IFNULL(MAX(es_sctr), 0)
+        INTO   v_existe, a_nombre, a_tipo, a_area, a_vig, a_meses, a_desc, a_estado, a_sctr
         FROM   ssoma_requisito WHERE id_requisito = p_id_requisito AND eliminado_en IS NULL FOR UPDATE;
         IF v_existe = 0 THEN
             ROLLBACK; SELECT 1 AS IdTipoMensaje, 'Requisito no encontrado.' AS Mensaje; LEAVE proc;
@@ -99,6 +103,9 @@ proc: BEGIN
     END IF;
     IF v_estado NOT IN ('activo', 'inactivo') THEN
         ROLLBACK; SELECT 1 AS IdTipoMensaje, 'Estado no válido: use activo o inactivo.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF a_sctr = 1 AND (v_tipo <> 'personal' OR v_vig <> 1) THEN
+        ROLLBACK; SELECT 1 AS IdTipoMensaje, '[409] El requisito SCTR se gestiona desde Pólizas SCTR: debe seguir siendo de tipo personal y con vigencia.' AS Mensaje; LEAVE proc;
     END IF;
     IF EXISTS (SELECT 1 FROM ssoma_requisito WHERE eliminado_en IS NULL AND nombre = v_nombre AND id_requisito <> IFNULL(p_id_requisito, 0)) THEN
         ROLLBACK; SELECT 1 AS IdTipoMensaje, 'Ya existe un requisito con ese nombre.' AS Mensaje; LEAVE proc;
@@ -146,7 +153,8 @@ proc: BEGIN
            (SELECT COUNT(*) FROM ssoma_celda_matriz_requisito cm WHERE cm.id_requisito = r.id_requisito) AS n_celdas,
            IF(EXISTS (SELECT 1 FROM ssoma_celda_matriz_requisito cm WHERE cm.id_requisito = r.id_requisito), 1, 0) AS en_uso,
            NULLIF(TRIM(CONCAT(IFNULL(uc.nombre, ''), ' ', IFNULL(uc.apellido, ''))), '') AS creado_por, r.creado_en,
-           NULLIF(TRIM(CONCAT(IFNULL(um.nombre, ''), ' ', IFNULL(um.apellido, ''))), '') AS modificado_por, r.modificado_en
+           NULLIF(TRIM(CONCAT(IFNULL(um.nombre, ''), ' ', IFNULL(um.apellido, ''))), '') AS modificado_por, r.modificado_en,
+           r.es_sctr
     FROM ssoma_requisito r
     LEFT JOIN usuario uc ON uc.id_usuario = r.creado_por
     LEFT JOIN usuario um ON um.id_usuario = r.modificado_por

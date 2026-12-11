@@ -41,7 +41,8 @@ proc: BEGIN
            sc.solicitado_en,
            IF(d.fecha_vencimiento IS NULL, NULL, DATEDIFF(d.fecha_vencimiento, CURDATE())) AS dias_para_vencer,
            NULLIF(TRIM(CONCAT(IFNULL(us.nombre, ''), ' ', IFNULL(us.apellido, ''))), '') AS actualizado_por,
-           IFNULL(d.modificado_en, d.creado_en) AS actualizado_en
+           IFNULL(d.modificado_en, d.creado_en) AS actualizado_en,
+           r.es_sctr
     FROM   ssoma_requisito r
     LEFT JOIN ssoma_doc_tecnico d ON d.id_requisito = r.id_requisito AND d.id_tecnico = p_id_tecnico
     LEFT JOIN usuario us ON us.id_usuario = IFNULL(d.modificado_por, d.creado_por)

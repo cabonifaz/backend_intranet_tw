@@ -31,6 +31,7 @@ public class ProgramacionOperativaController(
     PrepararProgramacionCasoDeUso               prepararProgramacion,
     BuscarTecnicosProgramacionCasoDeUso         buscarTecnicos,
     CrearProgramacionCasoDeUso                  crearProgramacion,
+    ProgramarMasivoCasoDeUso                    programarMasivo,
     DerivarSsomaProgramacionCasoDeUso           derivarSsoma,
     ObtenerDetalleProgramacionCasoDeUso         obtenerDetalle,
     RegistrarRespuestaClienteCasoDeUso          registrarRespuesta,
@@ -146,6 +147,18 @@ public class ProgramacionOperativaController(
     [HttpPost]
     public async Task<IActionResult> Crear([FromBody] CrearProgramacionDto dto, CancellationToken ct = default)
         => Responder(await crearProgramacion.EjecutarAsync(dto, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// #4489 Programación masiva (solo creación). Lote de 2 a 20 órdenes del mismo cliente y la misma sede, con la misma fecha y
+    /// técnicos; cada orden lleva su horario y, opcionalmente, sus equipos (vacío = todos los de la orden).
+    /// Si el lote no cumple el alcance → 400 y no se programa nada. Si no, responde 200 con exitosas / fallidas (motivo) / resumen:
+    /// cada orden se programa por separado y la que falla no afecta a las demás.
+    /// </summary>
+    [RequierePermiso("prog_gestionar")]
+    [RequestSizeLimit(64 * 1024)]
+    [HttpPost("masiva")]
+    public async Task<IActionResult> ProgramarMasivo([FromBody] ProgramarMasivoDto dto, CancellationToken ct = default)
+        => Responder(await programarMasivo.EjecutarAsync(dto, IdUsuarioActual, ct));
 
     /// <summary>
     /// "Derivar al área SSOMA" desde el bloque de validación SSOMA: notifica a SSOMA qué técnicos no cumplen los requisitos

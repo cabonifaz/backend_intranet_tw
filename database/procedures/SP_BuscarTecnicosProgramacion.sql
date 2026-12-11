@@ -198,7 +198,8 @@ proc: BEGIN
     ORDER BY (f.id_usuario IS NOT NULL), (IFNULL(s.estado, 'conforme') IN ('bloqueado', 'pendiente')), c.nombre;
 
     -- 3. Detalle SSOMA por técnico: requisitos del cliente / zona y demás documentos (último de cada tipo)
-    SELECT d.id_usuario, d.requisito, d.requerido, d.bloquea, d.estado_doc AS estado, d.fecha_vencimiento, d.situacion
+    SELECT d.id_usuario, d.requisito, d.requerido, d.bloquea, d.estado_doc AS estado, d.fecha_vencimiento, d.situacion,
+           d.es_sctr
     FROM tmp_ssoma_det d
     JOIN tmp_prg_cand c ON c.id_usuario = d.id_usuario
     WHERE v_tipo = '' OR c.tipo_recurso = v_tipo

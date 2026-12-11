@@ -595,10 +595,12 @@ builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 
 // M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos
 builder.Services.AddScoped<ISsomaRepositorio, SsomaRepositorio>();
+builder.Services.AddScoped<ISctrSsomaRepositorio, SctrSsomaRepositorio>();   // #4487 Pólizas SCTR
 builder.Services.AddScoped<MotorValidacionSsoma>();           // Motor de validación automática (fase 5)
 builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
 builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
 builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expediente Técnico · HU-66 Expediente TW
+builder.Services.AddScoped<PolizasSctrCasoDeUso>();           // #4487 Pólizas SCTR (modelo charla)
 builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
 builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo
@@ -872,6 +874,7 @@ builder.Services.AddScoped<IProgramacionRepositorio, ProgramacionRepositorio>();
 builder.Services.AddScoped<PrepararProgramacionCasoDeUso>();
 builder.Services.AddScoped<BuscarTecnicosProgramacionCasoDeUso>();
 builder.Services.AddScoped<CrearProgramacionCasoDeUso>();
+builder.Services.AddScoped<ProgramarMasivoCasoDeUso>();          // #4489 Programación masiva (reutiliza CrearProgramacion)
 builder.Services.AddScoped<DerivarSsomaProgramacionCasoDeUso>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Detalle de la Programación y confirmación con el cliente (Sprint 5, HU-37) ──

@@ -195,6 +195,70 @@ public class CrearProgramacionCasoDeUso(IProgramacionRepositorio repositorio, IN
 }
 
 /// <summary>
+/// #4489 (M8) Programación masiva: solo creación (las reprogramaciones siguen siendo una por una).
+/// 1. SP_ValidarLoteProgramacionMasiva valida el ALCANCE: de 2 a 20 órdenes, todas del mismo cliente y la misma sede; si falla,
+///    se rechaza el lote entero sin programar nada.
+/// 2. Cada orden se programa con la misma lógica de la programación individual (CrearProgramacionCasoDeUso → SP_CrearProgramacion),
+///    en su propia transacción: si una falla (estado, SSOMA, solapamiento, ya programada…), solo falla esa y se sigue con las demás.
+///    Las órdenes se procesan en orden: una orden del lote ve el horario que tomó la anterior (el solapamiento también se valida
+///    entre las órdenes del mismo lote). Cada exitosa emite su programacion.creada.
+/// Equipos: si el item no los trae, se confirman todos los equipos de la orden.
+/// </summary>
+public class ProgramarMasivoCasoDeUso(IProgramacionRepositorio repositorio, CrearProgramacionCasoDeUso crear)
+{
+    public const int MaxOrdenes = 20;
+
+    public async Task<RespuestaDto<ProgramacionMasivaDto>> EjecutarAsync(ProgramarMasivoDto d, long idUsuario, CancellationToken ct = default)
+    {
+        var items = (d.Items ?? []).Where(i => i is not null).ToList();
+        if (items.Count < 2) return new(1, "Selecciona al menos 2 órdenes para programar en lote.");
+        if (items.Count > MaxOrdenes) return new(1, $"La programación masiva admite hasta {MaxOrdenes} órdenes por lote.");
+        if (items.Any(i => i.IdOs <= 0)) return new(1, "Una o más órdenes del lote no son válidas.");
+        if (items.Select(i => i.IdOs).Distinct().Count() != items.Count) return new(1, "Hay órdenes repetidas en el lote.");
+        if (d.FechaEjecucion is null) return new(1, "Indica la fecha de ejecución.");
+        if (d.FechaEjecucion.Value.Date < DateTime.Today) return new(1, "La fecha de ejecución no puede ser anterior a hoy.");
+        if (d.IdTecnicoPrincipal <= 0) return new(1, "Selecciona al menos un técnico: el técnico principal es obligatorio.");
+
+        var lote = await repositorio.ValidarLoteMasivoAsync(items.Select(i => i.IdOs).ToList(), idUsuario, ct);
+        if (lote.IdTipoMensaje != 2 || lote.Datos is null) return new(lote.IdTipoMensaje, lote.Mensaje);
+        var ordenes = lote.Datos.ToDictionary(o => o.IdOs);
+
+        var exitosas = new List<ProgramacionMasivaExitosaDto>();
+        var fallidas = new List<ProgramacionMasivaFallidaDto>();
+        foreach (var item in items)
+        {
+            ordenes.TryGetValue(item.IdOs, out var orden);
+            var equipos = item.IdsEquipos is { Count: > 0 } ? item.IdsEquipos : orden?.IdsEquipos.ToList() ?? [];
+            var r = await crear.EjecutarAsync(new CrearProgramacionDto
+            {
+                IdOs               = item.IdOs,
+                FechaEjecucion     = d.FechaEjecucion,
+                HoraInicio         = item.HoraInicio,
+                HoraFin            = item.HoraFin,
+                IdTecnicoPrincipal = d.IdTecnicoPrincipal,
+                IdsTecnicosApoyo   = d.IdsTecnicosApoyo,
+                IdsEquipos         = equipos,
+                Observaciones      = d.Observaciones,
+            }, idUsuario, ct);
+
+            if (r.IdTipoMensaje == 2 && r.Datos is { } p)
+                exitosas.Add(new ProgramacionMasivaExitosaDto(p.IdOs, p.NumeroOs, p.IdProgramacion, p.Codigo, p.HoraInicio, p.HoraFin, p.Advertencias));
+            else
+                // Un error del sistema (3) no expone el detalle técnico de la base de datos
+                fallidas.Add(new ProgramacionMasivaFallidaDto(item.IdOs, orden?.Numero,
+                    r.IdTipoMensaje == 1 ? r.Mensaje : "No se pudo programar esta orden por un error del sistema. Inténtalo de nuevo."));
+        }
+
+        var primera = lote.Datos.FirstOrDefault();
+        var mensaje = fallidas.Count == 0
+            ? $"Se programaron las {exitosas.Count} órdenes del lote."
+            : $"Se programaron {exitosas.Count} de {items.Count} órdenes; {fallidas.Count} no se pudieron programar.";
+        return new(lote.IdTipoMensaje, mensaje, new ProgramacionMasivaDto(primera?.IdCliente ?? 0, primera?.RazonSocial, primera?.IdSede, primera?.Sede,
+            exitosas, fallidas, new ResumenProgramacionMasivaDto(items.Count, exitosas.Count, fallidas.Count)));
+    }
+}
+
+/// <summary>
 /// HU-36 "Derivar al área SSOMA": avisa a SSOMA qué técnicos no cumplen los requisitos del cliente/zona de la orden y qué les
 /// falta. La evaluación y el control de avisos repetidos los hace el SP.
 /// </summary>

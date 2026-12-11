@@ -12,5 +12,8 @@ public interface IProgramacionRepositorio
 
     Task<RespuestaDto<ProgramacionCreadaDto>> CrearAsync(NuevaProgramacion programacion, long idUsuario, CancellationToken ct);
 
+    /// <summary>#4489 Valida el alcance del lote (mismo cliente + misma sede) y devuelve sus órdenes con sus equipos.</summary>
+    Task<RespuestaDto<IReadOnlyList<OrdenLoteProgramacionDto>>> ValidarLoteMasivoAsync(IReadOnlyList<long> idsOs, long idUsuario, CancellationToken ct);
+
     Task<RespuestaDto<DerivacionSsomaDto>> DerivarSsomaAsync(NuevaDerivacionSsoma derivacion, long idUsuario, CancellationToken ct);
 }

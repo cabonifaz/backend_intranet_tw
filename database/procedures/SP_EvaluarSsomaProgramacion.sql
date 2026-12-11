@@ -26,6 +26,9 @@
 -- Fix 10/12/2026 (falso positivo): una orden SIN tipo de servicio no se puede cruzar con la matriz. Antes caía en conforme
 --   con 0 de 0 requisitos. Ahora cada técnico sale PENDIENTE (bloquea, como un documento faltante) con el faltante Tipo de
 --   servicio de la orden y tmp_ssoma_res.evaluable = 0. Sin orden (p_id_os NULL, requisitos generales) no cambia.
+-- 11/12/2026 (#4487 Pólizas SCTR): tmp_ssoma_det suma la columna es_sctr (1 = requisito SCTR del catálogo, ssoma_requisito.es_sctr)
+--   para que el front sepa que el faltante se resuelve vinculando al técnico a una póliza. La evaluación no cambia: la póliza
+--   vigente de cada técnico se proyecta como su documento SCTR en ssoma_doc_tecnico (SP_ProyectarSctrTecnicos).
 DROP PROCEDURE IF EXISTS SP_EvaluarSsomaProgramacion;
 
 DELIMITER $$
@@ -75,6 +78,7 @@ BEGIN
         estado_doc        VARCHAR(20)  NULL,
         fecha_vencimiento DATE         NULL,
         situacion         VARCHAR(20)  NOT NULL,
+        es_sctr           TINYINT      NOT NULL DEFAULT 0,
         KEY (id_usuario)
     );
 
@@ -88,7 +92,7 @@ BEGIN
     ELSEIF v_id_celda IS NOT NULL THEN
         SET v_exigir = 1;
         INSERT INTO tmp_ssoma_det (id_usuario, id_requisito, id_tipo_documento, requisito, requerido, bloquea,
-                                   estado_doc, fecha_vencimiento, situacion)
+                                   estado_doc, fecha_vencimiento, situacion, es_sctr)
         SELECT i.id_usuario, r.id_requisito, NULL, r.nombre, 1, 1,
                IF(d.id_doc IS NULL, NULL, FN_EstadoVigenciaSsoma(d.fecha_vencimiento)), d.fecha_vencimiento,
                CASE WHEN d.id_doc IS NULL                                                         THEN 'sin_documento'
@@ -96,7 +100,8 @@ BEGIN
                     WHEN d.fecha_vencimiento IS NOT NULL
                          AND d.fecha_vencimiento <= DATE_ADD(v_fecha, INTERVAL v_por_vencer DAY)  THEN 'por_vencer'
                     ELSE 'conforme'
-               END
+               END,
+               IFNULL(r.es_sctr, 0)
         FROM   tmp_ssoma_in i
         CROSS JOIN ssoma_celda_matriz_requisito cr
         JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'personal' AND r.estado = 'activo' AND r.eliminado_en IS NULL
