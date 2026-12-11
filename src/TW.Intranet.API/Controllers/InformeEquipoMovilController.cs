@@ -100,7 +100,10 @@ public class InformeEquipoMovilController(
     /// <summary>HU-16 · Hard Stop: valida las 5 etapas al tocar "Finalizar trabajo en equipo" y devuelve la validación completa o los pendientes por etapa. No escribe nada.</summary>
     [HttpGet("cierre")]
     public async Task<IActionResult> ValidarCierre(long idOs, long idOsEquipo, CancellationToken ct)
-        => Responder(await validarCierre.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct, exigirDiagnostico: true));
+    {
+        await diagnosticoIa.AsegurarAsync(IdUsuarioActual, idOs, idOsEquipo, ct);
+        return Responder(await validarCierre.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct, exigirDiagnostico: true));
+    }
 
     /// <summary>HU-16: con las 5 etapas conformes genera el informe técnico (N° NNNN-AAAA) y deja el equipo completado. Repetirlo devuelve el mismo informe. Sigue Firma de informes (HU-17).</summary>
     [HttpPost("informe")]

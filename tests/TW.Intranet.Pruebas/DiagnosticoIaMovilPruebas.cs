@@ -6,15 +6,13 @@ namespace TW.Intranet.Pruebas;
 
 internal sealed class RedactorFalso(string? error = null) : IRedactorDiagnosticoIa
 {
-    public string? Hechos { get; private set; }
-    public string? Conformidad { get; private set; }
+    public int Llamadas { get; private set; }
 
-    public Task<DiagnosticoRedactadoIa> RedactarAsync(string hechos, string conformidad, CancellationToken ct)
+    public Task<DiagnosticoRedactadoIa> RedactarAsync(string hechos, CancellationToken ct)
     {
-        Hechos = hechos;
-        Conformidad = conformidad;
+        Llamadas++;
         return Task.FromResult(error is null
-            ? new DiagnosticoRedactadoIa("Se revisó el equipo.", "Las pruebas sustentan el resultado.", "Equipo en servicio.", null)
+            ? new DiagnosticoRedactadoIa("Se revisó el equipo.", "Las pruebas sustentan el resultado.", "Equipo en servicio.", null, "baja", "operativo", false, true, false)
             : new DiagnosticoRedactadoIa(null, null, null, error));
     }
 }
@@ -28,10 +26,10 @@ internal sealed class RepoDiagnosticoFalso(CabeceraInformeMovilDto cabecera) : I
     public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false) =>
         Task.FromResult(new RespuestaDto<CabeceraInformeMovilDto>(2, "Éxito.", Cabecera));
 
-    public Task<RespuestaDto<object>> GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, string texto, string conformidad, string huella, CancellationToken ct)
+    public Task<RespuestaDto<object>> GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, DiagnosticoInformeMovilDto diagnostico, CancellationToken ct)
     {
-        Guardado = texto;
-        Cabecera = Cabecera with { Diagnostico = Cabecera.Diagnostico with { Texto = texto, Origen = "ia", Conformidad = conformidad, Huella = huella } };
+        Guardado = diagnostico.Texto;
+        Cabecera = Cabecera with { Diagnostico = diagnostico with { Origen = "ia" } };
         return Task.FromResult(new RespuestaDto<object>(2, "Diagnóstico generado con IA."));
     }
 
@@ -135,6 +133,30 @@ public class DiagnosticoIaMovilPruebas
 
         Assert.True((await new ValidarCierreEquipoMovilCasoDeUso(repo).EjecutarAsync(5, 1, 2)).Datos!.PuedeGenerar);
         Assert.Equal(2, (await new GenerarInformeEquipoMovilCasoDeUso(repo).EjecutarAsync(5, 1, 2)).IdTipoMensaje);
+    }
+
+    [Fact]
+    public async Task Antes_del_cierre_se_elabora_solo_una_vez_y_respeta_el_escrito_a_mano()
+    {
+        var redactor = new RedactorFalso();
+        var repo = new RepoDiagnosticoFalso(Limpia());
+        var caso = new GenerarDiagnosticoIaMovilCasoDeUso(repo, redactor);
+        await caso.AsegurarAsync(5, 1, 2);
+        await caso.AsegurarAsync(5, 1, 2);
+        Assert.Equal(1, redactor.Llamadas);
+        Assert.Equal(("baja", "operativo", true), (repo.Cabecera.Diagnostico.SeveridadGeneral, repo.Cabecera.Diagnostico.EstadoEquipo, repo.Cabecera.Diagnostico.Precotizacion));
+
+        var c = Limpia();
+        var manual = new RepoDiagnosticoFalso(c with { Diagnostico = c.Diagnostico with { Texto = "Escrito por el técnico sin señal.", Origen = "manual" } });
+        await new GenerarDiagnosticoIaMovilCasoDeUso(manual, redactor).AsegurarAsync(5, 1, 2);
+        Assert.Equal(1, redactor.Llamadas);
+    }
+
+    [Fact]
+    public void La_IA_no_puede_bajar_la_severidad_ni_dar_operativo_con_lecturas_fuera_de_EMP()
+    {
+        var d = DiagnosticoMovil.Ajustar(Base(), new DiagnosticoRedactadoIa(null, "x", null, null, "baja", "operativo"));
+        Assert.Equal(("media", "con_observaciones"), (d.SeveridadGeneral, d.EstadoEquipo));
     }
 
     [Fact]

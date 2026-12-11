@@ -649,7 +649,7 @@ DELIMITER ;
 
 -- ============================================================
 -- SP_GuardarDiagnosticoIaMovil  (App Mobile — Diagnóstico final elaborado por IA)
--- Guarda en el informe el texto que redactó la IA, su resultado de conformidad y la huella de los datos analizados. El texto va en
+-- Guarda en el informe el diagnóstico de la IA: severidad, estado del equipo, acciones, resultado de conformidad, texto y huella de los datos. El texto va en
 -- informe_tecnico.diagnostico_principal, el mismo que muestran la Revisión de Informes y los PDF de la intranet.
 -- Reglas: la OS es del técnico, equipo EN EJECUCIÓN e informe aún sin generar.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error).
@@ -664,7 +664,12 @@ CREATE PROCEDURE SP_GuardarDiagnosticoIaMovil(
     IN p_id_os_equipo BIGINT,
     IN p_texto        TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_conformidad  VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_huella       CHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_huella       CHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_severidad    VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_estado       VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_revision     TINYINT,
+    IN p_precotizacion TINYINT,
+    IN p_segunda_visita TINYINT
 )
 proc: BEGIN
     DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -688,7 +693,8 @@ proc: BEGIN
     IF IFNULL(p_id_usuario, 0) <= 0 OR IFNULL(p_id_os, 0) <= 0 OR IFNULL(p_id_os_equipo, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, 'Servicio o equipo no encontrado.' AS Mensaje; LEAVE proc;
     END IF;
-    IF CHAR_LENGTH(IFNULL(TRIM(p_texto), '')) < 20 OR IFNULL(p_conformidad, '') NOT IN ('conforme', 'con_observaciones', 'no_conforme') THEN
+    IF CHAR_LENGTH(IFNULL(TRIM(p_texto), '')) < 20 OR IFNULL(p_conformidad, '') NOT IN ('conforme', 'con_observaciones', 'no_conforme')
+       OR IFNULL(p_severidad, '') NOT IN ('baja', 'media', 'alta', 'critica') OR IFNULL(p_estado, '') NOT IN ('operativo', 'con_observaciones', 'inoperativo') THEN
         SELECT 1 AS IdTipoMensaje, 'El diagnóstico no es válido.' AS Mensaje; LEAVE proc;
     END IF;
 
@@ -716,7 +722,9 @@ proc: BEGIN
 
     UPDATE informe_tecnico
     SET    diagnostico_principal = TRIM(p_texto), diagnostico_origen = 'ia', diagnostico_conformidad = p_conformidad,
-           diagnostico_huella = p_huella, modificado_por = p_id_usuario
+           diagnostico_huella = p_huella, severidad_general = p_severidad, estado_equipo_final = p_estado,
+           rev_jefatura = IFNULL(p_revision, 0), requiere_precotizacion = IFNULL(p_precotizacion, 0), segunda_visita = IFNULL(p_segunda_visita, 0),
+           modificado_por = p_id_usuario
     WHERE  id_informe = v_informe;
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)

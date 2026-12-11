@@ -115,7 +115,7 @@ internal sealed class RepoMovilFalso(List<string> bitacora) : ITrabajoEquipoMovi
     Task<RespuestaDto<ResultadoGuardarCabeceraMovilDto>> IInformeEquipoMovilRepositorio.GuardarCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, string json, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    Task<RespuestaDto<object>> IInformeEquipoMovilRepositorio.GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, string texto, string conformidad, string huella, CancellationToken ct) =>
+    Task<RespuestaDto<object>> IInformeEquipoMovilRepositorio.GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, DiagnosticoInformeMovilDto diagnostico, CancellationToken ct) =>
         throw new NotSupportedException();
 
     Task<RespuestaDto<FotoFallaMovilDto>> IInformeEquipoMovilRepositorio.RegistrarFotoFallaAsync(

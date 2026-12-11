@@ -179,16 +179,21 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                     new ResultadoGuardarCabeceraMovilDto(EnteroLargo(r, "id_informe"), FechaHora(r, "guardada_en"), Entero(r, "n_fallas"), Entero(r, "n_recomendaciones")));
             }, ct);
 
-    public Task<RespuestaDto<object>> GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, string texto, string conformidad, string huella, CancellationToken ct) =>
+    public Task<RespuestaDto<object>> GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, DiagnosticoInformeMovilDto d, CancellationToken ct) =>
         EjecutarAsync<object>("SP_GuardarDiagnosticoIaMovil",
             p =>
             {
                 p.AddWithValue("p_id_usuario",   idUsuario);
                 p.AddWithValue("p_id_os",        idOs);
                 p.AddWithValue("p_id_os_equipo", idOsEquipo);
-                p.AddWithValue("p_texto",        texto);
-                p.AddWithValue("p_conformidad",  conformidad);
-                p.AddWithValue("p_huella",       huella);
+                p.AddWithValue("p_texto",        d.Texto);
+                p.AddWithValue("p_conformidad",  d.Conformidad);
+                p.AddWithValue("p_huella",       d.Huella);
+                p.AddWithValue("p_severidad",    d.SeveridadGeneral);
+                p.AddWithValue("p_estado",       d.EstadoEquipo);
+                p.AddWithValue("p_revision",     Bit(d.RevisionJefatura));
+                p.AddWithValue("p_precotizacion", Bit(d.Precotizacion));
+                p.AddWithValue("p_segunda_visita", Bit(d.SegundaVisita));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 
