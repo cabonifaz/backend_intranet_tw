@@ -19,6 +19,7 @@ public class InformeEquipoMovilController(
     GenerarInformeEquipoMovilCasoDeUso      generar,
     GenerarPreInformeMovilCasoDeUso         preInforme,
     GenerarFormatoCampoMovilCasoDeUso       formatoCampo,
+    GenerarDiagnosticoIaMovilCasoDeUso      diagnosticoIa,
     ILogger<InformeEquipoMovilController>   logger) : ControladorAppMovil(logger)
 {
     private const long TamanoMaximoPeticionFoto = 8 * 1024 * 1024;
@@ -48,6 +49,15 @@ public class InformeEquipoMovilController(
     [RequestSizeLimit(64 * 1024)]
     public async Task<IActionResult> Guardar(long idOs, long idOsEquipo, [FromBody] GuardarCabeceraInformeMovilDto? d, CancellationToken ct)
         => Responder(await guardar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, d, ct));
+
+    /// <summary>
+    /// Elabora con IA el diagnóstico final (análisis de conformidad) de todo el trabajo del equipo y lo guarda en el informe. Si la IA no responde: disponible = false
+    /// y el técnico lo escribe a mano ("diagnosticoManual" al guardar la cabecera).
+    /// </summary>
+    [HttpPost("cabecera-informe/diagnostico-ia")]
+    [RequestSizeLimit(1024)]
+    public async Task<IActionResult> DiagnosticoIa(long idOs, long idOsEquipo, CancellationToken ct)
+        => Responder(await diagnosticoIa.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct));
 
     /// <summary>
     /// PRE-INFORME: PDF de la cabecera del informe (lo ya guardado) con un espacio para la firma del encargado de planta, para imprimirlo y dárselo al cliente. Solo con la cabecera
@@ -90,13 +100,13 @@ public class InformeEquipoMovilController(
     /// <summary>HU-16 · Hard Stop: valida las 5 etapas al tocar "Finalizar trabajo en equipo" y devuelve la validación completa o los pendientes por etapa. No escribe nada.</summary>
     [HttpGet("cierre")]
     public async Task<IActionResult> ValidarCierre(long idOs, long idOsEquipo, CancellationToken ct)
-        => Responder(await validarCierre.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct));
+        => Responder(await validarCierre.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct, exigirDiagnostico: true));
 
     /// <summary>HU-16: con las 5 etapas conformes genera el informe técnico (N° NNNN-AAAA) y deja el equipo completado. Repetirlo devuelve el mismo informe. Sigue Firma de informes (HU-17).</summary>
     [HttpPost("informe")]
     [RequestSizeLimit(1024)]
     public async Task<IActionResult> Generar(long idOs, long idOsEquipo, CancellationToken ct)
-        => Responder(await generar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct));
+        => Responder(await generar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct, exigirDiagnostico: true));
 
     private static DateTime? FechaUtc(string? texto) =>
         texto is { Length: <= 40 }

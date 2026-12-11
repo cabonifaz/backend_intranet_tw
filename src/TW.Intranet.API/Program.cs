@@ -332,6 +332,7 @@ builder.Services.AddScoped<GuardarCabeceraInformeMovilCasoDeUso>();
 builder.Services.AddScoped<SubirFotoFallaMovilCasoDeUso>();
 builder.Services.AddScoped<ValidarCierreEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarInformeEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<GenerarDiagnosticoIaMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarPreInformeMovilCasoDeUso>();
 builder.Services.AddSingleton<IGeneradorPreInformePdf, GeneradorPreInformePdf>();
 builder.Services.AddScoped<GenerarFormatoCampoMovilCasoDeUso>();
@@ -773,6 +774,13 @@ if (configuracionGemini.Configurado)
         c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     });
     // App Mobile HU-27: lectura del total de la boleta al rendir un gasto
+    // Diagnóstico final del informe con análisis de conformidad (App Mobile)
+    builder.Services.AddHttpClient<IRedactorDiagnosticoIa, GeminiRedactorDiagnostico>(c =>
+    {
+        c.BaseAddress = new Uri(configuracionGemini.UrlBase);
+        c.Timeout     = TimeSpan.FromSeconds(configuracionGemini.TimeoutSegundos);
+    });
+
     builder.Services.AddHttpClient<ILectorComprobanteIa, GeminiLectorComprobante>(c =>
     {
         c.BaseAddress = new Uri(configuracionGemini.UrlBase);
@@ -804,6 +812,7 @@ else
     builder.Services.AddSingleton<ILectorInformeFisicoIa, LectorInformeFisicoIaNoConfigurado>();
     builder.Services.AddSingleton<IAsistenteManuales, AsistenteManualesNoConfigurado>();
     builder.Services.AddSingleton<IValidadorAceptacionIa, ValidadorAceptacionIaNoConfigurado>();
+    builder.Services.AddSingleton<IRedactorDiagnosticoIa, RedactorDiagnosticoIaNoConfigurado>();
 }
 
 // App Mobile HU-19: lectura de los PDF oficiales (procedimientos del almacenamiento y manuales por https). El cliente de los manuales NO sigue redirecciones por su cuenta,

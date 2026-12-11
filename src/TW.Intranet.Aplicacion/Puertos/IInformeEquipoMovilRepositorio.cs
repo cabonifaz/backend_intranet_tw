@@ -17,6 +17,8 @@ public interface IInformeEquipoMovilRepositorio
     /// <summary>json: las secciones de la cabecera que se guardan, ya validadas por el caso de uso (el SP vuelve a validar y calcula E, EMP y conformidad).</summary>
     Task<RespuestaDto<ResultadoGuardarCabeceraMovilDto>> GuardarCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, string json, CancellationToken ct);
 
+    Task<RespuestaDto<object>> GuardarDiagnosticoIaAsync(long idUsuario, long idOs, long idOsEquipo, string texto, string conformidad, string huella, CancellationToken ct);
+
     Task<RespuestaDto<FotoFallaMovilDto>> RegistrarFotoFallaAsync(
         long idUsuario, long idOs, long idOsEquipo, string rutaArchivo, decimal? latitud, decimal? longitud, decimal? precision, DateTime? capturadoUtc, CancellationToken ct);
 
