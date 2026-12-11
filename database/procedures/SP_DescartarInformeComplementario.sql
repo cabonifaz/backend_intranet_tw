@@ -76,6 +76,7 @@ proc: BEGIN
 
     SELECT 2 AS IdTipoMensaje, 'Informe complementario descartado.' AS Mensaje;
     SELECT ruta, ruta_cuadro FROM tmp_cm_archivos;
+    SELECT v_padre AS id_informe;  -- 3. informe original: evento complementario.descartado (SignalR #4348)
     DROP TEMPORARY TABLE IF EXISTS tmp_cm_archivos;
 END$$
 

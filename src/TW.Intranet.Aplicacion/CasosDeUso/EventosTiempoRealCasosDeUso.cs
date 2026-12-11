@@ -76,6 +76,56 @@ public static class EventosTiempoRealCasosDeUso
         => n.EnviarAGruposAsync([GruposTiempoReal.Permiso("precot_ver")], EventosTiempoReal.PrecotizacionRecibida,
                                 new PrecotizacionEventoDto(d.IdPrecotizacion, d.Numero, d.Estado, idInforme), CancellationToken.None);
 
+    // ── #4348 Mód 12 Revisión Técnica ──
+
+    public static Task InformeRecibidoAsync(this INotificadorTiempoReal n, long idInforme, long idOs, string? numeroInforme)
+        => n.EnviarAGruposAsync(GruposInforme(idInforme, idOs), EventosTiempoReal.InformeRecibido,
+                                new InformeRecibidoEventoDto(idInforme, idOs, numeroInforme, "pendiente_revision"), CancellationToken.None);
+
+    public static Task InformeRevisadoAsync(this INotificadorTiempoReal n, long idInforme, long? idOs, bool conComplementario)
+        => n.EnviarAGruposAsync(GruposInforme(idInforme, idOs), EventosTiempoReal.InformeRevisado,
+                                new InformeRevisadoEventoDto(idInforme, idOs, conComplementario ? "con_complementario" : "sin_complementario"),
+                                CancellationToken.None);
+
+    public static Task ComplementarioAsync(this INotificadorTiempoReal n, string evento, long? idInforme, long idComplementario, long? idOs = null)
+        => n.EnviarAGruposAsync(GruposInforme(idInforme, idOs), evento,
+                                new ComplementarioEventoDto(idInforme, idComplementario), CancellationToken.None);
+
+    // ── #4348 Mód 8 Programación Operativa ──
+
+    public static Task ProgramacionCreadaAsync(this INotificadorTiempoReal n, long idProgramacion, long idOs, string estado)
+        => n.EnviarAGruposAsync(GruposProgramacion(idProgramacion, idOs), EventosTiempoReal.ProgramacionCreada,
+                                new ProgramacionCreadaEventoDto(idProgramacion, idOs, estado), CancellationToken.None);
+
+    public static Task ProgramacionActualizadaAsync(this INotificadorTiempoReal n, long idProgramacion, long? idOs, string cambio, string? estado)
+        => n.EnviarAGruposAsync(GruposProgramacion(idProgramacion, idOs), EventosTiempoReal.ProgramacionActualizada,
+                                new ProgramacionActualizadaEventoDto(idProgramacion, idOs, cambio, estado), CancellationToken.None);
+
+    public static Task ProgramacionReprogramadaAsync(this INotificadorTiempoReal n, long idProgramacion, long? idOs, string? motivo, string? estado)
+        => n.EnviarAGruposAsync(GruposProgramacion(idProgramacion, idOs), EventosTiempoReal.ProgramacionReprogramada,
+                                new ProgramacionReprogramadaEventoDto(idProgramacion, idOs, motivo, estado), CancellationToken.None);
+
+    public static Task ViaticoRevisadoAsync(this INotificadorTiempoReal n, bool aprobado, long idProgramacion, long? idOs, long idGasto,
+                                            decimal? monto, string? motivo)
+        => n.EnviarAGruposAsync(GruposProgramacion(idProgramacion, idOs), aprobado ? EventosTiempoReal.ViaticoAprobado : EventosTiempoReal.ViaticoRechazado,
+                                new ViaticoEventoDto(idProgramacion, idOs, idGasto, monto, aprobado ? null : motivo), CancellationToken.None);
+
+    private static List<string> GruposInforme(long? idInforme, long? idOs)
+    {
+        var grupos = new List<string> { GruposTiempoReal.Permiso("rt_bandeja") };
+        if (idInforme is > 0) grupos.Add(GruposTiempoReal.Entidad("informe", idInforme.Value));
+        if (idOs is > 0) grupos.Add(GruposTiempoReal.Entidad("os", idOs.Value));
+        return grupos;
+    }
+
+    private static List<string> GruposProgramacion(long idProgramacion, long? idOs)
+    {
+        var grupos = new List<string> { GruposTiempoReal.Permiso("prog_bandeja") };
+        if (idProgramacion > 0) grupos.Add(GruposTiempoReal.Entidad("programacion", idProgramacion));
+        if (idOs is > 0) grupos.Add(GruposTiempoReal.Entidad("os", idOs.Value));
+        return grupos;
+    }
+
     /// <summary>notificacion.actualizada al usuario (sincroniza sus otras pestañas: badge y lista).</summary>
     public static Task NotificacionActualizadaAsync(this INotificadorTiempoReal n, long idUsuario, IEnumerable<long> ids, bool todas,
                                                     string estado, int noLeidas)

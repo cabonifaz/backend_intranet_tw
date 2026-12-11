@@ -487,7 +487,8 @@ proc: BEGIN
                 WHEN v_cambios = 0  THEN 'No hubo cambios que guardar.'
                 ELSE 'Informe complementario guardado.' END AS Mensaje;
     SELECT p_id_complementario AS id_informe_complementario, 'complementario' AS estado, v_cambios AS cambios_registrados,
-           v_id_pc AS id_precotizacion, v_numero_pc AS numero_precotizacion, v_n_items AS items_precotizacion, v_pc_nueva AS precotizacion_nueva;
+           v_id_pc AS id_precotizacion, v_numero_pc AS numero_precotizacion, v_n_items AS items_precotizacion, v_pc_nueva AS precotizacion_nueva,
+           v_padre AS id_informe, v_id_os AS id_os;  -- evento complementario.guardado (SignalR #4348)
 END$$
 
 DELIMITER ;

@@ -64,14 +64,17 @@ public class ObtenerDetalleProgramacionCasoDeUso(IProgramacionDetalleRepositorio
 /// HU-37 Registra la respuesta del cliente tras coordinar fuera del sistema. No envía nada al cliente. Si aceptó, la programación
 /// pasa a PROGRAMADO; si pidió reprogramar o canceló, solo se indica el flujo siguiente (HU-38). Las reglas las valida el SP.
 /// </summary>
-public class RegistrarRespuestaClienteCasoDeUso(IProgramacionDetalleRepositorio repositorio)
+/// <remarks>#4348: emite programacion.actualizada (cambio respuesta_cliente). El notificador es opcional para las pruebas.</remarks>
+public class RegistrarRespuestaClienteCasoDeUso(IProgramacionDetalleRepositorio repositorio, INotificadorTiempoReal? notificador = null)
 {
-    public Task<RespuestaDto<RespuestaClienteRegistradaDto>> EjecutarAsync(
+    public async Task<RespuestaDto<RespuestaClienteRegistradaDto>> EjecutarAsync(
         long idProgramacion, RegistrarRespuestaClienteDto? d, long idUsuario, CancellationToken ct = default)
     {
         var (respuesta, error) = EntradaRespuestaCliente.Normalizar(idProgramacion, d);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<RespuestaClienteRegistradaDto>(1, error))
-            : repositorio.RegistrarRespuestaClienteAsync(respuesta!, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.RegistrarRespuestaClienteAsync(respuesta!, idUsuario, ct);
+        if (notificador is not null && r.IdTipoMensaje == 2 && r.Datos is { } x)
+            await notificador.ProgramacionActualizadaAsync(x.IdProgramacion, x.IdOs, "respuesta_cliente", x.Estado);
+        return r;
     }
 }

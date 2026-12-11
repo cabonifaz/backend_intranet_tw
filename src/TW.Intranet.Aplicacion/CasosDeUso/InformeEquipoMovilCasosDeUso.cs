@@ -144,10 +144,16 @@ public class ValidarCierreEquipoMovilCasoDeUso(IInformeEquipoMovilRepositorio re
 }
 
 /// <summary>HU-16: con las 5 etapas conformes genera el informe técnico (N° NNNN-AAAA) y deja el equipo completado. Idempotente.</summary>
-public class GenerarInformeEquipoMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio)
+/// <remarks>#4348: al generarse (desde la app o desde la intranet) emite informe.recibido para la bandeja de Revisión Técnica.
+/// El notificador es opcional para las pruebas que arman el caso de uso a mano.</remarks>
+public class GenerarInformeEquipoMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio, INotificadorTiempoReal? notificador = null)
 {
-    public Task<RespuestaDto<InformeGeneradoMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default) =>
-        idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0
-            ? Task.FromResult(new RespuestaDto<InformeGeneradoMovilDto>(1, "Servicio o equipo no encontrado."))
-            : repositorio.GenerarInformeAsync(idUsuario, idOs, idOsEquipo, ct);
+    public async Task<RespuestaDto<InformeGeneradoMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        var r = await repositorio.GenerarInformeAsync(idUsuario, idOs, idOsEquipo, ct);
+        if (notificador is not null && r.IdTipoMensaje == 2 && r.Datos is { Repetida: false } inf)
+            await notificador.InformeRecibidoAsync(inf.IdInforme, idOs, inf.NumeroInforme);
+        return r;
+    }
 }

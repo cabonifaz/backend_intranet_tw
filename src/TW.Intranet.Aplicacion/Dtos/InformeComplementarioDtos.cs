@@ -238,7 +238,13 @@ public class InformeComplementarioGuardadoDto
     public string? NumeroPrecotizacion     { get; init; }
     public int     ItemsPrecotizacion      { get; init; }
     public bool    PrecotizacionNueva      { get; init; }
+    /// <summary>Informe original y su OS (evento complementario.guardado).</summary>
+    public long?   IdInforme               { get; init; }
+    public long?   IdOs                    { get; init; }
 }
+
+/// <summary>Resultado de descartar el complementario: archivos a borrar del almacén e informe original (evento complementario.descartado).</summary>
+public record ComplementarioDescartadoDto(List<ArchivoBorrableDto> Archivos, long? IdInforme);
 
 public class FotoComplementarioSubidaDto
 {

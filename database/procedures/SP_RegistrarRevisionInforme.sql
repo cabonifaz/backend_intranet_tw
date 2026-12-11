@@ -121,7 +121,8 @@ proc: BEGIN
 
     SELECT 2 AS IdTipoMensaje, IF(v_con_comp = 1, 'Informe marcado como revisado con informe complementario.', 'Informe marcado como revisado.') AS Mensaje;
     SELECT p_id_informe AS id_informe, IF(v_con_comp = 1, 'revisado_con_complementario', 'revisado') AS estado, NOW() AS fecha_revision,
-           v_id_pc AS id_precotizacion, v_numero_pc AS numero_precotizacion, IF(v_con_comp = 1, v_id_comp, NULL) AS id_informe_complementario;
+           v_id_pc AS id_precotizacion, v_numero_pc AS numero_precotizacion, IF(v_con_comp = 1, v_id_comp, NULL) AS id_informe_complementario,
+           (SELECT it.id_os FROM informe_tecnico it WHERE it.id_informe = p_id_informe) AS id_os;  -- evento informe.revisado (SignalR #4348)
 END$$
 
 DELIMITER ;

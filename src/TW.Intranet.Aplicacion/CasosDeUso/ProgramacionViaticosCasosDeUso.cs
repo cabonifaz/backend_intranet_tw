@@ -127,26 +127,30 @@ public class ObtenerViaticosProgramacionCasoDeUso(IProgramacionViaticosRepositor
 }
 
 /// <summary>Guarda la asignación y notifica a Contabilidad la lista consolidada de lo pendiente de depósito.</summary>
-public class GuardarViaticosProgramacionCasoDeUso(IProgramacionViaticosRepositorio repositorio)
+public class GuardarViaticosProgramacionCasoDeUso(IProgramacionViaticosRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<GuardarViaticosResultadoDto>> EjecutarAsync(long idProgramacion, GuardarViaticosDto? dto, long idUsuario, CancellationToken ct = default)
+    public async Task<RespuestaDto<GuardarViaticosResultadoDto>> EjecutarAsync(long idProgramacion, GuardarViaticosDto? dto, long idUsuario, CancellationToken ct = default)
     {
         var (n, error) = EntradaViaticos.NormalizarGuardar(idProgramacion, dto);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<GuardarViaticosResultadoDto>(1, error))
-            : repositorio.GuardarAsync(idProgramacion, n!, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.GuardarAsync(idProgramacion, n!, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { SinCambios: false } v)
+            await notificador.ProgramacionActualizadaAsync(v.IdProgramacion, null, "viaticos", null);
+        return r;
     }
 }
 
-/// <summary>Aprobar, observar (comentario obligatorio) o rechazar (motivo obligatorio) un gasto rendido.</summary>
-public class RevisarGastoProgramacionCasoDeUso(IProgramacionViaticosRepositorio repositorio)
+/// <summary>Aprobar, observar (comentario obligatorio) o rechazar (motivo obligatorio) un gasto rendido. Aprobar / rechazar emiten viatico.*.</summary>
+public class RevisarGastoProgramacionCasoDeUso(IProgramacionViaticosRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<RevisarGastoResultadoDto>> EjecutarAsync(long idProgramacion, long idGasto, RevisarGastoDto? dto, long idUsuario, CancellationToken ct = default)
+    public async Task<RespuestaDto<RevisarGastoResultadoDto>> EjecutarAsync(long idProgramacion, long idGasto, RevisarGastoDto? dto, long idUsuario, CancellationToken ct = default)
     {
         var (accion, comentario, error) = EntradaViaticos.NormalizarRevision(idProgramacion, idGasto, dto);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<RevisarGastoResultadoDto>(1, error))
-            : repositorio.RevisarGastoAsync(idProgramacion, idGasto, accion!, comentario, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.RevisarGastoAsync(idProgramacion, idGasto, accion!, comentario, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } g && accion is "aprobar" or "rechazar")
+            await notificador.ViaticoRevisadoAsync(accion == "aprobar", g.IdProgramacion, g.IdOs, g.IdGasto, g.Monto, comentario);
+        return r;
     }
 }
 

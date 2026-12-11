@@ -139,15 +139,23 @@ public class PrepararReprogramacionCasoDeUso(IProgramacionReprogramacionReposito
 /// Reprograma la programación activa. Jefe de Operaciones: edición directa firmada en el historial. Asistente: crea una solicitud
 /// pendiente. Si cambia fecha u hora vuelve a PENDIENTE CONFIRMACIÓN CLIENTE.
 /// </summary>
-public class ReprogramarProgramacionCasoDeUso(IProgramacionReprogramacionRepositorio repositorio)
+public class ReprogramarProgramacionCasoDeUso(IProgramacionReprogramacionRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<ReprogramacionResultadoDto>> EjecutarAsync(
+    public async Task<RespuestaDto<ReprogramacionResultadoDto>> EjecutarAsync(
         long idProgramacion, ReprogramarProgramacionDto? d, long idUsuario, CancellationToken ct = default)
     {
         var (n, error) = EntradaReprogramacion.NormalizarReprogramar(idProgramacion, d);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<ReprogramacionResultadoDto>(1, error))
-            : repositorio.ReprogramarAsync(n!, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.ReprogramarAsync(n!, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } x)
+        {
+            // Jefe: se aplica al instante (reprogramada). Asistente: queda una solicitud pendiente (actualizada).
+            if (x.Modo == "directa")
+                await notificador.ProgramacionReprogramadaAsync(x.IdProgramacion, null, n!.Comentario ?? $"motivo {n.IdMotivo}", x.Estado);
+            else
+                await notificador.ProgramacionActualizadaAsync(x.IdProgramacion, null, "solicitud_reprogramacion", x.Estado);
+        }
+        return r;
     }
 }
 
@@ -160,15 +168,22 @@ public class ObtenerSolicitudReprogramacionCasoDeUso(IProgramacionReprogramacion
 }
 
 /// <summary>Aprobar (aplica los cambios) o rechazar (motivo obligatorio, la programación queda igual). Solo el Jefe.</summary>
-public class ResolverSolicitudReprogramacionCasoDeUso(IProgramacionReprogramacionRepositorio repositorio)
+public class ResolverSolicitudReprogramacionCasoDeUso(IProgramacionReprogramacionRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<SolicitudResueltaDto>> EjecutarAsync(
+    public async Task<RespuestaDto<SolicitudResueltaDto>> EjecutarAsync(
         long idSolicitud, string decision, ResolverSolicitudDto? d, long idUsuario, CancellationToken ct = default)
     {
         var (n, error) = EntradaReprogramacion.NormalizarResolucion(idSolicitud, decision, d);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<SolicitudResueltaDto>(1, error))
-            : repositorio.ResolverSolicitudAsync(n!, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.ResolverSolicitudAsync(n!, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } s)
+        {
+            if (s.EstadoSolicitud == "aprobada")
+                await notificador.ProgramacionReprogramadaAsync(s.IdProgramacion, null, n!.Comentario, s.Estado);
+            else
+                await notificador.ProgramacionActualizadaAsync(s.IdProgramacion, null, "solicitud_rechazada", s.Estado);
+        }
+        return r;
     }
 }
 
@@ -190,15 +205,17 @@ public class PrepararCancelacionProgramacionCasoDeUso(IProgramacionReprogramacio
 }
 
 /// <summary>Cancela la programación (terminal, sin aprobación, cualquier rol con prog_gestionar). La OS sigue emitida y vuelve a Pendientes.</summary>
-public class CancelarProgramacionCasoDeUso(IProgramacionReprogramacionRepositorio repositorio)
+public class CancelarProgramacionCasoDeUso(IProgramacionReprogramacionRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<CancelacionResultadoDto>> EjecutarAsync(
+    public async Task<RespuestaDto<CancelacionResultadoDto>> EjecutarAsync(
         long idProgramacion, CancelarProgramacionDto? d, long idUsuario, CancellationToken ct = default)
     {
         var (n, error) = EntradaReprogramacion.NormalizarCancelacion(idProgramacion, d);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<CancelacionResultadoDto>(1, error))
-            : repositorio.CancelarAsync(n!, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.CancelarAsync(n!, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } c)
+            await notificador.ProgramacionActualizadaAsync(c.IdProgramacion, c.IdOs, "cancelada", c.Estado);
+        return r;
     }
 }
 

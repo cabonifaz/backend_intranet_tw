@@ -71,7 +71,12 @@ public record GuardarViaticosResultadoDto(
     long IdProgramacion, int Creadas, int Modificadas, int Retiradas, decimal TotalAsignado, decimal TotalDepositado, decimal TotalPendiente,
     int NotificadosContabilidad, bool SinCambios, int ConceptosNuevos, string Version);
 
-public record RevisarGastoResultadoDto(long IdProgramacion, long IdGasto, string Estado, long IdTecnico, ResumenRendicionDto Resumen);
+public record RevisarGastoResultadoDto(long IdProgramacion, long IdGasto, string Estado, long IdTecnico, ResumenRendicionDto Resumen)
+{
+    /// <summary>OS y monto del gasto (solo SP_RevisarGastoProgramacion; evento viatico.*).</summary>
+    public long?    IdOs  { get; init; }
+    public decimal? Monto { get; init; }
+}
 
 public record CerrarRendicionResultadoDto(
     long IdProgramacion, decimal TotalAsignado, decimal TotalDepositado, decimal TotalSolicitado, decimal TotalAprobado, decimal TotalRechazado,

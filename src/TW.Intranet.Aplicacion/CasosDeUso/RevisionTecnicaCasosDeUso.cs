@@ -235,13 +235,16 @@ public class PrepararRevisionInformeCasoDeUso(IRevisionTecnicaRepositorio reposi
 }
 
 /// <summary>HU-59 "Confirmar Revisión": el informe queda revisado e inmutable.</summary>
-public class RegistrarRevisionInformeCasoDeUso(IRevisionTecnicaRepositorio repositorio)
+public class RegistrarRevisionInformeCasoDeUso(IRevisionTecnicaRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<InformeRevisadoDto>> EjecutarAsync(long idInforme, RegistrarRevisionInformeDto? d, long idUsuario, CancellationToken ct = default)
+    public async Task<RespuestaDto<InformeRevisadoDto>> EjecutarAsync(long idInforme, RegistrarRevisionInformeDto? d, long idUsuario, CancellationToken ct = default)
     {
-        if (idInforme <= 0) return Task.FromResult(new RespuestaDto<InformeRevisadoDto>(1, "Informe no válido."));
-        if (d?.Nota is { Length: > 500 }) return Task.FromResult(new RespuestaDto<InformeRevisadoDto>(1, "La nota admite hasta 500 caracteres."));
-        return repositorio.RegistrarRevisionAsync(idInforme, d?.Nota, idUsuario, ct);
+        if (idInforme <= 0) return new(1, "Informe no válido.");
+        if (d?.Nota is { Length: > 500 }) return new(1, "La nota admite hasta 500 caracteres.");
+        var r = await repositorio.RegistrarRevisionAsync(idInforme, d?.Nota, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } rev)
+            await notificador.InformeRevisadoAsync(idInforme, rev.IdOs, rev.Estado == "revisado_con_complementario");
+        return r;
     }
 }
 

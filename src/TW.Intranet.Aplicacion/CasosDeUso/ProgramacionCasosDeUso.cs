@@ -181,14 +181,16 @@ public class BuscarTecnicosProgramacionCasoDeUso(IProgramacionRepositorio reposi
 /// HU-36 Crea la programación de una OS emitida: cronograma, técnicos y equipos. Las reglas de negocio (OS emitida, sin
 /// otra programación activa, técnicos programables, sin solapamiento, SSOMA) las valida el SP en una transacción.
 /// </summary>
-public class CrearProgramacionCasoDeUso(IProgramacionRepositorio repositorio)
+public class CrearProgramacionCasoDeUso(IProgramacionRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<ProgramacionCreadaDto>> EjecutarAsync(CrearProgramacionDto d, long idUsuario, CancellationToken ct = default)
+    public async Task<RespuestaDto<ProgramacionCreadaDto>> EjecutarAsync(CrearProgramacionDto d, long idUsuario, CancellationToken ct = default)
     {
         var (programacion, error) = EntradaProgramar.Normalizar(d);
-        return error is not null
-            ? Task.FromResult(new RespuestaDto<ProgramacionCreadaDto>(1, error))
-            : repositorio.CrearAsync(programacion!, idUsuario, ct);
+        if (error is not null) return new(1, error);
+        var r = await repositorio.CrearAsync(programacion!, idUsuario, ct);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } p)
+            await notificador.ProgramacionCreadaAsync(p.IdProgramacion, p.IdOs, p.Estado);
+        return r;
     }
 }
 

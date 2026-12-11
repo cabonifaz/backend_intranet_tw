@@ -556,6 +556,8 @@ public class InformeRevisadoDto
     public long?     IdPrecotizacion         { get; init; }
     public string?   NumeroPrecotizacion     { get; init; }
     public long?     IdInformeComplementario { get; init; }
+    /// <summary>OS del informe (evento informe.revisado).</summary>
+    public long?     IdOs                    { get; init; }
 }
 
 public class ContadoresHistorialInformeDto
