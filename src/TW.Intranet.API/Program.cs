@@ -300,6 +300,8 @@ builder.Services.AddScoped<RegistrarLlegadaMovilCasoDeUso>();
 // App Mobile HU-07 — lista de objetivos y selección de equipos
 builder.Services.AddScoped<IObjetivosMovilRepositorio, ObjetivosMovilRepositorio>();
 builder.Services.AddScoped<ObtenerObjetivosMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerHistorialEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<IHistorialEquipoMovilRepositorio, HistorialEquipoMovilRepositorio>();
 builder.Services.AddScoped<BuscarEquipoQrMovilCasoDeUso>();
 builder.Services.AddScoped<CambiarEstadoEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerOpcionesEquipoNuevoMovilCasoDeUso>();

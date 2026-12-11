@@ -16,6 +16,7 @@ public class ObjetivosMovilController(
     CambiarEstadoEquipoMovilCasoDeUso          cambiarEstado,
     ObtenerOpcionesEquipoNuevoMovilCasoDeUso   opciones,
     RegistrarEquipoNuevoMovilCasoDeUso         registrarNuevo,
+    ObtenerHistorialEquipoMovilCasoDeUso       historial,
     ILogger<ObjetivosMovilController>          logger) : ControladorAppMovil(logger)
 {
     private const long TamanoMaximoPeticion = 6 * 1024 * 1024;
@@ -45,6 +46,11 @@ public class ObjetivosMovilController(
     [HttpGet("equipos/qr")]
     public async Task<IActionResult> BuscarQr(long idOs, [FromQuery] string? codigo, CancellationToken ct)
         => Responder(await buscarQr.EjecutarAsync(IdUsuarioActual, idOs, codigo, ct));
+
+    /// <summary>Historial de informes del equipo (de esta orden y de las anteriores): resumen, sin precios.</summary>
+    [HttpGet("equipos/{idOsEquipo:long}/historial")]
+    public async Task<IActionResult> Historial(long idOs, long idOsEquipo, CancellationToken ct)
+        => Responder(await historial.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, ct));
 
     /// <summary>"Trabajar en el equipo": inicia el trabajo (un solo equipo a la vez). Devuelve los objetivos actualizados.</summary>
     [HttpPost("equipos/{idOsEquipo:long}/iniciar")]
