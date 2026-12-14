@@ -80,9 +80,9 @@ public class ListarCabecerasJefaturaMovilCasoDeUso(IInformeEquipoMovilRepositori
 
 /// <summary>
 /// PDF de la cabecera del informe para el jefe: la hoja según el trabajo, con lo que el técnico lleva guardado (no exige la cabecera completa, a diferencia del
-/// pre-informe que firma el encargado de planta). Solo lectura.
+/// pre-informe que firma el encargado de planta). Si el equipo todavía no tiene informe, entrega la misma hoja para llenar a mano que descarga el técnico. Solo lectura.
 /// </summary>
-public class DescargarCabeceraJefaturaMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio, IGeneradorPreInformePdf pdf)
+public class DescargarCabeceraJefaturaMovilCasoDeUso(IInformeEquipoMovilRepositorio repositorio, IGeneradorPreInformePdf pdf, IGeneradorFormatoCampoPdf enBlanco)
 {
     private static DateTime AhoraLima() => DateTime.UtcNow.AddHours(-5);
 
@@ -90,8 +90,8 @@ public class DescargarCabeceraJefaturaMovilCasoDeUso(IInformeEquipoMovilReposito
     {
         if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
         var r = await repositorio.ObtenerCabeceraJefaturaAsync(idUsuario, idOs, idOsEquipo, ct);
-        return r.IdTipoMensaje != 2 || r.Datos is null
-            ? new(r.IdTipoMensaje, r.Mensaje)
-            : new(2, "Éxito.", pdf.Generar(new DatosPreInformePdf(r.Datos, AhoraLima())));
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+        var datos = new DatosPreInformePdf(r.Datos, AhoraLima());
+        return new(2, "Éxito.", r.Datos.Datos.IdInforme is null ? enBlanco.Generar(datos) : pdf.Generar(datos));
     }
 }

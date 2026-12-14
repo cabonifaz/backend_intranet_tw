@@ -31,6 +31,12 @@ internal sealed class PreInformePdfFalso : IGeneradorPreInformePdf
     public byte[] Generar(DatosPreInformePdf datos) { Llamadas++; return Encoding.ASCII.GetBytes("%PDF-falso"); }
 }
 
+internal sealed class FormatoCampoPdfFalso : IGeneradorFormatoCampoPdf
+{
+    public int Llamadas { get; private set; }
+    public byte[] Generar(DatosPreInformePdf datos) { Llamadas++; return Encoding.ASCII.GetBytes("%PDF-blanco"); }
+}
+
 /// <summary>Pre-informe: PDF de la cabecera del informe del equipo (solo con la cabecera completa) con espacio para la firma del encargado de planta.</summary>
 public class PreInformeMovilPruebas
 {
@@ -149,6 +155,25 @@ public class PreInformeMovilPruebas
 
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal(0, repo.Llamadas);
+    }
+
+    // ── Cabecera desde Jefatura ─────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(null, 1, 0)]
+    [InlineData(7L, 0, 1)]
+    public async Task Jefatura_baja_la_hoja_en_blanco_solo_si_no_hay_informe(long? idInforme, int enBlanco, int llena)
+    {
+        var c = Completa();
+        var pdf = new PreInformePdfFalso();
+        var formato = new FormatoCampoPdfFalso();
+        var repo = new InformeCabeceraRepoFalso(Ok(c with { Datos = c.Datos with { IdInforme = idInforme } }));
+
+        var r = await new DescargarCabeceraJefaturaMovilCasoDeUso(repo, pdf, formato).EjecutarAsync(5, 1, 2);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(enBlanco, formato.Llamadas);
+        Assert.Equal(llena, pdf.Llamadas);
     }
 
     // ── Generador real ──────────────────────────────────────────────────────
