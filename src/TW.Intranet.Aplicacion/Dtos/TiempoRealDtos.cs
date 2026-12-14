@@ -36,6 +36,15 @@ public static class EventosTiempoReal
     public const string ProgramacionReprogramada  = "programacion.reprogramada";
     public const string ViaticoAprobado           = "viatico.aprobado";
     public const string ViaticoRechazado          = "viatico.rechazado";
+
+    // #4348 (11/12/2026) Mód 4 Requerimientos → permiso_rq_ver + rq_{idRq}
+    public const string RqCreado                  = "rq.creado";
+    public const string RqActualizado             = "rq.actualizado";
+    public const string RqCerrado                 = "rq.cerrado";
+
+    // #4348 (11/12/2026) Mód 7 Expedientes Digitales → permiso_expediente_bandeja + expediente_{idExpediente}
+    public const string ExpedienteDocumentoAgregado  = "expediente.documento_agregado";
+    public const string ExpedienteDocumentoEliminado = "expediente.documento_eliminado";
 }
 
 /// <summary>
@@ -48,7 +57,7 @@ public static class GruposTiempoReal
     /// <summary>Acciones (tabla_maestra 88) que dan un grupo permiso_{accion}: las bandejas que se refrescan con eventos de dominio.</summary>
     public static readonly IReadOnlyList<string> AccionesConGrupo =
         ["oc_bandeja", "propuesta_vb_bandeja", "os_bandeja", "os_bandeja_operaciones", "precot_ver", "ssoma_os_ver", "ssoma_catalogo_ver",
-         "rt_bandeja", "prog_bandeja"];
+         "rt_bandeja", "prog_bandeja", "rq_ver", "expediente_bandeja"];
 
     /// <summary>Entidades a las que el front se puede suscribir y las acciones que permiten verlas (basta una).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> EntidadesSuscribibles = new Dictionary<string, string[]>
@@ -58,6 +67,8 @@ public static class GruposTiempoReal
         ["propuesta"] = ["propuesta_ver", "propuesta_vb_bandeja"],
         ["informe"]      = ["rt_bandeja"],
         ["programacion"] = ["prog_bandeja"],
+        ["rq"]           = ["rq_ver"],
+        ["expediente"]   = ["expediente_bandeja"],
     };
 
     public static string Usuario(long idUsuario)            => $"user_{idUsuario}";
@@ -141,6 +152,26 @@ public record ProgramacionReprogramadaEventoDto(long IdProgramacion, long? IdOs,
 
 /// <summary>viatico.aprobado / viatico.rechazado: el Jefe de Operaciones revisó un gasto rendido.</summary>
 public record ViaticoEventoDto(long IdProgramacion, long? IdOs, long IdGasto, decimal? Monto, string? Motivo);
+
+// ── #4348 Mód 4 Requerimientos ──
+
+/// <summary>
+/// rq.creado / rq.actualizado / rq.cerrado. Estado: nuevo · en_proceso · con_propuesta · anulado (null si la operación no lo
+/// cambia: el front refresca por IdRq). Cambio (solo en actualizado): datos · adjuntos · propuesta. IdCliente solo en creado.
+/// </summary>
+public record RqEventoDto(long IdRq, long? IdCliente, string? Estado, string? Cambio);
+
+// ── #4348 Mód 7 Expedientes Digitales ──
+
+/// <summary>
+/// expediente.documento_agregado / expediente.documento_eliminado. Origen: requerimiento (adjunto del RQ) · orden_compra (PDF de
+/// la OC). IdDocumento y Clave (la del repositorio de documentos, p. ej. "doc-12") vienen cuando se conocen; si no, el front
+/// recarga la lista de documentos del expediente.
+/// </summary>
+public record ExpedienteDocumentoEventoDto(long IdExpediente, long? IdDocumento, string? Clave, string Origen, long IdEntidad);
+
+/// <summary>Expediente al que pertenece una entidad (SP_ObtenerExpedientesEntidad).</summary>
+public record ExpedienteEntidadDto(long IdExpediente, long? IdRequerimiento);
 
 /// <summary>Notificación nueva detectada por el worker de tiempo real (una fila por destinatario).</summary>
 public record NotificacionNuevaDto(long IdUsuarioDestino, FilaNotificacionDto Fila, int NoLeidas);

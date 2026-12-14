@@ -110,6 +110,29 @@ public static class EventosTiempoRealCasosDeUso
         => n.EnviarAGruposAsync(GruposProgramacion(idProgramacion, idOs), aprobado ? EventosTiempoReal.ViaticoAprobado : EventosTiempoReal.ViaticoRechazado,
                                 new ViaticoEventoDto(idProgramacion, idOs, idGasto, monto, aprobado ? null : motivo), CancellationToken.None);
 
+    // ── #4348 Mód 4 Requerimientos ──
+
+    public static Task RqCreadoAsync(this INotificadorTiempoReal n, long idRq, long idCliente)
+        => n.EnviarAGruposAsync(GruposRq(idRq), EventosTiempoReal.RqCreado,
+                                new RqEventoDto(idRq, idCliente, "nuevo", null), CancellationToken.None);
+
+    public static Task RqActualizadoAsync(this INotificadorTiempoReal n, long idRq, string cambio, string? estado = null)
+        => n.EnviarAGruposAsync(GruposRq(idRq), EventosTiempoReal.RqActualizado,
+                                new RqEventoDto(idRq, null, estado, cambio), CancellationToken.None);
+
+    public static Task RqCerradoAsync(this INotificadorTiempoReal n, long idRq, string estado)
+        => n.EnviarAGruposAsync(GruposRq(idRq), EventosTiempoReal.RqCerrado,
+                                new RqEventoDto(idRq, null, estado, null), CancellationToken.None);
+
+    private static List<string> GruposRq(long idRq)
+        => [GruposTiempoReal.Permiso("rq_ver"), GruposTiempoReal.Entidad("rq", idRq)];
+
+    // ── #4348 Mód 7 Expedientes Digitales ──
+
+    public static Task ExpedienteDocumentoAsync(this INotificadorTiempoReal n, string evento, ExpedienteDocumentoEventoDto d)
+        => n.EnviarAGruposAsync([GruposTiempoReal.Permiso("expediente_bandeja"), GruposTiempoReal.Entidad("expediente", d.IdExpediente)],
+                                evento, d, CancellationToken.None);
+
     private static List<string> GruposInforme(long? idInforme, long? idOs)
     {
         var grupos = new List<string> { GruposTiempoReal.Permiso("rt_bandeja") };

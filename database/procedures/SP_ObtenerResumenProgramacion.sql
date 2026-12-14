@@ -190,6 +190,7 @@ proc: BEGIN
         JOIN tmp_prog_b b ON b.id_usuario = a.id_usuario
                          AND b.fecha_ejecucion = a.fecha_ejecucion
                          AND a.id_os < b.id_os
+                         AND NOT (b.id_cliente <=> a.id_cliente)
                          AND a.hora_inicio < b.hora_fin
                          AND b.hora_inicio < a.hora_fin
         UNION ALL

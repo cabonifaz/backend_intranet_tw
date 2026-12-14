@@ -535,7 +535,7 @@ public class CompararOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, I
 /// </summary>
 public class RegistrarOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, IAsistenteIaOrdenCompra ia,
                                            IPropuestasRepositorio propuestas, IAlmacenArchivos almacen,
-                                           INotificadorTiempoReal notificador)
+                                           INotificadorTiempoReal notificador, AvisosExpedienteTiempoReal avisosExpediente)
 {
     public const long TamanoMaximoBytes = PdfOrdenCompra.TamanoMaximoBytes;
 
@@ -598,6 +598,7 @@ public class RegistrarOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, 
         var oc = registro.Datos.Oc;
         await notificador.OcRegistradaAsync(oc.IdOc, oc.NumeroOc, oc.Estado,
                                             registro.Datos.Vinculaciones.Select(v => v.IdPropuesta).Append(idPropuesta), autogenerada: false);
+        await avisosExpediente.DocumentoAgregadoAsync("orden_compra", oc.IdOc, null);   // #4348 Mód 7: el PDF de la OC
 
         return registro with { Datos = registro.Datos with { NuevasVersiones = nuevas, AvisoIa = avisoIa } };
     }
@@ -608,7 +609,8 @@ public class RegistrarOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, 
 /// Vuelve a validar con reglas e IA.
 /// </summary>
 public class EditarOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, IAsistenteIaOrdenCompra ia,
-                                        IPropuestasRepositorio propuestas, IAlmacenArchivos almacen)
+                                        IPropuestasRepositorio propuestas, IAlmacenArchivos almacen,
+                                        AvisosExpedienteTiempoReal avisosExpediente)
 {
     public async Task<RespuestaDto<ResultadoGuardarOrdenCompraDto>> EjecutarAsync(
         long idOc, EditarOrdenCompraSolicitudDto s, Stream? pdf, string? nombreArchivo,
@@ -661,6 +663,7 @@ public class EditarOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, IAs
         }
 
         var nuevas = await EvaluacionIaOrdenCompra.GenerarNuevasVersionesAsync(repositorio, propuestas, edicion.Datos, idUsuario, ct);
+        if (archivo is not null) await avisosExpediente.DocumentoAgregadoAsync("orden_compra", idOc, null);   // #4348 Mód 7: PDF nuevo
         return edicion with { Datos = edicion.Datos with { NuevasVersiones = nuevas, AvisoIa = avisoIa } };
     }
 }
@@ -669,7 +672,8 @@ public class EditarOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, IAs
 /// Cambia solo el PDF: "reemplazo" (mismo documento, mejor copia) o "oc_corregida" (el cliente corrigió la OC; con los
 /// datos corregidos, las vinculaciones que quedan conformes pasan a validadas).
 /// </summary>
-public class ReemplazarDocumentoOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, IAsistenteIaOrdenCompra ia, IAlmacenArchivos almacen)
+public class ReemplazarDocumentoOrdenCompraCasoDeUso(IOrdenCompraRepositorio repositorio, IAsistenteIaOrdenCompra ia, IAlmacenArchivos almacen,
+                                                     AvisosExpedienteTiempoReal avisosExpediente)
 {
     public async Task<RespuestaDto<ResultadoGuardarOrdenCompraDto>> EjecutarAsync(
         long idOc, string? tipo, string? motivo, DatosOrdenCompraDto? datos, Stream? pdf, string? nombreArchivo,
@@ -721,6 +725,7 @@ public class ReemplazarDocumentoOrdenCompraCasoDeUso(IOrdenCompraRepositorio rep
             await almacen.EliminarAsync(archivo.Ruta, CancellationToken.None);
             return resultado;
         }
+        await avisosExpediente.DocumentoAgregadoAsync("orden_compra", idOc, null);   // #4348 Mód 7: PDF reemplazado
         return resultado with { Datos = resultado.Datos with { AvisoIa = avisoIa } };
     }
 }

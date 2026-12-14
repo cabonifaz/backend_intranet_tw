@@ -601,6 +601,10 @@ builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
 builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
 builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expediente Técnico · HU-66 Expediente TW
 builder.Services.AddScoped<PolizasSctrCasoDeUso>();           // #4487 Pólizas SCTR (modelo charla)
+
+// #4348 SignalR Mód 7 Expedientes: expedientes de una entidad para expediente.documento_agregado / _eliminado
+builder.Services.AddScoped<IExpedientesEntidadRepositorio, ExpedientesEntidadRepositorio>();
+builder.Services.AddScoped<AvisosExpedienteTiempoReal>();
 builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
 builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo

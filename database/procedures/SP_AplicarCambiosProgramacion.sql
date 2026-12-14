@@ -215,6 +215,8 @@ proc: BEGIN
                                      AND os2.estado IN ('programada', 'reprogramada', 'en_ruta', 'en_ejecucion', 'pausada', 'bloqueada')
                                      AND os2.hora_inicio IS NOT NULL AND os2.hora_fin_estimada IS NOT NULL
                                      AND os2.hora_inicio < v_fin AND os2.hora_fin_estimada > v_ini
+                                     -- mismo cliente el mismo día no es cruce (regla de SP_CrearProgramacion, 11/12/2026)
+                                     AND NOT (os2.id_cliente <=> (SELECT o3.id_cliente FROM orden_servicio o3 WHERE o3.id_os = v_id_os))
                                      AND (os2.id_tecnico_principal = t.id_usuario
                                           OR EXISTS (SELECT 1 FROM os_personal pp
                                                      WHERE pp.id_os = os2.id_os AND pp.id_usuario = t.id_usuario AND pp.eliminado_en IS NULL))

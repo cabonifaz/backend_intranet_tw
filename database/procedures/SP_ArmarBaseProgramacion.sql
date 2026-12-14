@@ -18,8 +18,10 @@
 --                             (os_reprogramacion). Si ya está confirmada, la solicitud no la saca de Programados.
 --   pendiente_ssoma           programada y una validación SSOMA la bloquea: personal con SSOMA pendiente o bloqueado,
 --                             última versión de un documento observada o vencida, documento que vence antes del día del
---                             servicio, o bloqueo SSOMA abierto en el expediente (ssoma_motivo dice cuál)
---   pendiente_programar       OS/OM emitida que todavía no tiene programación
+--                             servicio, o bloqueo SSOMA abierto en el expediente (ssoma_motivo dice cuál).
+--                             También la emitida que M10 todavía no deja programar (FN_SsomaPermiteProgramar = 0: falta la
+--                             aceptación del cliente), para que no aparezca como lista para programar (11/12/2026)
+--   pendiente_programar       OS/OM emitida que todavía no tiene programación y que SSOMA deja programar
 --   pendiente_conf_cliente    programada internamente, falta la confirmación del cliente
 --   programado                programada y confirmada por el cliente (lista para ejecutar)
 --   en_curso                  en ruta, en ejecución, pausada o bloqueada
@@ -103,8 +105,18 @@ BEGIN
             WHERE pr.id_os = os.id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL)  AS codigo_programacion,
            (SELECT MAX(rp.id_reprogramacion) FROM os_reprogramacion rp
             WHERE rp.id_os = os.id_os AND rp.estado = 'pendiente' AND rp.eliminado_en IS NULL) AS id_reprogramacion_pendiente,
-           -- Motivo SSOMA (solo para órdenes programadas; NULL = nada bloquea)
-           IF(os.estado NOT IN ('programada', 'reprogramada'), NULL,
+           -- Estado SSOMA de la OS en M10 (ssoma_validacion_os; NULL = sin registro)
+           (SELECT MAX(sv.estado_ssoma) FROM ssoma_validacion_os sv WHERE sv.id_os = os.id_os)  AS estado_ssoma_os,
+           -- Motivo SSOMA (NULL = nada bloquea). Emitida: la regla madre de M10 (FN_SsomaPermiteProgramar, la misma que
+           -- valida SP_CrearProgramacion). Programada: personal, documentos y bloqueos del expediente.
+           CASE
+           WHEN os.estado = 'emitida' THEN
+              IF(FN_SsomaPermiteProgramar(os.id_os) = 1, NULL,
+                 CONCAT('Falta la aceptación del cliente en SSOMA (estado SSOMA: ',
+                        IFNULL((SELECT REPLACE(MAX(sv2.estado_ssoma), '_', ' ') FROM ssoma_validacion_os sv2 WHERE sv2.id_os = os.id_os),
+                               'sin registro'), ')'))
+           WHEN os.estado NOT IN ('programada', 'reprogramada') THEN NULL
+           ELSE
               COALESCE(
                   (SELECT CONCAT('SSOMA ', pe.estado_ssoma, ': ', TRIM(CONCAT(up.nombre, ' ', up.apellido)))
                    FROM os_personal pe
@@ -139,7 +151,8 @@ BEGIN
                    WHERE eb.id_expediente = os.id_expediente AND eb.tipo = 'ssoma'
                      AND eb.clase = 'bloqueo' AND eb.resuelto = 0 AND eb.eliminado_en IS NULL
                    ORDER BY eb.id_bloqueador
-                   LIMIT 1)))                                                           AS ssoma_motivo,
+                   LIMIT 1))
+           END                                                                          AS ssoma_motivo,
            (SELECT IFNULL(SUM(gv.monto), 0) FROM gasto_viatico gv
             WHERE gv.id_os = os.id_os AND gv.tipo = 'viatico_asignado'
               AND gv.estado <> 'rechazado' AND gv.eliminado_en IS NULL)                  AS viatico_monto,
@@ -222,7 +235,7 @@ BEGIN
 
     -- Asignaciones con horario completo, de hoy en adelante y no finalizadas: base para detectar solapamientos
     CREATE TEMPORARY TABLE tmp_prog_a AS
-    SELECT s.id_os, b.numero, s.id_usuario, s.nombre, s.fecha_ejecucion, s.hora_inicio, s.hora_fin
+    SELECT s.id_os, b.numero, b.id_cliente, s.id_usuario, s.nombre, s.fecha_ejecucion, s.hora_inicio, s.hora_fin
     FROM tmp_prog_asig s
     JOIN tmp_prog_base b ON b.id_os = s.id_os
     WHERE s.fecha_ejecucion IS NOT NULL
@@ -235,13 +248,15 @@ BEGIN
     CREATE TEMPORARY TABLE tmp_prog_b AS
     SELECT * FROM tmp_prog_a;
 
-    -- Misma persona, mismo día y horarios que se cruzan
+    -- Misma persona, mismo día y horarios que se cruzan. Si las dos órdenes son del MISMO cliente no es conflicto: el técnico
+    -- atiende varias OS del cliente en paralelo ese día (pedido de Operaciones 11/12/2026, misma regla de SP_CrearProgramacion).
     CREATE TEMPORARY TABLE tmp_prog_conf_os AS
     SELECT DISTINCT a.id_os
     FROM tmp_prog_a a
     JOIN tmp_prog_b b ON b.id_usuario = a.id_usuario
                      AND b.fecha_ejecucion = a.fecha_ejecucion
                      AND b.id_os <> a.id_os
+                     AND NOT (b.id_cliente <=> a.id_cliente)
                      AND a.hora_inicio < b.hora_fin
                      AND b.hora_inicio < a.hora_fin;
 
@@ -251,6 +266,7 @@ BEGIN
     JOIN tmp_prog_b b ON b.id_usuario = a.id_usuario
                      AND b.fecha_ejecucion = a.fecha_ejecucion
                      AND b.id_os <> a.id_os
+                     AND NOT (b.id_cliente <=> a.id_cliente)
                      AND a.hora_inicio < b.hora_fin
                      AND b.hora_inicio < a.hora_fin;
 

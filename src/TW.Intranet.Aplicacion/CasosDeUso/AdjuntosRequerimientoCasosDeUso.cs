@@ -7,7 +7,8 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 /// Adjuntos del requerimiento (observación 31/10): foto, video, correo, PDF, Office o texto.
 /// Hasta 10 archivos por subida, 50 MB cada uno (el SP limita a 20 adjuntos por RQ).
 /// </summary>
-public class SubirAdjuntosRequerimientoCasoDeUso(IAdjuntosRequerimientoRepositorio repositorio, IAlmacenArchivos almacen)
+public class SubirAdjuntosRequerimientoCasoDeUso(IAdjuntosRequerimientoRepositorio repositorio, IAlmacenArchivos almacen,
+                                                 INotificadorTiempoReal notificador, AvisosExpedienteTiempoReal avisosExpediente)
 {
     public const long TamanoMaximoBytes = 50L * 1024 * 1024;
     public const int  MaximoArchivos    = 10;
@@ -59,6 +60,26 @@ public class SubirAdjuntosRequerimientoCasoDeUso(IAdjuntosRequerimientoRepositor
         }
 
         var resultado = new List<AdjuntoRequerimientoDto>();
+        try
+        {
+            return await SubirAsync(idRequerimiento, archivos, idUsuario, resultado, ct);
+        }
+        finally
+        {
+            // #4348 tiempo real (Mód 4 y 7): aunque la subida quede a medias, los que se guardaron ya están en el RQ
+            if (resultado.Count > 0)
+            {
+                await notificador.RqActualizadoAsync(idRequerimiento, "adjuntos");
+                foreach (var adj in resultado)
+                    await avisosExpediente.DocumentoAgregadoAsync("requerimiento", idRequerimiento, adj.IdDocumento);
+            }
+        }
+    }
+
+    private async Task<RespuestaDto<List<AdjuntoRequerimientoDto>>> SubirAsync(
+        long idRequerimiento, IReadOnlyList<ArchivoEntrada> archivos, long idUsuario, List<AdjuntoRequerimientoDto> resultado,
+        CancellationToken ct)
+    {
         foreach (var a in archivos)
         {
             var validacion = await repositorio.RegistrarAsync(idRequerimiento, "", "", "", 0, idUsuario, true, ct);
@@ -104,10 +125,22 @@ public class ObtenerAdjuntoRequerimientoCasoDeUso(IAdjuntosRequerimientoReposito
 }
 
 /// <summary>Quita un adjunto del requerimiento (baja lógica; el archivo se conserva).</summary>
-public class EliminarAdjuntoRequerimientoCasoDeUso(IAdjuntosRequerimientoRepositorio repositorio)
+public class EliminarAdjuntoRequerimientoCasoDeUso(IAdjuntosRequerimientoRepositorio repositorio, INotificadorTiempoReal notificador,
+                                                   AvisosExpedienteTiempoReal avisosExpediente)
 {
-    public Task<RespuestaDto<bool>> EjecutarAsync(long idDocumento, long idUsuario, CancellationToken ct = default)
-        => idDocumento <= 0
-            ? Task.FromResult(new RespuestaDto<bool>(1, "Adjunto no válido."))
-            : repositorio.EliminarAsync(idDocumento, idUsuario, ct);
+    public async Task<RespuestaDto<bool>> EjecutarAsync(long idDocumento, long idUsuario, CancellationToken ct = default)
+    {
+        if (idDocumento <= 0) return new(1, "Adjunto no válido.");
+
+        var r = await repositorio.EliminarAsync(idDocumento, idUsuario, ct);
+
+        // #4348 tiempo real (Mód 7 y 4): el expediente del RQ y el propio RQ
+        if (r.IdTipoMensaje == 2)
+        {
+            var expedientes = await avisosExpediente.DocumentoEliminadoAsync("requerimiento", idDocumento);
+            foreach (var idRq in expedientes.Select(e => e.IdRequerimiento).OfType<long>().Distinct())
+                await notificador.RqActualizadoAsync(idRq, "adjuntos");
+        }
+        return r;
+    }
 }

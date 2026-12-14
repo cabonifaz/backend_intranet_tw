@@ -208,7 +208,9 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         IdTipoServicio               = EnteroNulo(r, "id_tipo_servicio"),
         TipoServicio                 = Texto(r, "tipo_servicio"),
         SsomaMotivo                  = Texto(r, "ssoma_motivo"),
-        IdProgramacion               = EnteroLargoNulo(r, "id_programacion"),
+        // Solo la lista de Pendientes la trae (y solo con el SP del 11/12/2026): se lee si existe
+        EstadoSsoma                  = TieneColumna(r, "estado_ssoma") ? Texto(r, "estado_ssoma") : null,
+        IdProgramacion              = EnteroLargoNulo(r, "id_programacion"),
         CodigoProgramacion           = Texto(r, "codigo_programacion"),
         FechaEjecucion               = Fecha(r, "fecha_ejecucion"),
         HoraInicio                   = Texto(r, "hora_inicio"),
@@ -232,6 +234,13 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         PuedeCancelar                = Booleano(r, "puede_cancelar"),
         PuedeVerDetalle              = Booleano(r, "puede_ver_detalle"),
     };
+
+    private static bool TieneColumna(MySqlDataReader r, string nombre)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+            if (string.Equals(r.GetName(i), nombre, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 
     private static async Task<List<OpcionFiltroDto>> LeerOpcionesAsync(MySqlDataReader r, CancellationToken ct)
     {

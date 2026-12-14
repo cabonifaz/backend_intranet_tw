@@ -14,6 +14,8 @@
 -- SSOMA: lo evalúa SP_EvaluarSsomaProgramacion contra los requisitos del cliente / zona de la orden (ver su cabecera):
 --   conforme · por_vencer · incompleto (falta un documento, no bloquea) · pendiente (falta un documento exigido) · bloqueado.
 -- Disponibilidad: otro servicio activo del técnico (como principal o en el personal) el mismo día con horario cruzado.
+--   Un servicio del mismo cliente no lo marca como ocupado (atiende varias OS del cliente en paralelo, 11/12/2026); sí suma
+--   a la carga del día.
 -- Panel lateral: carga del día (servicios y horas, cupo libre según SERVICIOS_MAX_DIA y horas libres según HORAS_JORNADA),
 --   experiencia con el cliente (alta >= 5 servicios finalizados, media 1 a 4, sin_experiencia 0), scorecard del último mes
 --   (porcentaje, nivel y servicios evaluados) y sede operativa.
@@ -115,15 +117,15 @@ proc: BEGIN
 
     -- Servicios activos de esa fecha de los técnicos (como principal o en el personal), sin contar esta orden
     CREATE TEMPORARY TABLE tmp_prg_dia AS
-    SELECT x.id_usuario, x.id_os, x.numero, x.hora_inicio, x.hora_fin
+    SELECT x.id_usuario, x.id_os, x.numero, x.id_cliente, x.hora_inicio, x.hora_fin
     FROM (
-        SELECT os.id_tecnico_principal AS id_usuario, os.id_os, os.numero, os.hora_inicio, os.hora_fin_estimada AS hora_fin
+        SELECT os.id_tecnico_principal AS id_usuario, os.id_os, os.numero, os.id_cliente, os.hora_inicio, os.hora_fin_estimada AS hora_fin
         FROM orden_servicio os
         WHERE os.eliminado_en IS NULL AND os.fecha_ejecucion = v_fecha AND os.id_os <> p_id_os
           AND os.estado IN ('programada', 'reprogramada', 'en_ruta', 'en_ejecucion', 'pausada', 'bloqueada')
           AND os.id_tecnico_principal IS NOT NULL
         UNION
-        SELECT pe.id_usuario, os.id_os, os.numero, os.hora_inicio, os.hora_fin_estimada
+        SELECT pe.id_usuario, os.id_os, os.numero, os.id_cliente, os.hora_inicio, os.hora_fin_estimada
         FROM os_personal pe
         JOIN orden_servicio os ON os.id_os = pe.id_os
         WHERE pe.eliminado_en IS NULL AND os.eliminado_en IS NULL AND os.fecha_ejecucion = v_fecha AND os.id_os <> p_id_os
@@ -144,6 +146,7 @@ proc: BEGIN
     WHERE v_horario = 1
       AND d.hora_inicio IS NOT NULL AND d.hora_fin IS NOT NULL
       AND d.hora_inicio < p_hora_fin AND d.hora_fin > p_hora_inicio
+      AND NOT (d.id_cliente <=> v_id_cliente)   -- mismo cliente el mismo día no es cruce (regla de SP_CrearProgramacion)
     GROUP BY d.id_usuario;
 
     -- 1. Header

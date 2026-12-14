@@ -11,7 +11,8 @@
 --   · cada técnico es programable (activo, servicio técnico o metrología, sin jefaturas ni asistentes)
 --   · concurrencia: la transacción bloquea primero a los técnicos (en orden) y luego la orden; dos programaciones que
 --     comparten técnico se serializan y la segunda ve el horario que tomó la primera
---   · ningún técnico tiene otro servicio activo que se cruce con el horario (como principal o en el personal)
+--   · ningún técnico tiene otro servicio activo que se cruce con el horario (como principal o en el personal). Un servicio
+--     del MISMO cliente el mismo día no cuenta como cruce: el técnico atiende varias OS del cliente en paralelo (11/12/2026)
 --   · SSOMA (SP_EvaluarSsomaProgramacion, la misma regla del buscador): se comparan los requisitos del cliente / zona de la
 --     orden con el último documento de cada técnico. Bloquea un requisito vencido, observado o que vence antes del servicio,
 --     o un técnico bloqueado por SSOMA en otra orden activa; si SSOMA_EXIGIR_DOCUMENTO = 1 también bloquea la falta del
@@ -298,6 +299,7 @@ proc: BEGIN
                              AND os2.estado IN ('programada', 'reprogramada', 'en_ruta', 'en_ejecucion', 'pausada', 'bloqueada')
                              AND os2.hora_inicio IS NOT NULL AND os2.hora_fin_estimada IS NOT NULL
                              AND os2.hora_inicio < p_hora_fin AND os2.hora_fin_estimada > p_hora_inicio
+                             AND NOT (os2.id_cliente <=> v_id_cliente)
                              AND (os2.id_tecnico_principal = t.id_usuario
                                   OR EXISTS (SELECT 1 FROM os_personal pp
                                              WHERE pp.id_os = os2.id_os AND pp.id_usuario = t.id_usuario AND pp.eliminado_en IS NULL))
