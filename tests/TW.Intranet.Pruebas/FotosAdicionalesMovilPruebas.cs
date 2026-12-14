@@ -107,6 +107,34 @@ public class FotosAdicionalesMovilPruebas
         Assert.Single(almacen.Archivos);
     }
 
+    [Theory]
+    [InlineData(1.0, true)]
+    [InlineData(5.0, true)]
+    [InlineData(0.2, false)]
+    [InlineData(6.0, false)]
+    [InlineData(null, false)]
+    public void El_video_adicional_dura_hasta_cinco_segundos(double? segundos, bool valido)
+    {
+        var captura = Captura("video_adicional") with { DuracionSeg = (decimal?)segundos };
+        Assert.Equal(valido, RegistrarEvidenciaMovilCasoDeUso.Validar(captura) is null);
+    }
+
+    [Fact]
+    public async Task Video_adicional_se_guarda_como_mp4_con_su_cuadro_y_sin_ia()
+    {
+        var (caso, repo, ia, almacen) = Armar();
+        await using var video = new MemoryStream([0, 0, 0, 24, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 0, 0]);
+        await using var cuadro = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("video_adicional") with { DuracionSeg = 2m }, video, video.Length, cuadro, cuadro.Length);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(0, ia.Llamadas);
+        Assert.EndsWith(".mp4", repo.Registrado!.Value.Ruta);
+        Assert.Equal("omitida", repo.Registrado.Value.IaEstado);
+        Assert.Equal(2, almacen.Archivos.Count);
+    }
+
     [Fact]
     public async Task Una_evidencia_del_panel_si_pasa_por_la_ia()
     {

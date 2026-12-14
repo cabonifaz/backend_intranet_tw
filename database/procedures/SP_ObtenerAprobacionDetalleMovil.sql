@@ -195,7 +195,11 @@ proc: BEGIN
                CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto,
                CONCAT_WS(' · ', CONCAT('Equipo escaneado: ', IFNULL(en.codigo_tw, '—')),
                          NULLIF(TRIM(CONCAT(IFNULL(en.marca, ''), ' ', IFNULL(en.modelo, ''))), ''),
-                         CONCAT('N/S ', NULLIF(TRIM(en.num_serie), '')), NULLIF(TRIM(en.ubicacion_especifica), '')) AS descripcion,
+                         CONCAT('N/S ', NULLIF(TRIM(en.num_serie), '')), NULLIF(TRIM(en.ubicacion_especifica), ''),
+                         IF(r.estado = 'pendiente' AND EXISTS (SELECT 1 FROM os_equipo ox WHERE ox.id = r.id_os_equipo
+                                    AND (IFNULL(ox.estado_ejecucion, 'pendiente') <> 'pendiente'
+                                         OR EXISTS (SELECT 1 FROM os_equipo_ingreso ix WHERE ix.id_os_equipo = ox.id AND ix.eliminado_en IS NULL))),
+                            'ATENCIÓN: el objetivo ya tiene trabajo registrado. Al aprobar se descarta y empieza de cero con el equipo escaneado.', NULL)) AS descripcion,
                CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
                CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
         FROM reemplazo_equipo_os r

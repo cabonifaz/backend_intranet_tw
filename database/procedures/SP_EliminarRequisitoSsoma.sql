@@ -34,6 +34,10 @@ proc: BEGIN
         ROLLBACK; SELECT 1 AS IdTipoMensaje, 'Requisito no encontrado.' AS Mensaje; LEAVE proc;
     END IF;
 
+    IF EXISTS (SELECT 1 FROM ssoma_requisito WHERE id_requisito = p_id_requisito AND es_sctr = 1) THEN
+        ROLLBACK; SELECT 1 AS IdTipoMensaje, '[409] El requisito SCTR se gestiona desde Pólizas SCTR: no se puede eliminar. Solo puede inactivarse.' AS Mensaje; LEAVE proc;
+    END IF;
+
     IF EXISTS (SELECT 1 FROM ssoma_celda_matriz_requisito WHERE id_requisito = p_id_requisito) THEN
         ROLLBACK; SELECT 1 AS IdTipoMensaje, '[409] El requisito está en uso. Solo puede inactivarse.' AS Mensaje; LEAVE proc;
     END IF;

@@ -47,17 +47,18 @@ BEGIN
         estado_os       VARCHAR(20)  NULL,
         id_programacion BIGINT       NULL,
         estado_prog     VARCHAR(25)  NULL,
+        id_cliente      BIGINT       NULL,
         PRIMARY KEY (id_os, id_usuario),
         KEY (id_usuario, fecha)
     );
 
     INSERT IGNORE INTO tmp_cf_asig (id_os, id_usuario, rol, numero, tipo_os, razon_social, tipo_servicio, fecha, hora_inicio, hora_fin,
-                                    horas, estado_os, id_programacion, estado_prog)
+                                    horas, estado_os, id_programacion, estado_prog, id_cliente)
     SELECT os.id_os, os.id_tecnico_principal, 'principal', os.numero, os.tipo, c.razon_social, ts.String1,
            os.fecha_ejecucion, os.hora_inicio, os.hora_fin_estimada,
            IF(os.hora_inicio IS NOT NULL AND os.hora_fin_estimada > os.hora_inicio,
               ROUND(TIME_TO_SEC(TIMEDIFF(os.hora_fin_estimada, os.hora_inicio)) / 3600, 2), NULL),
-           os.estado, pr.id_programacion, pr.estado
+           os.estado, pr.id_programacion, pr.estado, os.id_cliente
     FROM orden_servicio os
     LEFT JOIN cliente c        ON c.id_cliente = os.id_cliente
     LEFT JOIN tabla_maestra ts ON ts.IdMaestro = 3 AND ts.IdEmpresa = 1 AND ts.Num1 = os.id_tipo_servicio
@@ -69,12 +70,12 @@ BEGIN
       AND os.id_tecnico_principal IS NOT NULL;
 
     INSERT IGNORE INTO tmp_cf_asig (id_os, id_usuario, rol, numero, tipo_os, razon_social, tipo_servicio, fecha, hora_inicio, hora_fin,
-                                    horas, estado_os, id_programacion, estado_prog)
+                                    horas, estado_os, id_programacion, estado_prog, id_cliente)
     SELECT os.id_os, pe.id_usuario, 'apoyo', os.numero, os.tipo, c.razon_social, ts.String1,
            os.fecha_ejecucion, os.hora_inicio, os.hora_fin_estimada,
            IF(os.hora_inicio IS NOT NULL AND os.hora_fin_estimada > os.hora_inicio,
               ROUND(TIME_TO_SEC(TIMEDIFF(os.hora_fin_estimada, os.hora_inicio)) / 3600, 2), NULL),
-           os.estado, pr.id_programacion, pr.estado
+           os.estado, pr.id_programacion, pr.estado, os.id_cliente
     FROM orden_servicio os
     JOIN os_personal pe        ON pe.id_os = os.id_os AND pe.eliminado_en IS NULL
     LEFT JOIN cliente c        ON c.id_cliente = os.id_cliente
@@ -136,6 +137,7 @@ BEGIN
                             > JSON_UNQUOTE(JSON_EXTRACT(ae.metadata, '$.horaFinAnterior'))), 1, 0) AS extension
     FROM tmp_cf_asig a
     JOIN tmp_cf_asig2 b ON b.id_usuario = a.id_usuario AND b.fecha = a.fecha AND a.id_os < b.id_os
+                       AND NOT (b.id_cliente <=> a.id_cliente)   -- mismo cliente el mismo día no es conflicto (11/12/2026)
                        AND a.hora_inicio < b.hora_fin AND b.hora_inicio < a.hora_fin
     WHERE a.hora_inicio IS NOT NULL AND a.hora_fin > a.hora_inicio
       AND b.hora_inicio IS NOT NULL AND b.hora_fin > b.hora_inicio;

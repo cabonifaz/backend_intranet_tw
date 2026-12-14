@@ -54,7 +54,13 @@ public class EvidenciasMovilRepositorio(CadenaConexionBd conexion)
                     while (await r.ReadAsync(ct))
                         adicionales.Add(new AdicionalEvidenciaMovilDto(EnteroLargo(r, "id_evidencia"), Entero(r, "numero"), FechaHora(r, "capturada_en"), Texto(r, "comentario")));
 
-                return new RespuestaDto<EvidenciasMovilDto>(2, mensaje, new EvidenciasMovilDto(cabecera, lista, adicionales));
+                var videos = new List<AdicionalEvidenciaMovilDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        videos.Add(new AdicionalEvidenciaMovilDto(
+                            EnteroLargo(r, "id_evidencia"), Entero(r, "numero"), FechaHora(r, "capturada_en"), Texto(r, "comentario"), DecimalNulo(r, "duracion_seg")));
+
+                return new RespuestaDto<EvidenciasMovilDto>(2, mensaje, new EvidenciasMovilDto(cabecera, lista, adicionales, videos));
             }, ct);
 
     public Task<RespuestaDto<ResultadoEvidenciaMovilDto>> RegistrarAsync(

@@ -4,7 +4,7 @@
 -- DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf, tmp_fm_resp):
 --   tmp_fm_inf  : un informe por objetivo de la OS (os_equipo visible, con equipo): numero_informe, equipo, código, completo (informe GENERADO — HU-15/HU-16 — y con el
 --                 responsable "Quién atiende en planta"), motivo del INCOMPLETO, responsable (nombre, cargo, teléfono), clave y si está firmado.
---   tmp_fm_resp : los RESPONSABLES distintos (clave = MD5 de nombre y cargo en minúsculas) de los informes completos, con sus informes, su firma
+--   tmp_fm_resp : quién firma cada informe completo (clave = MD5 de nombre, cargo y N° interno del informe: cada informe tiene SU firma y uno nuevo nace pendiente), su firma
 --                 (dispositivo / fisico / ausente), la hora, los trazos y si está "resuelto" (firmado, o cliente ausente con el plazo de aceptación tácita vencido).
 --   Aceptación tácita: plazo = FIRMA_ACEPTACION_TACITA_HORAS (48 por defecto) desde que se generó el PRIMER informe (informe_tecnico.generado_en, UTC);
 --   p_segundos = lo que queda (0 si ya venció; NULL si no hay informes generados).
@@ -59,7 +59,7 @@ BEGIN
     SELECT oe.id, oe.id_equipo, it.id_informe, it.numero_informe,
            LEFT(COALESCE(NULLIF(TRIM(su.descripcion), ''), ec.clasificacion), 200), COALESCE(NULLIF(ec.codigo_cliente, ''), ec.codigo_tw),
            IF(it.id_informe IS NOT NULL AND COALESCE(NULLIF(TRIM(it.responsable_nombre), ''), NULLIF(TRIM(cc.nombres), '')) IS NOT NULL, 1, 0),
-           CASE WHEN it.id_informe IS NULL THEN 'Falta finalizar el trabajo en el equipo (HU-16)'
+           CASE WHEN it.id_informe IS NULL THEN 'Falta finalizar el trabajo en el equipo'
                 WHEN COALESCE(NULLIF(TRIM(it.responsable_nombre), ''), NULLIF(TRIM(cc.nombres), '')) IS NULL THEN 'Falta «Quién atiende en planta» en la cabecera del informe'
                 ELSE NULL END,
            -- «Quién atiende en planta»: lo guardado en la cabecera o, si el técnico no lo tocó, el contacto de la OS (lo mismo que muestra la pestaña Datos)
@@ -68,7 +68,7 @@ BEGIN
            IF(NULLIF(TRIM(it.responsable_nombre), '') IS NULL, NULLIF(TRIM(cc.telefono_movil), ''), NULLIF(TRIM(it.responsable_telefono), '')),
            IF(it.id_informe IS NOT NULL AND COALESCE(NULLIF(TRIM(it.responsable_nombre), ''), NULLIF(TRIM(cc.nombres), '')) IS NOT NULL,
               MD5(CONCAT(LOWER(TRIM(COALESCE(NULLIF(TRIM(it.responsable_nombre), ''), cc.nombres))), '|',
-                         LOWER(TRIM(IFNULL(IF(NULLIF(TRIM(it.responsable_nombre), '') IS NULL, cc.cargo, it.responsable_cargo), ''))))), NULL),
+                         LOWER(TRIM(IFNULL(IF(NULLIF(TRIM(it.responsable_nombre), '') IS NULL, cc.cargo, it.responsable_cargo), ''))), '|', it.id_informe)), NULL),
            it.generado_en
     FROM   os_equipo oe
     JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo

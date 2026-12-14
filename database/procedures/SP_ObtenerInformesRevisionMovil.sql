@@ -85,7 +85,14 @@ proc: BEGIN
                 ELSE 'por_revisar' END                      AS pestana,
            b.n_fotos                                        AS evidencias,
            b.n_forzadas                                     AS forzadas,
-           IF(EXISTS (SELECT 1 FROM os_firma_responsable f WHERE f.id_os = b.id_os AND f.modo IN ('dispositivo', 'fisico')), 1, 0) AS firmado_cliente,
+           -- La firma es de ESTE informe (la misma clave que arma SP_ArmarFirmasOsMovil)
+           IF(EXISTS (SELECT 1 FROM informe_tecnico fx
+                      JOIN orden_servicio fo ON fo.id_os = fx.id_os
+                      LEFT JOIN contacto_cliente fc ON fc.id_contacto = fo.id_contacto AND fc.SoftDelete = 0
+                      JOIN os_firma_responsable f ON f.id_os = fx.id_os AND f.clave = MD5(CONCAT(
+                           LOWER(TRIM(COALESCE(NULLIF(TRIM(fx.responsable_nombre), ''), fc.nombres))), '|',
+                           LOWER(TRIM(IFNULL(IF(NULLIF(TRIM(fx.responsable_nombre), '') IS NULL, fc.cargo, fx.responsable_cargo), ''))), '|', fx.id_informe))
+                      WHERE fx.id_informe = b.id_informe AND f.modo IN ('dispositivo', 'fisico')), 1, 0) AS firmado_cliente,
            b.horas_espera,
            b.sla_vencido,
            c.plazo_en,

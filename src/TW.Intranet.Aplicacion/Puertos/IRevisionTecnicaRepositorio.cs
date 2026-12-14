@@ -26,7 +26,7 @@ public interface IRevisionTecnicaRepositorio
     Task<RespuestaDto<DescripcionFotoComplementarioDto>> ActualizarDescripcionFotoComplementarioAsync(long idComplementario, long idEvidencia, string? descripcion,
                                                                                                       long idUsuario, CancellationToken ct);
     Task<RespuestaDto<ArchivoEvidenciaMovilDto>> ObtenerArchivoFotoComplementarioAsync(long idComplementario, long idEvidencia, long idUsuario, CancellationToken ct);
-    Task<RespuestaDto<List<ArchivoBorrableDto>>> DescartarComplementarioAsync(long idComplementario, long idUsuario, CancellationToken ct);
+    Task<RespuestaDto<ComplementarioDescartadoDto>> DescartarComplementarioAsync(long idComplementario, long idUsuario, CancellationToken ct);
 
     // CRM › Precotizaciones Técnicas
     Task<RespuestaDto<BandejaPrecotizacionesDto>> ObtenerBandejaPrecotizacionesAsync(FiltrosPrecotizacionesDto filtros, long idUsuario, CancellationToken ct);

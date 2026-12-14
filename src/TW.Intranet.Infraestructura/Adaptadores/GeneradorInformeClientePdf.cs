@@ -214,6 +214,7 @@ public class GeneradorInformeClientePdf : IGeneradorInformeClientePdf
             if (d.SeveridadGeneral is null && d.EstadoEquipo is null) { Vacio(s, "Sin diagnóstico registrado."); return; }
             s.Item().Text($"Estado del equipo: {GeneradorPreInformePdf.EstadoEquipo(d.EstadoEquipo)}").Bold();
             s.Item().Text($"Severidad general: {GeneradorPreInformePdf.Severidad(d.SeveridadGeneral)}");
+            if (!string.IsNullOrWhiteSpace(d.Texto)) s.Item().PaddingTop(3).Text(d.Texto.Trim());
         });
 
     private static void RegistroFotografico(ColumnDescriptor col, IReadOnlyList<FotoInformeClientePdf> fotos) =>

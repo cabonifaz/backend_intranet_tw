@@ -29,10 +29,12 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
     public const long TamanoMaximoVideoBytes = 15 * 1024 * 1024;
     /// <summary>Código de las fotos adicionales: extras opcionales del servicio (sin tope por equipo), sin IA y fuera de las 9 del panel.</summary>
     public const string CodigoAdicional = "adicional";
+    /// <summary>Código de los videos adicionales (hasta 5 s): mismas reglas que las fotos adicionales.</summary>
+    public const string CodigoVideoAdicional = "video_adicional";
     /// <summary>Tomas del equipo posteriores a la Inicial: la IA comprueba que siga siendo la misma balanza.</summary>
     public static readonly IReadOnlySet<string> CodigosMismaBalanza = new HashSet<string> { "encendido", "desmontaje", "abierto", "prueba", "final" };
     public static readonly IReadOnlySet<string> Codigos = new HashSet<string>
-        { "placa", "inicial", "encendido", "desmontaje", "abierto", "prueba", "final", "informe", "qr", CodigoAdicional };
+        { "placa", "inicial", "encendido", "desmontaje", "abierto", "prueba", "final", "informe", "qr", CodigoAdicional, CodigoVideoAdicional };
 
     /// <summary>MP4 / MOV: la caja "ftyp" va en los bytes 4 a 7.</summary>
     public static bool EsMp4(ReadOnlySpan<byte> inicio) =>
@@ -48,6 +50,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         if (d.Latitud is { } la && (la is < -90m or > 90m) || d.Longitud is { } lo && (lo is < -180m or > 180m)) return "La ubicación GPS no es válida.";
         if (d.Precision is < 0m or > 5000m) return "La precisión del GPS no es válida.";
         if (codigo == "encendido" && (d.DuracionSeg is null || d.DuracionSeg < 2.5m || d.DuracionSeg > 5.5m)) return "El microvideo debe durar de 3 a 5 segundos.";
+        if (codigo == CodigoVideoAdicional && (d.DuracionSeg is null || d.DuracionSeg < 0.5m || d.DuracionSeg > 5.5m)) return "El video adicional puede durar hasta 5 segundos.";
         if (codigo == "qr" && EntradaObjetivosMovil.Limpiar(d.QrTexto) is { Length: > 300 }) return "El código leído no es válido.";
         if (EntradaObjetivosMovil.Limpiar(d.Comentario) is { Length: > ComentarEvidenciaMovilCasoDeUso.MaxComentario })
             return $"El comentario puede tener hasta {ComentarEvidenciaMovilCasoDeUso.MaxComentario} caracteres.";
@@ -85,7 +88,7 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
         if (Validar(d) is { } error) return new(1, error);
         var codigo = d!.Codigo!.Trim().ToLowerInvariant();
         var qr = codigo == "qr";
-        var video = codigo == "encendido";
+        var video = codigo is "encendido" or CodigoVideoAdicional;
         // El QR es una foto de la etiqueta más lo que decodificó la cámara; la intranet y las apps anteriores envían solo el texto
         var textoQr = qr ? EntradaObjetivosMovil.Limpiar(d.QrTexto) : null;
         var conArchivo = !qr || (archivo is not null && tamanoArchivo > 0);
@@ -126,8 +129,8 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
                 await almacen.GuardarAsync(rutaArchivo, new MemoryStream(imagen), ct);
             }
 
-            // Las fotos adicionales son extras del servicio: no se validan con IA (quedan "omitida")
-            if (codigo != CodigoAdicional)
+            // Las fotos y videos adicionales son extras del servicio: no se validan con IA (quedan "omitida")
+            if (codigo is not (CodigoAdicional or CodigoVideoAdicional))
             {
                 var referencia = CodigosMismaBalanza.Contains(codigo) ? await LeerReferenciaAsync(idUsuario, idOs, idOsEquipo, panel.Datos, ct) : null;
                 try { ia0 = await ia.ValidarAsync(new SolicitudValidacionEvidenciaIa(codigo, imagen, cab.Marca, cab.Modelo, cab.NumeroSerie, referencia), ct); }
@@ -179,7 +182,7 @@ public class ForzarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio repositor
     }
 }
 
-/// <summary>El técnico quita una de sus fotos adicionales (borrado lógico, mientras el equipo está en ejecución). Las 9 evidencias del panel no se quitan.</summary>
+/// <summary>El técnico quita una de sus fotos o videos adicionales (borrado lógico, mientras el equipo está en ejecución). Las 9 evidencias del panel no se quitan.</summary>
 public class QuitarEvidenciaAdicionalMovilCasoDeUso(IEvidenciasMovilRepositorio repositorio)
 {
     public async Task<RespuestaDto<EvidenciasMovilDto>> EjecutarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct = default)

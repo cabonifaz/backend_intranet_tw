@@ -182,8 +182,8 @@ proc: BEGIN
     SET v_proximo = CASE
         WHEN v_estado = 'cancelada'                          THEN 'Sin próximo paso: la programación está cancelada'
         WHEN v_aplica = 1 AND v_n_bloq > 0                   THEN 'Resolver el bloqueo SSOMA: reasignar técnico o reprogramar'
-        WHEN v_ultimo = 'pidio_reprogramar' AND v_activa = 1 THEN 'Reprogramar: el cliente lo pidió (HU-38)'
-        WHEN v_ultimo = 'cancelo'           AND v_activa = 1 THEN 'Cancelar la programación: el cliente la canceló (HU-38)'
+        WHEN v_ultimo = 'pidio_reprogramar' AND v_activa = 1 THEN 'Reprogramar: el cliente lo pidió'
+        WHEN v_ultimo = 'cancelo'           AND v_activa = 1 THEN 'Cancelar la programación: el cliente la canceló'
         WHEN v_estado = 'pendiente_confirmacion'             THEN 'Registrar la respuesta del cliente'
         ELSE 'Ejecución en campo (Módulo 11)'
     END;

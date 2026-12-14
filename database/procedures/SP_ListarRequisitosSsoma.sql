@@ -30,7 +30,8 @@ proc: BEGIN
     SELECT r.id_requisito, r.nombre, r.tipo, r.area_responsable, r.tiene_vigencia, r.vigencia_meses, r.descripcion, r.estado,
            IFNULL(u.n, 0) AS n_celdas, IF(IFNULL(u.n, 0) > 0, 1, 0) AS en_uso,
            NULLIF(TRIM(CONCAT(IFNULL(uc.nombre, ''), ' ', IFNULL(uc.apellido, ''))), '') AS creado_por, r.creado_en,
-           NULLIF(TRIM(CONCAT(IFNULL(um.nombre, ''), ' ', IFNULL(um.apellido, ''))), '') AS modificado_por, r.modificado_en
+           NULLIF(TRIM(CONCAT(IFNULL(um.nombre, ''), ' ', IFNULL(um.apellido, ''))), '') AS modificado_por, r.modificado_en,
+           r.es_sctr
     FROM ssoma_requisito r
     LEFT JOIN (SELECT id_requisito, COUNT(*) AS n FROM ssoma_celda_matriz_requisito GROUP BY id_requisito) u ON u.id_requisito = r.id_requisito
     LEFT JOIN usuario uc ON uc.id_usuario = r.creado_por

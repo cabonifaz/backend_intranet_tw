@@ -20,6 +20,11 @@ public interface ISuministrosRepositorio
     // #4482 Tipos de servicio base
     Task<RespuestaDto<List<TipoServicioBaseDto>>> ListarTiposServicioBaseAsync(CancellationToken ct);
 
-    Task<RespuestaDto<object>> GuardarTiposServicioSuministroAsync(
-        long idSuministro, string clase, IReadOnlyList<int> idsTipos, bool soloValidar, long idUsuario, CancellationToken ct);
+    // #4482 Tipos de Suministro con sus tipos de servicio base (migración 147)
+    Task<RespuestaDto<List<TipoSuministroDto>>> ListarTiposSuministroAsync(string? clase, int? idTipo, CancellationToken ct);
+
+    Task<RespuestaDto<TipoSuministroDto>> GuardarTipoSuministroAsync(
+        int idTipo, string? nombre, string? codigo, string? clase, IReadOnlyList<int>? idsTipos, long idUsuario, CancellationToken ct);
+
+    Task<RespuestaDto<object>> EliminarTipoSuministroAsync(int idTipo, long idUsuario, CancellationToken ct);
 }

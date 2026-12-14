@@ -124,9 +124,14 @@ public class ProgramacionViaticosRepositorio(CadenaConexionBd conexion) : Reposi
                     return new RespuestaDto<RevisarGastoResultadoDto>(3, "El cambio se guardó pero el procedimiento no devolvió su detalle.");
                 var id = EnteroLargo(r, "id_programacion"); var g = EnteroLargo(r, "id_gasto");
                 var estado = Texto(r, "estado") ?? ""; var tec = EnteroLargo(r, "id_tecnico");
+                // id_os y monto: SP desde #4348 (con el SP anterior no vienen y quedan null)
+                var columnas = Enumerable.Range(0, r.FieldCount).Select(r.GetName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var idOs  = columnas.Contains("id_os") ? EnteroLargoNulo(r, "id_os") : null;
+                var monto = columnas.Contains("monto") ? DecimalNulo(r, "monto") : null;
                 await r.NextResultAsync(ct);
                 var resumen = await r.ReadAsync(ct) ? LeerResumen(r) : ResumenVacio;
-                return new RespuestaDto<RevisarGastoResultadoDto>(2, mensaje, new RevisarGastoResultadoDto(id, g, estado, tec, resumen));
+                return new RespuestaDto<RevisarGastoResultadoDto>(2, mensaje,
+                    new RevisarGastoResultadoDto(id, g, estado, tec, resumen) { IdOs = idOs, Monto = monto });
             },
             ct);
 

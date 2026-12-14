@@ -6,7 +6,7 @@
 --   Para una evidencia FORZADA (HU-12) trae lo de "Ver detalles": motivo del técnico, rechazo de la IA, quién la aceptó, cuándo y los intentos previos.
 --   Informe a mano: paginas = hojas válidas; la tarjeta muestra la primera.
 --   comentario = el que escribió el técnico en esa foto (SP_ComentarEvidenciaMovil), en las 9 evidencias y en las adicionales.
--- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 evidencias (9 filas) · 4 fotos adicionales (sin tope; no cuentan en el avance ni en "Guardar y volver").
+-- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 evidencias (9 filas) · 4 fotos adicionales · 5 videos adicionales (ambos sin tope; no cuentan en el avance ni en "Guardar y volver").
 --   p_previo = 1 (HU-18, descarga por adelantado con señal): usa SP_ContextoEquipoPrevioMovil (sin el Hard Stop de la llegada ni el de "equipo iniciado"); puede_registrar sale 0 mientras el
 --   equipo no esté en ejecución. 0 = el comportamiento de siempre.
 -- Solo lectura.
@@ -114,6 +114,12 @@ proc: BEGIN
     SELECT f.id_evidencia, f.pagina AS numero, CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00') AS capturada_en, f.descripcion AS comentario
     FROM   evidencia_fotografica f
     WHERE  f.id_os = p_id_os AND f.id_equipo = v_id_eq AND f.codigo = 'adicional' AND f.eliminado_en IS NULL
+    ORDER BY f.pagina, f.id_evidencia;
+
+    -- 5. Videos adicionales (hasta 5 s). Van aparte de las fotos para que una app anterior no los muestre como fotos rotas
+    SELECT f.id_evidencia, f.pagina AS numero, CONVERT_TZ(f.timestamp_captura, '+00:00', '-05:00') AS capturada_en, f.descripcion AS comentario, f.duracion_seg
+    FROM   evidencia_fotografica f
+    WHERE  f.id_os = p_id_os AND f.id_equipo = v_id_eq AND f.codigo = 'video_adicional' AND f.eliminado_en IS NULL
     ORDER BY f.pagina, f.id_evidencia;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_cat_evid;

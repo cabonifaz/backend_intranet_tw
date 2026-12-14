@@ -151,6 +151,11 @@ public class ItemProgramacionDto
     public string?   TipoServicio            { get; init; }
     /// <summary>Qué validación SSOMA bloquea la orden (solo órdenes programadas; null = ninguna).</summary>
     public string?   SsomaMotivo             { get; init; }
+    /// <summary>
+    /// Estado de la OS en M10 SSOMA (ssoma_validacion_os): pendiente_validacion, habilitada_ssoma, aceptada_cliente…
+    /// null = sin registro. Una emitida que SSOMA aún no deja programar viene con SubEstado pendiente_ssoma.
+    /// </summary>
+    public string?   EstadoSsoma             { get; init; }
     /// <summary>Código de la programación vigente (PRG-AAAA-NNNN); null si la OS aún no se programó.</summary>
     public long?     IdProgramacion          { get; init; }
     public string?   CodigoProgramacion      { get; init; }

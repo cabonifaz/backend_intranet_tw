@@ -5,7 +5,7 @@ using TW.Intranet.Aplicacion.Puertos;
 namespace TW.Intranet.Aplicacion.CasosDeUso;
 
 /// <summary>HU-07 — Validaciones de forma; las de negocio (estado, totales, equipos) están en el SP.</summary>
-public class GuardarPropuestaCasoDeUso(IPropuestasRepositorio repositorio)
+public class GuardarPropuestaCasoDeUso(IPropuestasRepositorio repositorio, INotificadorTiempoReal notificador)
 {
     private static readonly string[] SeccionesItem   = ["principal", "opcional"];
     private static readonly string[] SeccionesTexto  = ["detalle", "recomendaciones", "suministros_cliente", "condiciones"];
@@ -23,7 +23,12 @@ public class GuardarPropuestaCasoDeUso(IPropuestasRepositorio repositorio)
         foreach (var i in dto.Items)  i.Seccion = i.Seccion?.Trim().ToLowerInvariant() ?? "principal";
         foreach (var t in dto.Textos) { t.Seccion = t.Seccion!.Trim().ToLowerInvariant(); t.Tipo = t.Tipo?.Trim().ToLowerInvariant() ?? "vineta"; }
 
-        return await repositorio.GuardarPropuestaAsync(dto, idUsuario, ct);
+        var r = await repositorio.GuardarPropuestaAsync(dto, idUsuario, ct);
+
+        // #4348 tiempo real (Mód 4): una propuesta nueva (o nueva versión) deja el RQ "con propuesta"
+        if (r.IdTipoMensaje == 2 && dto.IdPropuesta <= 0)
+            await notificador.RqActualizadoAsync(dto.IdRequerimiento, "propuesta", "con_propuesta");
+        return r;
     }
 
     private static string? Validar(GuardarPropuestaDto dto)

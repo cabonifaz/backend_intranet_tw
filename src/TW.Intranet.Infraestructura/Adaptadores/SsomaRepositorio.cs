@@ -951,13 +951,23 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
         EnteroLargoNulo(r, "id_doc"), EnteroNulo(r, "version"), Texto(r, "nombre_archivo"), Texto(r, "tipo_contenido"),
         EsNulo(r, "tamano_bytes") ? null : EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"),
         Texto(r, "estado") ?? "", EnteroNulo(r, "dias_para_vencer"), tw ? Entero(r, "n_clientes") : null,
-        Texto(r, "actualizado_por"), FechaHora(r, "actualizado_en"));
+        Texto(r, "actualizado_por"), FechaHora(r, "actualizado_en"))
+        { EsSctr = TieneColumna(r, "es_sctr") && Booleano(r, "es_sctr") };
 
     private static RequisitoSsomaDto LeerRequisito(MySqlDataReader r) => new(
         EnteroLargo(r, "id_requisito"), Texto(r, "nombre") ?? "", Texto(r, "tipo") ?? "", Texto(r, "area_responsable") ?? "",
         Booleano(r, "tiene_vigencia"), EnteroNulo(r, "vigencia_meses"), Texto(r, "descripcion"), Texto(r, "estado") ?? "",
         Entero(r, "n_celdas"), Booleano(r, "en_uso"),
-        Texto(r, "creado_por"), FechaHora(r, "creado_en"), Texto(r, "modificado_por"), FechaHora(r, "modificado_en"));
+        Texto(r, "creado_por"), FechaHora(r, "creado_en"), Texto(r, "modificado_por"), FechaHora(r, "modificado_en"))
+        { EsSctr = TieneColumna(r, "es_sctr") && Booleano(r, "es_sctr") };
+
+    /// <summary>Columna opcional (agregada después): un SP anterior no la trae.</summary>
+    private static bool TieneColumna(MySqlDataReader r, string col)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+            if (string.Equals(r.GetName(i), col, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 
     /// <summary>Columna JSON de la BD → arreglo JSON real en la respuesta (no texto). Vacío o inválido → arreglo vacío.</summary>
     private static System.Text.Json.JsonElement Arreglo(string? json)

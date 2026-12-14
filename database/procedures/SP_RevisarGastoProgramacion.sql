@@ -171,7 +171,8 @@ proc: BEGIN
                                   WHEN 'observar' THEN 'Gasto observado: se notificó al técnico para que lo ajuste.'
                                   ELSE 'Gasto rechazado: no se reembolsará.' END;
     SELECT 2 AS IdTipoMensaje, v_mensaje AS Mensaje;
-    SELECT IFNULL(p_id_programacion, 0) AS id_programacion, p_id_gasto AS id_gasto, v_nuevo AS estado, v_g_tec AS id_tecnico;
+    SELECT IFNULL(p_id_programacion, 0) AS id_programacion, p_id_gasto AS id_gasto, v_nuevo AS estado, v_g_tec AS id_tecnico,
+           v_id_os AS id_os, v_g_monto AS monto;  -- id_os y monto: evento viatico.* (SignalR #4348)
     CALL SP_ResumenRendicionProgramacion(IFNULL(p_id_programacion, 0), 1);
 END$$
 

@@ -68,6 +68,9 @@ proc: BEGIN
     DECLARE v_tipo_deriv INT DEFAULT NULL;
     DECLARE v_eq_total   INT DEFAULT 0;
     DECLARE v_eq_usados  INT DEFAULT 0;
+    DECLARE v_eq_libres  INT DEFAULT 0;
+    DECLARE v_eq_actuales INT DEFAULT 0;
+    DECLARE v_eq_tope    INT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -296,12 +299,15 @@ proc: BEGIN
     SELECT COUNT(*) INTO v_n_conc FROM tmp_os_g_conc;
     SELECT COUNT(*) INTO v_n_eq   FROM tmp_os_g_eq;
 
-    -- Obs 4 (10/12/2026) Tipo de servicio automático desde los conceptos (suministro_tipo_servicio, #4482): si todos apuntan a
-    -- un solo tipo, ese; si hay varios, el que más conceptos cubre (empate: el del primer concepto). Provisional hasta que el
-    -- cliente confirme la regla para propuestas con varios tipos. Solo se usa si el front no envía idTipoServicio.
+    -- Obs 4 (10/12/2026) Tipo de servicio automático desde los conceptos (#4482: los tipos de servicio base que cada suministro
+    -- hereda de su Tipo de Suministro, migración 147): si todos apuntan a un solo tipo, ese; si hay varios, el que más conceptos
+    -- cubre (empate: el del primer concepto). Provisional hasta que el cliente confirme la regla para propuestas con varios
+    -- tipos. Solo se usa si el front no envía idTipoServicio.
     SELECT st.id_tipo_servicio INTO v_tipo_deriv
     FROM   tmp_os_g_conc t
-    JOIN   suministro_tipo_servicio st ON st.id_suministro = t.id_suministro
+    JOIN   suministros s    ON s.id_suministro = t.id_suministro
+    JOIN   tabla_maestra tm ON tm.IdMaestro = 72 AND tm.IdEmpresa = 1 AND tm.String2 = s.tipo AND tm.eliminado_en IS NULL
+    JOIN   tipo_suministro_tipo_servicio st ON st.id_tipo_suministro = tm.Num1
     GROUP BY st.id_tipo_servicio
     ORDER BY COUNT(DISTINCT t.pos) DESC, MIN(t.pos), st.id_tipo_servicio
     LIMIT 1;
@@ -318,16 +324,30 @@ proc: BEGIN
     JOIN   propuesta_comercial po ON po.id_propuesta = os.id_propuesta
     JOIN   propuesta_comercial pa ON pa.id_propuesta = v_id_prop AND pa.numero_base = po.numero_base
     WHERE  oe.eliminado_en IS NULL;
+    -- Bug 14/12: el tope nunca baja de los cotizados que no están en otra orden activa ni de los equipos que la orden
+    -- editada ya tiene (igual que SP_PrepararOrdenServicio). v_eq_tope NULL = sin tope.
+    SELECT COUNT(DISTINCT pe.id_equipo) INTO v_eq_libres
+    FROM   propuesta_equipo pe
+    WHERE  pe.id_propuesta = v_id_prop AND pe.id_equipo IS NOT NULL
+      AND  NOT EXISTS (SELECT 1 FROM os_equipo oe
+                       JOIN orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
+                                             AND os.id_os <> IFNULL(v_id_os, 0)
+                       JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta
+                       JOIN propuesta_comercial pa ON pa.id_propuesta = v_id_prop AND pa.numero_base = po.numero_base
+                       WHERE oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL);
+    SELECT COUNT(DISTINCT oe.id_equipo) INTO v_eq_actuales
+    FROM   os_equipo oe WHERE oe.id_os = IFNULL(v_id_os, 0) AND oe.eliminado_en IS NULL;
+    SET v_eq_tope = IF(v_eq_total = 0, NULL, GREATEST(v_eq_total - v_eq_usados, v_eq_libres, v_eq_actuales));
 
     IF v_n_conc > 200 THEN
         SET v_error = 'Una orden admite hasta 200 conceptos.';
     ELSEIF v_n_eq > 1000 THEN
         SET v_error = 'Una orden admite hasta 1000 equipos.';
-    ELSEIF v_id_os IS NULL AND v_eq_total > 0 AND v_eq_total - v_eq_usados <= 0 THEN
+    ELSEIF v_id_os IS NULL AND v_eq_tope IS NOT NULL AND v_eq_tope <= 0 THEN
         SET v_error = CONCAT('Las órdenes activas de la propuesta ya cubren sus ', v_eq_total, ' equipos cotizados.');
-    ELSEIF v_eq_total > 0 AND v_n_eq > GREATEST(v_eq_total - v_eq_usados, 0) THEN
+    ELSEIF v_eq_tope IS NOT NULL AND v_n_eq > v_eq_tope THEN
         SET v_error = IF(v_eq_usados > 0,
-                         CONCAT('La orden puede tener hasta ', GREATEST(v_eq_total - v_eq_usados, 0), ' equipos: la propuesta cotizó ',
+                         CONCAT('La orden puede tener hasta ', v_eq_tope, ' equipos: la propuesta cotizó ',
                                 v_eq_total, ' y ', v_eq_usados, ' ya están en otras órdenes activas. Puede reemplazar equipos, pero no agregar más.'),
                          CONCAT('La orden puede tener hasta ', v_eq_total,
                                 ' equipos (los cotizados en la propuesta). Puede reemplazar equipos, pero no agregar más.'));

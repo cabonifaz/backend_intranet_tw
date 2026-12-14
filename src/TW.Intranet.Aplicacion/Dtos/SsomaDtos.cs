@@ -20,7 +20,11 @@ public record RequisitoSsomaDto(
     string? CreadoPor,
     DateTime? CreadoEn,
     string? ModificadoPor,
-    DateTime? ModificadoEn);
+    DateTime? ModificadoEn)
+{
+    /// <summary>#4487: true = requisito SCTR. Es especial: no se elimina, sigue siendo personal con vigencia y no admite subida manual.</summary>
+    public bool EsSctr { get; init; }
+}
 
 /// <summary>Cuerpo de POST (crear): nombre, tipo y área obligatorios.</summary>
 public class CrearRequisitoSsomaDto
@@ -108,7 +112,11 @@ public record PerfilTecnicoSsomaDto(long IdTecnico, string Nombre, string? Numer
 public record DocExpedienteSsomaDto(long IdRequisito, string Requisito, string? AreaResponsable, bool TieneVigencia, int? VigenciaMeses,
                                     string EstadoRequisito, long? IdDoc, int? Version, string? NombreArchivo, string? TipoContenido,
                                     long? TamanoBytes, string? FechaEmision, string? FechaVencimiento, string Estado, int? DiasParaVencer,
-                                    int? NClientes, string? ActualizadoPor, DateTime? ActualizadoEn);
+                                    int? NClientes, string? ActualizadoPor, DateTime? ActualizadoEn)
+{
+    /// <summary>#4487: true = documento SCTR, proyectado desde la póliza vigente. El front no ofrece "Subir": ofrece "Vincular a póliza SCTR".</summary>
+    public bool EsSctr { get; init; }
+}
 
 /// <summary>Celda de la matriz (cliente × servicio) para la que el técnico cumple todos los requisitos personales.</summary>
 public record ClienteHabilitadoTecnicoDto(long IdCliente, string RazonSocial, long IdTipoServicio, string? TipoServicio, int NRequisitosPersonal);

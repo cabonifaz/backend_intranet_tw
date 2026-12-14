@@ -44,7 +44,13 @@ public record CargaExcentricidadMovilDto(int Grupo, decimal? Carga, IReadOnlyLis
 /// <summary>Pruebas generales (formato resumido): lo que guardó Ensayos y Calibración. Finalizado = la etapa de ensayos ya se cerró.</summary>
 public record PruebasGeneralesMovilDto(bool Finalizado, string? ErrorCritico, IReadOnlyList<LecturaGeneralMovilDto> Pesaje, IReadOnlyList<CargaExcentricidadMovilDto> Excentricidad);
 
-public record DiagnosticoInformeMovilDto(string? SeveridadGeneral, string? EstadoEquipo, bool RevisionJefatura, bool Precotizacion, bool SegundaVisita, bool AplicaGarantia);
+/// <summary>Diagnóstico final. Texto = análisis de conformidad (Origen "ia" o "manual"); Desactualizado = los datos cambiaron después de generarlo con IA.</summary>
+public record DiagnosticoInformeMovilDto(string? SeveridadGeneral, string? EstadoEquipo, bool RevisionJefatura, bool Precotizacion, bool SegundaVisita, bool AplicaGarantia,
+    string? Texto = null, string? Origen = null, string? Conformidad = null, bool Desactualizado = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? Huella = null);
+
+/// <summary>Resultado de pedir el diagnóstico a la IA. Disponible = false: la IA no respondió y el técnico lo escribe a mano.</summary>
+public record DiagnosticoIaMovilDto(bool Disponible, CabeceraInformeMovilDto? Cabecera);
 
 public record OpcionesInformeMovilDto(
     IReadOnlyList<OpcionInformeMovilDto> TiposEquipo, IReadOnlyList<OpcionInformeMovilDto> Clasificaciones, IReadOnlyList<OpcionInformeMovilDto> Componentes);
@@ -76,7 +82,7 @@ public record GuardarCabeceraInformeMovilDto(
     DatosGuardarInformeMovilDto? Datos, DetalleGuardarInformeMovilDto? Detalle,
     List<RecomendacionGuardarInformeMovilDto>? Recomendaciones, bool? SinRecomendaciones,
     List<FallaGuardarInformeMovilDto>? Fallas, bool? SinFallas,
-    string? ComentarioPruebas, DiagnosticoGuardarInformeMovilDto? Diagnostico);
+    string? ComentarioPruebas, DiagnosticoGuardarInformeMovilDto? Diagnostico, string? DiagnosticoManual = null);
 
 /// <summary>Resultado de guardar la cabecera (la app vuelve a leerla para pintar lo calculado: E, EMP y conformidad).</summary>
 public record ResultadoGuardarCabeceraMovilDto(long IdInforme, DateTime? GuardadaEn, int NFallas, int NRecomendaciones);

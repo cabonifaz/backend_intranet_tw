@@ -372,7 +372,7 @@ public class RevisionTecnicaRepositorio(CadenaConexionBd conexion) : Repositorio
                     Texto(r, "ruta") ?? string.Empty, Texto(r, "ruta_cuadro"), Booleano(r, "es_video")));
             }, ct);
 
-    public Task<RespuestaDto<List<ArchivoBorrableDto>>> DescartarComplementarioAsync(long idComplementario, long idUsuario, CancellationToken ct)
+    public Task<RespuestaDto<ComplementarioDescartadoDto>> DescartarComplementarioAsync(long idComplementario, long idUsuario, CancellationToken ct)
         => EjecutarAsync("SP_DescartarInformeComplementario",
             p =>
             {
@@ -385,7 +385,10 @@ public class RevisionTecnicaRepositorio(CadenaConexionBd conexion) : Repositorio
                 var archivos = new List<ArchivoBorrableDto>();
                 while (await r.ReadAsync(ct))
                     if (Texto(r, "ruta") is { Length: > 0 } ruta) archivos.Add(new ArchivoBorrableDto(ruta, Texto(r, "ruta_cuadro")));
-                return new RespuestaDto<List<ArchivoBorrableDto>>(2, mensaje, archivos);
+                // 3. Informe original (SP desde #4348; con el SP anterior no viene y queda null)
+                long? idInforme = null;
+                if (await r.NextResultAsync(ct) && await r.ReadAsync(ct)) idInforme = EnteroLargoNulo(r, "id_informe");
+                return new RespuestaDto<ComplementarioDescartadoDto>(2, mensaje, new ComplementarioDescartadoDto(archivos, idInforme));
             }, ct);
 
     // ── CRM › Precotizaciones Técnicas ────────────────────────────────────────────────────────

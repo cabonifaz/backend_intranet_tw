@@ -300,6 +300,8 @@ builder.Services.AddScoped<RegistrarLlegadaMovilCasoDeUso>();
 // App Mobile HU-07 — lista de objetivos y selección de equipos
 builder.Services.AddScoped<IObjetivosMovilRepositorio, ObjetivosMovilRepositorio>();
 builder.Services.AddScoped<ObtenerObjetivosMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerHistorialEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<IHistorialEquipoMovilRepositorio, HistorialEquipoMovilRepositorio>();
 builder.Services.AddScoped<BuscarEquipoQrMovilCasoDeUso>();
 builder.Services.AddScoped<CambiarEstadoEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerOpcionesEquipoNuevoMovilCasoDeUso>();
@@ -332,6 +334,7 @@ builder.Services.AddScoped<GuardarCabeceraInformeMovilCasoDeUso>();
 builder.Services.AddScoped<SubirFotoFallaMovilCasoDeUso>();
 builder.Services.AddScoped<ValidarCierreEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarInformeEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<GenerarDiagnosticoIaMovilCasoDeUso>();
 builder.Services.AddScoped<GenerarPreInformeMovilCasoDeUso>();
 builder.Services.AddSingleton<IGeneradorPreInformePdf, GeneradorPreInformePdf>();
 builder.Services.AddScoped<GenerarFormatoCampoMovilCasoDeUso>();
@@ -588,14 +591,23 @@ builder.Services.AddScoped<ObtenerSuministrosCasoDeUso>();
 builder.Services.AddScoped<ObtenerSuministroPorIdCasoDeUso>();
 builder.Services.AddScoped<GuardarSuministroCasoDeUso>();
 builder.Services.AddScoped<ListarTiposServicioBaseCasoDeUso>();   // #4482
+builder.Services.AddScoped<ListarTiposSuministroCasoDeUso>();     // #4482 (14/12) vinculación en el tipo
+builder.Services.AddScoped<GuardarTipoSuministroCasoDeUso>();
+builder.Services.AddScoped<EliminarTipoSuministroCasoDeUso>();
 builder.Services.AddScoped<CambiarEstadoSuministroCasoDeUso>();
 
 // M10 SSOMA (refactor 01/12/2026) — HU-46 Catálogo de requisitos
 builder.Services.AddScoped<ISsomaRepositorio, SsomaRepositorio>();
+builder.Services.AddScoped<ISctrSsomaRepositorio, SctrSsomaRepositorio>();   // #4487 Pólizas SCTR
 builder.Services.AddScoped<MotorValidacionSsoma>();           // Motor de validación automática (fase 5)
 builder.Services.AddScoped<CatalogoRequisitosSsomaCasoDeUso>();
 builder.Services.AddScoped<MatrizSsomaCasoDeUso>();           // HU-47 Matriz Cliente × Servicio
 builder.Services.AddScoped<ExpedientesSsomaCasoDeUso>();      // HU-50 Expediente Técnico · HU-66 Expediente TW
+builder.Services.AddScoped<PolizasSctrCasoDeUso>();           // #4487 Pólizas SCTR (modelo charla)
+
+// #4348 SignalR Mód 7 Expedientes: expedientes de una entidad para expediente.documento_agregado / _eliminado
+builder.Services.AddScoped<IExpedientesEntidadRepositorio, ExpedientesEntidadRepositorio>();
+builder.Services.AddScoped<AvisosExpedienteTiempoReal>();
 builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
 builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo
@@ -773,6 +785,13 @@ if (configuracionGemini.Configurado)
         c.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     });
     // App Mobile HU-27: lectura del total de la boleta al rendir un gasto
+    // Diagnóstico final del informe con análisis de conformidad (App Mobile)
+    builder.Services.AddHttpClient<IRedactorDiagnosticoIa, GeminiRedactorDiagnostico>(c =>
+    {
+        c.BaseAddress = new Uri(configuracionGemini.UrlBase);
+        c.Timeout     = TimeSpan.FromSeconds(configuracionGemini.TimeoutSegundos);
+    });
+
     builder.Services.AddHttpClient<ILectorComprobanteIa, GeminiLectorComprobante>(c =>
     {
         c.BaseAddress = new Uri(configuracionGemini.UrlBase);
@@ -804,6 +823,7 @@ else
     builder.Services.AddSingleton<ILectorInformeFisicoIa, LectorInformeFisicoIaNoConfigurado>();
     builder.Services.AddSingleton<IAsistenteManuales, AsistenteManualesNoConfigurado>();
     builder.Services.AddSingleton<IValidadorAceptacionIa, ValidadorAceptacionIaNoConfigurado>();
+    builder.Services.AddSingleton<IRedactorDiagnosticoIa, RedactorDiagnosticoIaNoConfigurado>();
 }
 
 // App Mobile HU-19: lectura de los PDF oficiales (procedimientos del almacenamiento y manuales por https). El cliente de los manuales NO sigue redirecciones por su cuenta,
@@ -861,6 +881,7 @@ builder.Services.AddScoped<IProgramacionRepositorio, ProgramacionRepositorio>();
 builder.Services.AddScoped<PrepararProgramacionCasoDeUso>();
 builder.Services.AddScoped<BuscarTecnicosProgramacionCasoDeUso>();
 builder.Services.AddScoped<CrearProgramacionCasoDeUso>();
+builder.Services.AddScoped<ProgramarMasivoCasoDeUso>();          // #4489 Programación masiva (reutiliza CrearProgramacion)
 builder.Services.AddScoped<DerivarSsomaProgramacionCasoDeUso>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Detalle de la Programación y confirmación con el cliente (Sprint 5, HU-37) ──

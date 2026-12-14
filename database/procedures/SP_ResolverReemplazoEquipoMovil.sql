@@ -1,7 +1,9 @@
 -- ============================================================
 -- SP_ResolverReemplazoEquipoMovil  (App Mobile — Jefatura aprueba o rechaza el reemplazo de un equipo de la OS · escritura)
 --   Solo el encargado del área de la RQ o la supervisión general (SP_ResolverAprobadorMovil).
---   Al aprobar, el equipo escaneado ocupa el lugar del equipo del objetivo (no se crea un objetivo nuevo). Solo si el objetivo sigue sin iniciar.
+--   Al aprobar, el equipo escaneado ocupa el lugar del equipo del objetivo (no se suma un objetivo), siempre que no esté finalizado ni tenga informe generado.
+--   Si ya tenía trabajo (iniciado, ingreso, fotos, ensayos…) EMPIEZA DE CERO: lo del equipo anterior se da de baja (soft delete) y el objetivo pasa a una fila
+--   nueva "por iniciar", para que nada guardado sin señal en el teléfono con el id anterior caiga en el equipo nuevo.
 --   Rechazar exige un motivo. Se notifica a los técnicos de la OS y queda en la auditoría.
 -- Resultados: 1 mensaje.
 -- ============================================================
@@ -37,6 +39,7 @@ proc: BEGIN
     DECLARE v_id_dest     BIGINT DEFAULT NULL;
     DECLARE v_com         VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aprobar     TINYINT DEFAULT 0;
+    DECLARE v_empezado    TINYINT DEFAULT 0;
     DECLARE v_nuevo       VARCHAR(12)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -116,11 +119,11 @@ proc: BEGIN
         SELECT IF(COUNT(*) > 0, 1, 0) INTO v_vigente
         FROM   os_equipo oe
         WHERE  oe.id = v_id_obj AND oe.id_os = v_id_os AND oe.eliminado_en IS NULL AND oe.id_equipo = v_id_ant
-          AND  IFNULL(oe.estado_ejecucion, 'pendiente') = 'pendiente'
-          AND  NOT EXISTS (SELECT 1 FROM os_equipo_ingreso i WHERE i.id_os_equipo = oe.id);
+          AND  IFNULL(oe.estado_ejecucion, 'pendiente') <> 'ejecutado'
+          AND  NOT EXISTS (SELECT 1 FROM informe_tecnico it WHERE it.id_os = v_id_os AND it.id_equipo = v_id_ant AND it.generado_en IS NOT NULL AND it.eliminado_en IS NULL);
         IF v_vigente = 0 THEN
             ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, 'El objetivo ya se inició o cambió de equipo: ya no se puede reemplazar, rechaza la solicitud.' AS Mensaje;
+            SELECT 1 AS IdTipoMensaje, 'El objetivo ya se finalizó o cambió de equipo: ya no se puede reemplazar, rechaza la solicitud.' AS Mensaje;
             LEAVE proc;
         END IF;
         SELECT IF(COUNT(*) > 0, 1, 0) INTO v_activo
@@ -134,13 +137,40 @@ proc: BEGIN
             LEAVE proc;
         END IF;
 
+        -- ¿El objetivo ya tenía algo registrado con el equipo anterior?
+        SELECT IF(IFNULL(oe.estado_ejecucion, 'pendiente') <> 'pendiente' OR oe.iniciado_utc IS NOT NULL
+                  OR EXISTS (SELECT 1 FROM os_equipo_ingreso i WHERE i.id_os_equipo = oe.id)
+                  OR EXISTS (SELECT 1 FROM informe_tecnico it WHERE it.id_os = v_id_os AND it.id_equipo = v_id_ant AND it.eliminado_en IS NULL)
+                  OR EXISTS (SELECT 1 FROM evidencia_fotografica f WHERE f.id_os = v_id_os AND f.id_equipo = v_id_ant AND f.eliminado_en IS NULL), 1, 0)
+        INTO   v_empezado
+        FROM   os_equipo oe WHERE oe.id = v_id_obj;
+
+        -- Empieza de cero: lo del equipo anterior en esta OS deja de contar (queda en la base, dado de baja)
+        UPDATE informe_tecnico SET eliminado_en = NOW(), eliminado_por = p_id_jefe WHERE id_os = v_id_os AND id_equipo = v_id_ant AND eliminado_en IS NULL;
+        UPDATE evidencia_fotografica SET eliminado_en = NOW(), eliminado_por = p_id_jefe WHERE id_os = v_id_os AND id_equipo = v_id_ant AND eliminado_en IS NULL;
+        UPDATE variable_ambiental SET eliminado_en = NOW(), eliminado_por = p_id_jefe WHERE id_os = v_id_os AND id_equipo = v_id_ant AND eliminado_en IS NULL;
+        UPDATE repuesto_instalado SET eliminado_en = NOW(), eliminado_por = p_id_jefe WHERE id_os = v_id_os AND id_equipo = v_id_ant AND eliminado_en IS NULL;
+        UPDATE os_equipo_observacion SET eliminado_en = NOW() WHERE id_os = v_id_os AND id_equipo = v_id_ant AND eliminado_en IS NULL;
+        UPDATE lectura_informe_fisico_movil SET eliminado_en = NOW() WHERE id_os = v_id_os AND id_equipo = v_id_ant AND eliminado_en IS NULL;
+        UPDATE os_equipo_ingreso SET eliminado_en = NOW() WHERE id_os_equipo = v_id_obj AND eliminado_en IS NULL;
+        DELETE FROM os_equipo_etapa WHERE id_os = v_id_os AND id_equipo = v_id_ant;     -- clave única: si ese equipo volviera, empieza limpio
+        UPDATE ticket_metrologia SET estado = 'cancelado', modificado_en = NOW() WHERE id_os = v_id_os AND id_equipo = v_id_ant AND estado = 'solicitado' AND eliminado_en IS NULL;
+
         SELECT oe.id INTO v_dup FROM os_equipo oe
         WHERE  oe.id_os = v_id_os AND oe.id_equipo = v_id_nuevo AND oe.eliminado_en IS NULL AND oe.id <> v_id_obj LIMIT 1;
         IF v_dup IS NOT NULL THEN
             -- el equipo ya tenía una fila (oculta) en esta OS: se deja visible y el objetivo reemplazado sale de la OS
             UPDATE os_equipo SET ingresado_en_campo = 1 WHERE id = v_dup;
-            UPDATE os_equipo SET eliminado_en = NOW() WHERE id = v_id_obj;
+            UPDATE os_equipo SET eliminado_en = NOW(), eliminado_por = p_id_jefe WHERE id = v_id_obj;
             SET v_id_dest = v_dup;
+        ELSEIF v_empezado = 1 THEN
+            -- Objetivo nuevo en el mismo lugar de la lista, "por iniciar"
+            INSERT INTO os_equipo (id_os, id_equipo, id_tipo_intervencion, orden, ingresado_en_campo, estado_ejecucion, creado_por)
+            SELECT oe.id_os, v_id_nuevo, oe.id_tipo_intervencion, IFNULL(oe.orden, oe.id), 1, 'pendiente', p_id_jefe
+            FROM   os_equipo oe WHERE oe.id = v_id_obj;
+            SET v_id_dest = LAST_INSERT_ID();
+            UPDATE os_concepto_equipo SET id_os_equipo = v_id_dest WHERE id_os_equipo = v_id_obj AND eliminado_en IS NULL;
+            UPDATE os_equipo SET eliminado_en = NOW(), eliminado_por = p_id_jefe WHERE id = v_id_obj;
         ELSE
             UPDATE os_equipo SET id_equipo = v_id_nuevo, ingresado_en_campo = 1 WHERE id = v_id_obj;
             SET v_id_dest = v_id_obj;

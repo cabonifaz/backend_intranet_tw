@@ -14,6 +14,7 @@
 --     aceptar a la fuerza con SP_ForzarEvidenciaMovil (HU-12).
 --   - p_codigo = 'adicional' (fotos adicionales, opcionales): foto extra del servicio, sin tope por equipo; el SP le asigna el número; NO pasa por la IA
 --     (queda 'omitida'), no forma parte de las 9 ni cuenta para "Guardar y volver".
+--   - p_codigo = 'video_adicional': igual que la foto adicional (sin IA, sin tope, numeración propia), pero es un video de hasta 5 s con su cuadro.
 --   - Deja el registro en auditoria_evento.
 -- Resultados: 1 mensaje; 2 (id_evidencia, estado, motivo_rechazo, intento, coincide, numero_rq).
 -- ============================================================
@@ -102,9 +103,9 @@ proc: BEGIN
     SET v_motivo = LEFT(NULLIF(TRIM(IFNULL(p_ia_motivo, '')), ''), 300);
 
     SET p_codigo = LOWER(TRIM(IFNULL(p_codigo, '')));
-    IF p_codigo = 'adicional' THEN
-        -- Fotos adicionales: extras opcionales del servicio. No forman parte de las 9 del panel, no pasan por la IA y no cuentan para "Guardar y volver"
-        SET v_id_tipo = 2, v_medio = 'foto', v_estado = 'omitida', v_json = NULL, v_motivo = NULL;
+    IF p_codigo IN ('adicional', 'video_adicional') THEN
+        -- Fotos y videos adicionales: extras opcionales del servicio. No forman parte de las 9 del panel, no pasan por la IA y no cuentan para "Guardar y volver"
+        SET v_id_tipo = 2, v_medio = IF(p_codigo = 'adicional', 'foto', 'video'), v_estado = 'omitida', v_json = NULL, v_motivo = NULL;
     ELSE
         CALL SP_CatalogoEvidenciasMovil();
         SELECT c.id_tipo, c.medio INTO v_id_tipo, v_medio FROM tmp_cat_evid c WHERE c.codigo = p_codigo;
@@ -117,7 +118,11 @@ proc: BEGIN
     IF v_pagina < 1 OR v_pagina > 10 THEN
         SELECT 1 AS IdTipoMensaje, 'El informe admite hasta 10 hojas.' AS Mensaje; LEAVE proc;
     END IF;
-    IF v_medio = 'video' AND (p_duracion IS NULL OR p_duracion < 2.5 OR p_duracion > 5.5) THEN
+    IF p_codigo = 'video_adicional' THEN
+        IF p_duracion IS NULL OR p_duracion < 0.5 OR p_duracion > 5.5 THEN
+            SELECT 1 AS IdTipoMensaje, 'El video adicional puede durar hasta 5 segundos.' AS Mensaje; LEAVE proc;
+        END IF;
+    ELSEIF v_medio = 'video' AND (p_duracion IS NULL OR p_duracion < 2.5 OR p_duracion > 5.5) THEN
         SELECT 1 AS IdTipoMensaje, 'El microvideo debe durar de 3 a 5 segundos.' AS Mensaje; LEAVE proc;
     END IF;
     IF v_medio = 'qr' THEN
@@ -155,11 +160,11 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Este servicio no tiene informe físico: no se toma la foto del informe.' AS Mensaje; LEAVE proc;
     END IF;
 
-    -- Foto adicional: el SP asigna el número (1, 2, 3…). Son opcionales y NO tienen tope por equipo
-    IF p_codigo = 'adicional' THEN
+    -- Foto o video adicional: el SP asigna el número (1, 2, 3…, cada tipo el suyo). Son opcionales y NO tienen tope por equipo
+    IF p_codigo IN ('adicional', 'video_adicional') THEN
         SELECT IFNULL(MAX(f.pagina), 0) + 1 INTO v_pagina
         FROM   evidencia_fotografica f
-        WHERE  f.id_os = p_id_os AND f.id_equipo = v_id_eq AND f.codigo = 'adicional' AND f.eliminado_en IS NULL;
+        WHERE  f.id_os = p_id_os AND f.id_equipo = v_id_eq AND f.codigo = p_codigo AND f.eliminado_en IS NULL;
     END IF;
 
     SELECT NULLIF(TRIM(ec.num_serie), ''), ec.codigo_tw, NULLIF(ec.codigo_cliente, '') INTO v_serie, v_cod_tw, v_cod_cli
@@ -272,6 +277,7 @@ proc: BEGIN
            CASE WHEN v_medio = 'qr' AND v_estado = 'aprobada' THEN IF(v_vinculado = 1, 'QR leído y vinculado a este equipo.', 'QR del equipo leído.')
                 WHEN v_medio = 'qr' AND v_estado = 'rechazada' THEN 'El QR no corresponde a este equipo.'
                 WHEN p_codigo = 'adicional' THEN 'Foto adicional guardada.'
+                WHEN p_codigo = 'video_adicional' THEN 'Video adicional guardado.'
                 ELSE CASE v_estado WHEN 'aprobada' THEN 'Evidencia guardada y validada por la IA.'
                          WHEN 'omitida'  THEN 'Evidencia guardada (la IA no estuvo disponible para validarla).'
                          ELSE 'La IA rechazó la toma.' END END AS Mensaje;

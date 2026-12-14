@@ -142,7 +142,7 @@ proc: BEGIN
             p_id_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'numero_informe', v_cod));
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('informe_tecnico', v_informe, 'generar_informe', 'borrador', 'pendiente_revision',
-            LEFT(CONCAT('Informe técnico ', v_cod, ' generado desde la app (HU-16) con las 5 etapas conformes; enviado a Revisión Técnica.'), 300),
+            LEFT(CONCAT('Informe técnico ', v_cod, ' generado desde la app con las 5 etapas conformes; enviado a Revisión Técnica.'), 300),
             p_id_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'id_os_equipo', p_id_os_equipo, 'numero_informe', v_cod));
 
     COMMIT;

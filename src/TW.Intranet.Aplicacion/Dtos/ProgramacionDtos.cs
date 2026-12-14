@@ -103,7 +103,11 @@ public record FiltroTecnicosProgramacion(
 /// Bloquea: si su situación bloqueada impide programar.
 /// </summary>
 public record DocumentoSsomaTecnicoDto(
-    string Requisito, string? Estado, string? FechaVencimiento, string Situacion, bool Requerido, bool Bloquea);
+    string Requisito, string? Estado, string? FechaVencimiento, string Situacion, bool Requerido, bool Bloquea)
+{
+    /// <summary>#4487: true = requisito SCTR; si falta, se resuelve vinculando al técnico a una póliza SCTR (no subiendo un documento).</summary>
+    public bool EsSctr { get; init; }
+}
 
 /// <summary>
 /// Técnico del buscador y del panel lateral "Detalle de recurso".
@@ -179,6 +183,44 @@ public record ProgramacionCreadaDto(
     string? HoraInicio,
     string? HoraFin,
     IReadOnlyList<string> Advertencias);
+
+// ══════════════════════ #4489 Programación masiva ══════════════════════
+
+/// <summary>Cuerpo de POST /api/operaciones/programacion/masiva. Mismo cliente + misma sede; de 2 a 20 órdenes.</summary>
+public class ProgramarMasivoDto
+{
+    public DateTime?   FechaEjecucion     { get; set; }
+    public long        IdTecnicoPrincipal { get; set; }
+    /// <summary>Técnicos de apoyo (hasta 9), los mismos para todas las órdenes.</summary>
+    public List<long>? IdsTecnicosApoyo   { get; set; }
+    public string?     Observaciones      { get; set; }
+    public List<ItemProgramarMasivoDto>? Items { get; set; }
+}
+
+/// <summary>Una orden del lote con su horario (HH:mm). IdsEquipos null o vacío = todos los equipos de la orden.</summary>
+public class ItemProgramarMasivoDto
+{
+    public long        IdOs       { get; set; }
+    public string?     HoraInicio { get; set; }
+    public string?     HoraFin    { get; set; }
+    public List<long>? IdsEquipos { get; set; }
+}
+
+/// <summary>Orden del lote validado por SP_ValidarLoteProgramacionMasiva.</summary>
+public record OrdenLoteProgramacionDto(long IdOs, string Numero, string? Tipo, string? Estado, long IdCliente, string? RazonSocial,
+                                       long? IdSede, string? Sede, IReadOnlyList<long> IdsEquipos);
+
+public record ProgramacionMasivaExitosaDto(long IdOs, string NumeroOs, long IdProgramacion, string Codigo, string? HoraInicio, string? HoraFin,
+                                           IReadOnlyList<string> Advertencias);
+
+public record ProgramacionMasivaFallidaDto(long IdOs, string? NumeroOs, string Motivo);
+
+public record ResumenProgramacionMasivaDto(int Total, int Exitosas, int Fallidas);
+
+public record ProgramacionMasivaDto(long IdCliente, string? RazonSocial, long? IdSede, string? Sede,
+                                    IReadOnlyList<ProgramacionMasivaExitosaDto> Exitosas,
+                                    IReadOnlyList<ProgramacionMasivaFallidaDto> Fallidas,
+                                    ResumenProgramacionMasivaDto Resumen);
 
 /// <summary>Cuerpo de POST /api/operaciones/programacion/ordenes/{idOs}/derivar-ssoma.</summary>
 public class DerivarSsomaDto

@@ -8,6 +8,8 @@
 --   p_id_tecnico (técnico asignado: principal o de apoyo) · p_id_sede (sede / planta del cliente)
 --   p_busqueda: N° OS/OM, N° de propuesta, cliente, RUC o técnico (principal o de apoyo)
 --   p_exportar = 1: todas las filas hasta 5000, sin paginar (Exportar XLSX)
+-- estado_ssoma: estado de la OS en M10 (ssoma_validacion_os; null = sin registro). Una emitida que M10 todavía no deja
+--   programar (falta la aceptación del cliente) cae en pendiente_ssoma, no en pendiente_programar, y puede_programar = 0.
 -- Acciones por fila según el estado y el rol: programar (HU-36, prog_gestionar), reprogramar / resolver reprogramación (HU-38,
 --   prog_aprobar_reprogramacion), solicitar reprogramación (HU-38, prog_gestionar sin ser jefe), cancelar (anulación de la
 --   OS/OM ya existente: os_anular y estado emitida, programada o reprogramada) y ver detalle (os_bandeja u os_bandeja_operaciones).
@@ -115,7 +117,8 @@ proc: BEGIN
         t.id_expediente, t.id_cliente, t.razon_social, t.ruc, t.id_sede, t.sede, t.zona,
         t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
-        t.id_tipo_servicio, t.tipo_servicio, t.ssoma_motivo, t.id_programacion, t.codigo_programacion,
+        t.id_tipo_servicio, t.tipo_servicio, t.ssoma_motivo, t.estado_ssoma_os AS estado_ssoma,
+        t.id_programacion, t.codigo_programacion,
         t.fecha_ejecucion,
         TIME_FORMAT(t.hora_inicio, '%H:%i')                                           AS hora_inicio,
         TIME_FORMAT(t.hora_fin, '%H:%i')                                              AS hora_fin,

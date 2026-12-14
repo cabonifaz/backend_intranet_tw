@@ -126,6 +126,8 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
 
                 await r.NextResultAsync(ct);
                 var documentos = new Dictionary<long, List<DocumentoSsomaTecnicoDto>>();
+                // es_sctr (#4487) es opcional: un SP anterior no la trae
+                var conSctr = Enumerable.Range(0, r.FieldCount).Any(i => r.GetName(i) == "es_sctr");
                 while (await r.ReadAsync(ct))
                 {
                     var id = EnteroLargo(r, "id_usuario");
@@ -133,7 +135,8 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                         documentos[id] = lista = [];
                     lista.Add(new DocumentoSsomaTecnicoDto(
                         Texto(r, "requisito") ?? "", Texto(r, "estado"), Fecha(r, "fecha_vencimiento"),
-                        Texto(r, "situacion") ?? "conforme", Booleano(r, "requerido"), Booleano(r, "bloquea")));
+                        Texto(r, "situacion") ?? "conforme", Booleano(r, "requerido"), Booleano(r, "bloquea"))
+                        { EsSctr = conSctr && Booleano(r, "es_sctr") });
                 }
 
                 await r.NextResultAsync(ct);
@@ -187,6 +190,29 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
 
                 return new RespuestaDto<ProgramacionCreadaDto>(2, mensaje,
                     new ProgramacionCreadaDto(idProgramacion, codigo, idOs, numeroOs, estado, fecha, horaInicio, horaFin, advertencias));
+            },
+            ct);
+
+    // ══════════════════════ #4489 Programación masiva: alcance del lote ══════════════════════
+
+    public Task<RespuestaDto<IReadOnlyList<OrdenLoteProgramacionDto>>> ValidarLoteMasivoAsync(IReadOnlyList<long> idsOs, long idUsuario, CancellationToken ct)
+        => EjecutarAsync<IReadOnlyList<OrdenLoteProgramacionDto>>("SP_ValidarLoteProgramacionMasiva",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_ids_os",     JsonSerializer.Serialize(idsOs));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<OrdenLoteProgramacionDto>();
+                while (await r.ReadAsync(ct))
+                {
+                    var equipos = JsonSerializer.Deserialize<List<long>>(Texto(r, "ids_equipos") ?? "[]") ?? [];
+                    lista.Add(new OrdenLoteProgramacionDto(EnteroLargo(r, "id_os"), Texto(r, "numero") ?? "", Texto(r, "tipo"), Texto(r, "estado"),
+                        EnteroLargo(r, "id_cliente"), Texto(r, "razon_social"), EnteroLargoNulo(r, "id_sede"), Texto(r, "sede"), equipos));
+                }
+                return new RespuestaDto<IReadOnlyList<OrdenLoteProgramacionDto>>(2, mensaje, lista);
             },
             ct);
 

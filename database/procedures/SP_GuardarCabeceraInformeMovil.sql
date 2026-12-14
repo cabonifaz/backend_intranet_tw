@@ -7,7 +7,8 @@
 --     "detalle": {"tipoEquipo","celdas":[mV…],"sumatoriaHasta","comparacionHasta","anillosFijacion","checks":["codigo"…]}   → Detalle Serv.
 --     "recomendaciones":[{"titulo","descripcion","prioridad"}] · "sinRecomendaciones":bool
 --     "fallas":[{"clasificacion","severidad","descripcion","fotos":[idEvidencia…],"pruebas":[{"tipo","posicion","carga","indicacion"}]}] · "sinFallas":bool
---     "comentarioPruebas" · "diagnostico":{"severidadGeneral","estadoEquipo","revisionJefatura","precotizacion","segundaVisita","aplicaGarantia"} }
+--     "comentarioPruebas" · "diagnostico":{"severidadGeneral","estadoEquipo","revisionJefatura","precotizacion","segundaVisita","aplicaGarantia"}
+--     "diagnosticoManual": texto del diagnóstico escrito por el técnico cuando la IA no responde (20 a 3000 caracteres) }
 --   Reglas: la OS es del técnico, Hard Stop de llegada y equipo iniciado (SP_ContextoEquipoMovil); el equipo EN EJECUCIÓN y el informe aún sin generar (HU-16).
 --   REGLA DE LA HU-15: cada falla exige una prueba que la justifique (repetibilidad, pesaje o excentricidad) con L e I digitados; el servidor CALCULA E = I − L y el EMP
 --   (SP_EmpEnsayoMovil, el mismo de Ensayos y Calibración) y la conformidad de cada lectura. Las fotos de una falla son capturas ya subidas con SP_RegistrarFotoFallaMovil
@@ -84,6 +85,7 @@ proc: BEGIN
     DECLARE v_cla_nom  VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_com_nom  VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_obs      BIGINT;
+    DECLARE v_diag_man TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_nombre_tec VARCHAR(220) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -175,6 +177,10 @@ proc: BEGIN
     SET v_com    = NULLIF(TRIM(NULLIF(v_com, 'null')), '');
     SET v_sev    = NULLIF(NULLIF(v_sev, 'null'), '');
     SET v_est_eq = NULLIF(NULLIF(v_est_eq, 'null'), '');
+
+    IF JSON_TYPE(JSON_EXTRACT(p_json, '$.diagnosticoManual')) = 'STRING' THEN
+        SET v_diag_man = NULLIF(TRIM(JSON_UNQUOTE(JSON_EXTRACT(p_json, '$.diagnosticoManual'))), '');
+    END IF;
 
     -- ── Secciones en tablas temporales ─────────────────────────────────────────────────────────
     DROP TEMPORARY TABLE IF EXISTS tmp_cab_rec;
@@ -306,6 +312,9 @@ proc: BEGIN
     IF v_err IS NULL AND v_h_com = 1 AND CHAR_LENGTH(IFNULL(v_com, '')) > 500 THEN
         SET v_err = 'El comentario de las pruebas puede tener hasta 500 caracteres.';
     END IF;
+    IF v_err IS NULL AND v_diag_man IS NOT NULL AND (CHAR_LENGTH(v_diag_man) < 20 OR CHAR_LENGTH(v_diag_man) > 3000) THEN
+        SET v_err = 'El diagnóstico escrito debe tener de 20 a 3000 caracteres.';
+    END IF;
     IF v_err IS NOT NULL THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_cab_rec;
@@ -331,6 +340,10 @@ proc: BEGIN
            requiere_precotizacion= IF(v_h_diag = 1, IF(v_t_pre IN ('true', '1'), 1, 0), requiere_precotizacion),
            segunda_visita        = IF(v_h_diag = 1, IF(v_t_seg IN ('true', '1'), 1, 0), segunda_visita),
            aplica_garantia       = IF(v_h_diag = 1, IF(v_t_gar IN ('true', '1'), 1, 0), aplica_garantia),
+           diagnostico_principal   = IF(v_diag_man IS NULL, diagnostico_principal, v_diag_man),
+           diagnostico_origen      = IF(v_diag_man IS NULL, diagnostico_origen, 'manual'),
+           diagnostico_conformidad = IF(v_diag_man IS NULL, diagnostico_conformidad, NULL),
+           diagnostico_huella      = IF(v_diag_man IS NULL, diagnostico_huella, NULL),
            cabecera_guardada_en  = NOW(), modificado_por = p_id_usuario
     WHERE  id_informe = v_informe;
 

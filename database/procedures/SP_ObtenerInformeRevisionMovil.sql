@@ -199,7 +199,10 @@ proc: BEGIN
 
     -- 4 Evidencias (las mismas del detalle de la intranet: sin lecturas del QR ni intentos descartados por retoma)
     SELECT f.id_evidencia,
-           IF(f.es_video = 1, 'Video de encendido', IF(f.codigo = 'adicional', CONCAT('Foto adicional ', f.pagina), IFNULL(tf.String1, 'Evidencia'))) AS etiqueta,
+           CASE WHEN f.codigo = 'video_adicional' THEN CONCAT('Video adicional ', f.pagina)
+                WHEN f.es_video = 1 THEN 'Video de encendido'
+                WHEN f.codigo = 'adicional' THEN CONCAT('Foto adicional ', f.pagina)
+                ELSE IFNULL(tf.String1, 'Evidencia') END AS etiqueta,
            IF(f.override_aprobado = 1, 1, 0)                                         AS forzada,
            f.motivo_forzado                                                          AS motivo_forzada,
            f.es_video,

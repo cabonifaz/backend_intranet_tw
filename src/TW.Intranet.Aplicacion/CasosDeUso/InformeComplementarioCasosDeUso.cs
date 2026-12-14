@@ -49,12 +49,17 @@ internal static class EntradaInformeComplementario
 }
 
 /// <summary>"Generar Informe Complementario": crea el complementario del informe (o devuelve el que ya existe).</summary>
-public class GenerarInformeComplementarioCasoDeUso(IRevisionTecnicaRepositorio repositorio)
+public class GenerarInformeComplementarioCasoDeUso(IRevisionTecnicaRepositorio repositorio, INotificadorTiempoReal notificador)
 {
-    public Task<RespuestaDto<InformeComplementarioCreadoDto>> EjecutarAsync(long idInforme, long idUsuario, CancellationToken ct = default)
-        => idInforme <= 0
-            ? Task.FromResult(new RespuestaDto<InformeComplementarioCreadoDto>(1, "Informe no válido."))
-            : repositorio.CrearComplementarioAsync(idInforme, idUsuario, ct);
+    public async Task<RespuestaDto<InformeComplementarioCreadoDto>> EjecutarAsync(long idInforme, long idUsuario, CancellationToken ct = default)
+    {
+        if (idInforme <= 0) return new(1, "Informe no válido.");
+        var r = await repositorio.CrearComplementarioAsync(idInforme, idUsuario, ct);
+        // Solo si se creó ahora (si ya existía, se devuelve el mismo sin avisar)
+        if (r.IdTipoMensaje == 2 && r.Datos is { Creado: true } c)
+            await notificador.ComplementarioAsync(EventosTiempoReal.ComplementarioCreado, idInforme, c.IdInformeComplementario);
+        return r;
+    }
 }
 
 /// <summary>Detalle del complementario con los datos del original en solo lectura.</summary>
@@ -90,6 +95,8 @@ public class GuardarInformeComplementarioCasoDeUso(IRevisionTecnicaRepositorio r
         var r = await repositorio.GuardarComplementarioAsync(idComplementario, d, idUsuario, ct);
         if (r.IdTipoMensaje == 2 && r.Datos is { PrecotizacionNueva: true, IdPrecotizacion: { } idPc } g)
             await notificador.PrecotizacionRecibidaAsync(new PrecotizacionGuardadaDto(idPc, g.NumeroPrecotizacion ?? "", g.ItemsPrecotizacion, "enviado"), idComplementario);
+        if (r.IdTipoMensaje == 2 && r.Datos is { } guardado)
+            await notificador.ComplementarioAsync(EventosTiempoReal.ComplementarioGuardado, guardado.IdInforme, idComplementario, guardado.IdOs);
         return r;
     }
 }
@@ -160,14 +167,15 @@ public class ActualizarDescripcionFotoInformeComplementarioCasoDeUso(IRevisionTe
 }
 
 /// <summary>Descarta un complementario en borrador (nunca guardado) y borra los archivos que subió el supervisor.</summary>
-public class DescartarInformeComplementarioCasoDeUso(IRevisionTecnicaRepositorio repositorio, IAlmacenArchivos almacen)
+public class DescartarInformeComplementarioCasoDeUso(IRevisionTecnicaRepositorio repositorio, IAlmacenArchivos almacen, INotificadorTiempoReal notificador)
 {
     public async Task<RespuestaDto<object>> EjecutarAsync(long idComplementario, long idUsuario, CancellationToken ct = default)
     {
         if (idComplementario <= 0) return new(1, "Informe complementario no válido.");
         var r = await repositorio.DescartarComplementarioAsync(idComplementario, idUsuario, ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
-        foreach (var a in r.Datos ?? []) await QuitarFotoInformeComplementarioCasoDeUso.BorrarAsync(almacen, a);
+        foreach (var a in r.Datos?.Archivos ?? []) await QuitarFotoInformeComplementarioCasoDeUso.BorrarAsync(almacen, a);
+        await notificador.ComplementarioAsync(EventosTiempoReal.ComplementarioDescartado, r.Datos?.IdInforme, idComplementario);
         return new(2, r.Mensaje);
     }
 }
