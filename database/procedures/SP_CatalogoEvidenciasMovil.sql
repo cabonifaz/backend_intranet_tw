@@ -21,7 +21,7 @@ BEGIN
     INSERT INTO tmp_cat_evid (orden, codigo, nombre, descripcion, obligatoria, medio, id_tipo) VALUES
         (1, 'placa',      'Placa de identificación', 'Especificaciones del equipo', 1, 'foto',  1),
         (2, 'inicial',    'Inicial',                 'Estado inicial del equipo',   1, 'foto',  1),
-        (3, 'encendido',  'Encendido',               'Video del display (HU-13)',   0, 'video', 2),
+        (3, 'encendido',  'Encendido',               'Video del display',   0, 'video', 2),
         (4, 'desmontaje', 'Desmontaje',              'Partes desmontadas',          0, 'foto',  2),
         (5, 'abierto',    'Abierto',                 'Interior del equipo',         0, 'foto',  2),
         (6, 'prueba',     'Prueba',                  'Equipo con pesas patrón',     0, 'foto',  2),
