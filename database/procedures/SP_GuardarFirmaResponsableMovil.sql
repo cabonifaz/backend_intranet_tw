@@ -1,6 +1,6 @@
 -- ============================================================
 -- SP_GuardarFirmaResponsableMovil  (App Mobile HU-17 — "Confirmar firma" / "Cliente ausente" / "Formato físico" / "Editar firma")
--- Registra la firma de UN responsable para TODOS sus informes completos de la OS (una sola firma por responsable y OS; "Editar firma" la reemplaza y la anterior
+-- Registra la firma de un responsable en UN informe (la clave es del informe; la app repite la llamada con el mismo trazo si marcó varios; "Editar firma" la reemplaza y la anterior
 -- queda en auditoria_evento). El estado (responsables, informes completos, plazo) lo arma SP_ArmarFirmasOsMovil, una sola vez.
 --   p_modo = dispositivo : p_trazos (JSON de trazos normalizados, ≤ 30 000 caracteres) y p_hash (SHA-256 en hexadecimal). La regla "firmas iguales entre responsables
 --                          distintos" la aplica el caso de uso .NET (ComparadorFirmas) ANTES de llamar a este SP.
