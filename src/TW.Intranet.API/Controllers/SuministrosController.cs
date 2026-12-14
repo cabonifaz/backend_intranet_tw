@@ -16,7 +16,10 @@ public class SuministrosController(
     ObtenerSuministroPorIdCasoDeUso  obtenerSuministroPorId,
     GuardarSuministroCasoDeUso       guardarSuministro,
     CambiarEstadoSuministroCasoDeUso cambiarEstadoSuministro,
-    ListarTiposServicioBaseCasoDeUso listarTiposServicioBase) : ControllerBase
+    ListarTiposServicioBaseCasoDeUso listarTiposServicioBase,
+    ListarTiposSuministroCasoDeUso   listarTiposSuministro,
+    GuardarTipoSuministroCasoDeUso   guardarTipoSuministro,
+    EliminarTipoSuministroCasoDeUso  eliminarTipoSuministro) : ControllerBase
 {
     private long IdUsuarioActual =>
         long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id)
@@ -50,12 +53,42 @@ public class SuministrosController(
     public async Task<IActionResult> ListarTiposServicioBase(CancellationToken ct = default)
         => Responder(await listarTiposServicioBase.EjecutarAsync(ct));
 
-    /// <summary>Ficha completa del suministro (con tiposServicio: los tipos de servicio base vinculados, #4482).</summary>
+    // ── #4482 (14/12) Tipos de Suministro con sus tipos de servicio base (la vinculación vive en el tipo) ──
+
+    /// <summary>Tipos de suministro con tiposServicio resueltos. ?clase=servicio|equipo|instrumento|pesa (opcional).</summary>
+    [HttpGet("tipos-suministro")]
+    public async Task<IActionResult> ListarTiposSuministro([FromQuery] string? clase, CancellationToken ct = default)
+        => Responder(await listarTiposSuministro.EjecutarAsync(clase, ct));
+
+    /// <summary>Tipos de servicio base de un tipo de suministro (id = Num1 del tipo).</summary>
+    [HttpGet("tipo-suministro/{id:int}/tipos-servicio")]
+    public async Task<IActionResult> TiposServicioDeTipoSuministro(int id, CancellationToken ct = default)
+        => Responder(await listarTiposSuministro.TiposServicioAsync(id, ct), noEncontradoComo404: true);
+
+    /// <summary>Crea un tipo: { label, codigo?, clase, idsTiposServicio: int[] } (clase servicio: al menos uno).</summary>
+    [RequierePermiso("catalogo_suministro")]
+    [HttpPost("tipo-suministro")]
+    public async Task<IActionResult> CrearTipoSuministro([FromBody] CrearTipoSuministroDto dto, CancellationToken ct = default)
+        => Responder(await guardarTipoSuministro.CrearAsync(dto, IdUsuarioActual, ct));
+
+    /// <summary>Edita un tipo: { label?, idsTiposServicio?: int[] } (null u omitido = no tocar).</summary>
+    [RequierePermiso("catalogo_suministro")]
+    [HttpPatch("tipo-suministro/{id:int}")]
+    public async Task<IActionResult> EditarTipoSuministro(int id, [FromBody] EditarTipoSuministroDto dto, CancellationToken ct = default)
+        => Responder(await guardarTipoSuministro.EditarAsync(id, dto, IdUsuarioActual, ct));
+
+    /// <summary>Elimina (borrado lógico) un tipo que ningún suministro vigente usa.</summary>
+    [RequierePermiso("catalogo_suministro")]
+    [HttpDelete("tipo-suministro/{id:int}")]
+    public async Task<IActionResult> EliminarTipoSuministro(int id, CancellationToken ct = default)
+        => Responder(await eliminarTipoSuministro.EjecutarAsync(id, IdUsuarioActual, ct));
+
+    /// <summary>Ficha completa del suministro (con tiposServicio: los que hereda de su tipo de suministro, #4482).</summary>
     [HttpGet("suministros/{id:long}")]
     public async Task<IActionResult> ObtenerSuministroPorId(long id, CancellationToken ct = default)
         => Responder(await obtenerSuministroPorId.EjecutarAsync(id, ct), noEncontradoComo404: true);
 
-    /// <summary>Crea (IdSuministro = 0) o edita un suministro. #4482: idsTiposServicio (solo clase servicio; null = no tocar).</summary>
+    /// <summary>Crea (IdSuministro = 0) o edita un suministro. #4482: los tipos de servicio se heredan del tipo (idsTiposServicio se ignora).</summary>
     [RequierePermiso("suministro_guardar")]
     [HttpPost("suministros")]
     public async Task<IActionResult> GuardarSuministro([FromBody] GuardarSuministroDto dto, CancellationToken ct = default)

@@ -1,5 +1,5 @@
 -- HU-86 — Ficha del suministro (incluye trazabilidad)
--- Resultados: 1 mensaje · 2 ficha · 3 tipos de servicio base vinculados (#4482, migración 140).
+-- Resultados: 1 mensaje · 2 ficha · 3 tipos de servicio base heredados de su tipo (#4482, migración 147).
 DROP PROCEDURE IF EXISTS SP_ObtenerSuministroPorId;
 
 DELIMITER $$
@@ -65,13 +65,15 @@ BEGIN
     LEFT JOIN usuario u ON u.id_usuario = ci.creado_por
     WHERE ci.id_suministro = p_id_suministro;
 
-        -- 3. #4482 Tipos de servicio base vinculados (solo clase servicio; vacío si no tiene)
-        SELECT st.id_tipo_servicio, ts.String1 AS nombre
-        FROM   suministro_tipo_servicio st
-        LEFT JOIN tabla_maestra ts ON ts.Descripcion = 'TIPO_SERVICIO' AND ts.IdEmpresa = 1 AND ts.Num1 = st.id_tipo_servicio
+        -- 3. #4482 Tipos de servicio base que el suministro hereda de su Tipo de Suministro (migración 147; vacío si no tiene)
+        SELECT tt.id_tipo_servicio, ts.String1 AS nombre
+        FROM   suministros s
+        JOIN   tabla_maestra tm ON tm.IdMaestro = 72 AND tm.IdEmpresa = 1 AND tm.String2 = s.tipo AND tm.eliminado_en IS NULL
+        JOIN   tipo_suministro_tipo_servicio tt ON tt.id_tipo_suministro = tm.Num1
+        LEFT JOIN tabla_maestra ts ON ts.Descripcion = 'TIPO_SERVICIO' AND ts.IdEmpresa = 1 AND ts.Num1 = tt.id_tipo_servicio
               AND ts.IdMaestro = (SELECT MAX(x.IdMaestro) FROM tabla_maestra x WHERE x.Descripcion = 'TIPO_SERVICIO' AND x.IdEmpresa = 1)
-        WHERE  st.id_suministro = p_id_suministro
-        ORDER BY st.id_tipo_servicio;
+        WHERE  s.id_suministro = p_id_suministro
+        ORDER BY tt.id_tipo_servicio;
     END IF;
 END$$
 

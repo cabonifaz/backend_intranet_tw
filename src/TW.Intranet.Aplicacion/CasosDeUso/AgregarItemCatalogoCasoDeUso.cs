@@ -67,7 +67,7 @@ public class AgregarItemCatalogoCasoDeUso(ICatalogosRepositorio repositorio)
     }
 
     /// <summary>Misma regla que el front: minúsculas, espacios → "_", sin símbolos ("Rice Lake" → "rice_lake").</summary>
-    private static string GenerarCodigo(string texto)
+    internal static string GenerarCodigo(string texto)
     {
         var sinTildes = new StringBuilder();
         foreach (var c in texto.Normalize(NormalizationForm.FormD))

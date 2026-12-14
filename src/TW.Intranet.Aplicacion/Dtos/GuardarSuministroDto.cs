@@ -33,12 +33,31 @@ public class GuardarSuministroDto
 
     public bool GuardarComoBorrador { get; set; }
 
-    /// <summary>
-    /// #4482 Tipos de servicio base (Num1 del catálogo TIPO_SERVICIO) a los que se amarra el suministro. Solo Clase = "servicio".
-    /// null = no se tocan los vínculos guardados (compatibilidad); [] = sin tipos.
-    /// </summary>
-    public List<int>? IdsTiposServicio { get; set; }
+    // #4482 (14/12): los tipos de servicio base ya no se guardan por suministro: se heredan de su Tipo de Suministro
+    // (POST/PATCH api/maestros/tipo-suministro). Si el front aún envía idsTiposServicio, se ignora.
 }
 
 /// <summary>#4482 Tipo de servicio base del negocio (catálogo TIPO_SERVICIO vigente).</summary>
 public record TipoServicioBaseDto(int IdTipoServicio, string Nombre, string? Codigo = null);
+
+/// <summary>#4482 Tipo de Suministro (TIPO_SUMINISTRO) con los tipos de servicio base que lo componen.</summary>
+public record TipoSuministroDto(int Id, string Codigo, string Nombre, string? Clase, int Suministros,
+    List<TipoServicioBaseDto> TiposServicio);
+
+/// <summary>Body de POST api/maestros/tipo-suministro. Codigo opcional (se arma desde el nombre).</summary>
+public class CrearTipoSuministroDto
+{
+    public string?    Label            { get; set; }
+    public string?    Codigo           { get; set; }
+    /// <summary>servicio | equipo | instrumento | pesa.</summary>
+    public string?    Clase            { get; set; }
+    /// <summary>Num1 del catálogo TIPO_SERVICIO. Clase servicio: al menos uno; otra clase: vacío.</summary>
+    public List<int>? IdsTiposServicio { get; set; }
+}
+
+/// <summary>Body de PATCH api/maestros/tipo-suministro/{id}. null u omitido = no se toca.</summary>
+public class EditarTipoSuministroDto
+{
+    public string?    Label            { get; set; }
+    public List<int>? IdsTiposServicio { get; set; }
+}
