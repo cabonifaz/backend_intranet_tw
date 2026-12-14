@@ -12,10 +12,10 @@
 --   - Si el código no corresponde a ningún equipo del cliente, la app ofrece registrarlo como equipo nuevo (NEW, con foto de la placa).
 --   - p_solo_verificar = 1: hace TODAS las validaciones y devuelve los datos del equipo SIN agregarlo (id_os_equipo = 0): la app los muestra y pide confirmar;
 --     solo con la confirmación vuelve a llamar con p_solo_verificar = 0 y recién entonces el equipo se registra en la OS.
---   - REEMPLAZO (no se crea un objetivo nuevo): el equipo escaneado ocupa el lugar del equipo de un objetivo SIN INICIAR (estado pendiente, visible y sin ingreso registrado):
---     el objetivo indicado (p_id_os_equipo_objetivo, el de la pantalla Selección de equipo) o, sin indicar, el primero de la lista. Así un servicio de 1 objetivo sigue teniendo 1
---     aunque se use otro equipo para hacer el trabajo. El objetivo conserva su id (concepto, ingreso y tiempos) y queda como «agregado desde campo». El equipo reemplazado sale de la OS
---     (sigue en el maestro de equipos) y queda en la auditoría. Si ningún objetivo se puede reemplazar (todos iniciados) se agrega como objetivo nuevo, como antes.
+--   - REEMPLAZO (no se crea un objetivo nuevo): el equipo escaneado ocupa el lugar del equipo de un objetivo; lo decide Jefatura (SP_ResolverReemplazoEquipoMovil).
+--     Con objetivo indicado (p_id_os_equipo_objetivo): cualquiera que no esté finalizado ni tenga informe generado, aunque ya esté iniciado, pausado o con ingreso:
+--     al aprobarse empieza de cero con el equipo nuevo. Sin indicar (ingreso de equipos): solo el primero SIN INICIAR (pendiente y sin ingreso), para no descartar
+--     trabajo sin que el técnico lo elija. Si no hay ninguno se agrega como objetivo nuevo.
 --     Un equipo que está en OTRA orden también se puede agregar: solo se evita repetirlo en la misma OS.
 -- Resultados: 1 mensaje; 2 (id_os_equipo, id_equipo, codigo_tw, marca, modelo, num_serie, codigo_cliente, ubicacion, reemplaza_id_os_equipo, reemplaza_codigo_tw, reemplaza_nombre).
 -- ============================================================
@@ -184,11 +184,20 @@ proc: BEGIN
     ORDER BY pr.id_programacion DESC LIMIT 1;
     SELECT COUNT(*) INTO v_n_prog FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
 
+    -- Con objetivo elegido, el escaneado no puede ser su equipo actual ni el de otro objetivo de la lista
+    IF IFNULL(p_id_os_equipo_objetivo, 0) > 0 AND EXISTS (SELECT 1 FROM os_equipo oe
+               WHERE oe.id_os = p_id_os AND oe.id_equipo = v_id_equipo AND oe.eliminado_en IS NULL
+                 AND (v_n_prog = 0 OR oe.ingresado_en_campo = 1
+                      OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL))) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' ya es un objetivo de esta OS: escanea el equipo que lo va a reemplazar.') AS Mensaje;
+        LEAVE proc;
+    END IF;
+
     -- Si ya pidió cambiar un equipo por este, espera la respuesta (no se duplica la solicitud ni se agrega por otro lado)
     IF EXISTS (SELECT 1 FROM reemplazo_equipo_os r
                JOIN   os_equipo vo ON vo.id = r.id_os_equipo AND vo.eliminado_en IS NULL AND vo.id_equipo = r.id_equipo_anterior
-                           AND IFNULL(vo.estado_ejecucion, 'pendiente') = 'pendiente'
-                           AND NOT EXISTS (SELECT 1 FROM os_equipo_ingreso vi WHERE vi.id_os_equipo = vo.id)
+                           AND IFNULL(vo.estado_ejecucion, 'pendiente') <> 'ejecutado'
                WHERE  r.id_os = p_id_os AND r.id_equipo_nuevo = v_id_equipo AND r.estado = 'pendiente' AND r.eliminado_en IS NULL) THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' ya está en una solicitud de reemplazo pendiente: espera la respuesta de Jefatura.') AS Mensaje;
@@ -200,19 +209,21 @@ proc: BEGIN
     FROM   os_equipo oe
     JOIN   equipo_cliente ec2 ON ec2.id_equipo = oe.id_equipo
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL
-      AND  IFNULL(oe.estado_ejecucion, 'pendiente') = 'pendiente'
+      AND  IFNULL(oe.estado_ejecucion, 'pendiente') <> 'ejecutado'
+      AND  NOT EXISTS (SELECT 1 FROM informe_tecnico it WHERE it.id_os = oe.id_os AND it.id_equipo = oe.id_equipo AND it.generado_en IS NOT NULL AND it.eliminado_en IS NULL)
       AND  oe.id_equipo <> v_id_equipo
       AND  (IFNULL(p_id_os_equipo_objetivo, 0) = 0 OR oe.id = p_id_os_equipo_objetivo)
       AND  (v_n_prog = 0 OR oe.ingresado_en_campo = 1
             OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL))
-      AND  NOT EXISTS (SELECT 1 FROM os_equipo_ingreso i WHERE i.id_os_equipo = oe.id)
+      AND  (IFNULL(p_id_os_equipo_objetivo, 0) > 0
+            OR (IFNULL(oe.estado_ejecucion, 'pendiente') = 'pendiente' AND NOT EXISTS (SELECT 1 FROM os_equipo_ingreso i WHERE i.id_os_equipo = oe.id)))
     ORDER BY EXISTS (SELECT 1 FROM reemplazo_equipo_os r
                      WHERE r.id_os_equipo = oe.id AND r.id_equipo_anterior = oe.id_equipo AND r.estado = 'pendiente' AND r.eliminado_en IS NULL),
              IFNULL(oe.orden, oe.id), oe.id
     LIMIT 1;
     IF IFNULL(p_id_os_equipo_objetivo, 0) > 0 AND v_id_obj IS NULL THEN
         ROLLBACK;
-        SELECT 1 AS IdTipoMensaje, 'Ese objetivo ya se inició o ya tiene su ingreso registrado: no se puede cambiar su equipo.' AS Mensaje;
+        SELECT 1 AS IdTipoMensaje, 'Ese objetivo ya está finalizado o tiene su informe generado: no se puede cambiar su equipo.' AS Mensaje;
         LEAVE proc;
     END IF;
 
