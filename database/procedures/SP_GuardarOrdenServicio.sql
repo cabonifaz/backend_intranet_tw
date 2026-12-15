@@ -17,6 +17,8 @@
 --     programada (OS) y los datos del certificado (OM).
 --   p_importacion (opcional, HU-44): resumen de la importación por Excel aplicada en el formulario
 --     { nombreArchivo, modo (fusionar|reemplazar), conceptos, equipos, relaciones, advertencias } → auditoría.
+-- Regla 14/12 (reunión con el cliente): una OS/OM es de un solo local. Todos los equipos deben ser de la misma sede del
+--   cliente y la orden toma esa sede (sin equipos, la de la propuesta). Con varios locales, una orden por local.
 -- Resultados: 1 mensaje, 2 orden (id_os, numero, tipo, estado).
 DROP PROCEDURE IF EXISTS SP_GuardarOrdenServicio;
 
@@ -71,6 +73,7 @@ proc: BEGIN
     DECLARE v_eq_libres  INT DEFAULT 0;
     DECLARE v_eq_actuales INT DEFAULT 0;
     DECLARE v_eq_tope    INT DEFAULT NULL;
+    DECLARE v_id_sede_eq BIGINT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -362,6 +365,14 @@ proc: BEGIN
                    WHERE NOT EXISTS (SELECT 1 FROM equipo_cliente ec WHERE ec.id_equipo = t.id_equipo
                                        AND ec.id_cliente = v_id_cliente AND ec.SoftDelete = 0)) THEN
         SET v_error = 'Hay equipos que no pertenecen al catálogo del cliente.';
+    ELSEIF (SELECT COUNT(DISTINCT ec.id_sede) FROM tmp_os_g_eq t JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo) > 1 THEN
+        -- Regla 14/12 (reunión con el cliente): una OS/OM es de un solo local. Con equipos de varios locales se emite una
+        -- orden por local (la ficha los devuelve agrupados en equiposPorLocal).
+        SET v_error = CONCAT('Una orden es de un solo local y los equipos elegidos son de ',
+                             (SELECT GROUP_CONCAT(DISTINCT IFNULL(sc.nombre, 'sin local') ORDER BY sc.nombre SEPARATOR ', ')
+                              FROM tmp_os_g_eq t JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo
+                              LEFT JOIN sede_cliente sc ON sc.id_sede = ec.id_sede),
+                             '. Emita una orden por cada local.');
     ELSEIF EXISTS (SELECT 1 FROM tmp_os_g_raw r
                    WHERE NOT EXISTS (SELECT 1 FROM tmp_os_g_conc c
                                      WHERE (r.pos IS NOT NULL AND c.pos = r.pos)
@@ -392,6 +403,10 @@ proc: BEGIN
 
     SELECT CONCAT(nombre, ' ', apellido) INTO v_usuario FROM usuario WHERE id_usuario = p_id_usuario;
 
+    -- Regla 14/12: el local de la orden es el de sus equipos (ya se validó que es uno solo); sin equipos, el de la propuesta
+    SELECT MIN(ec.id_sede) INTO v_id_sede_eq
+    FROM tmp_os_g_eq t JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo;
+
     START TRANSACTION;
 
     -- ── Cabecera ────────────────────────────────────────────────────────────
@@ -405,7 +420,7 @@ proc: BEGIN
                                     confirmacion_cliente, fecha_emision, emitido_por, fecha_creacion, creado_en, creado_por,
                                     id_tipo_servicio)
         SELECT v_numero, v_tipo, FN_ExpedienteDePropuesta(p.id_propuesta), p.id_propuesta, p.id_requerimiento, p.id_cliente,
-               p.id_sede, v_contacto, v_resp, 'emitida', v_desde, v_hasta, v_obs, v_tercero,
+               COALESCE(v_id_sede_eq, p.id_sede), v_contacto, v_resp, 'emitida', v_desde, v_hasta, v_obs, v_tercero,
                v_c_razon, v_c_ruc, v_c_dir, v_c_cont, 0, NOW(), p_id_usuario, NOW(), NOW(), p_id_usuario,
                COALESCE(v_tipo_serv, v_tipo_deriv, 1)  -- front → conceptos (Obs 4) → 1 Mantenimiento Preventivo (workaround demo 03/12)
         FROM propuesta_comercial p WHERE p.id_propuesta = v_id_prop;
@@ -413,6 +428,7 @@ proc: BEGIN
     ELSE
         UPDATE orden_servicio SET
             id_contacto            = v_contacto,
+            id_sede                = COALESCE(v_id_sede_eq, id_sede),
             fecha_programada_desde = v_desde,
             fecha_programada_hasta = v_hasta,
             observaciones          = v_obs,

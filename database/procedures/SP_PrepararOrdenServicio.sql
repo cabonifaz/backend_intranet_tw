@@ -10,6 +10,8 @@
 -- Resultados: 1 mensaje, 2 ficha (cliente, propuesta origen, documento, certificado), 3 contactos del cliente,
 --             4 conceptos (con alcance y si son de la propuesta), 5 equipos (con los conceptos que aplican: ids de
 --             suministro y de os_concepto, si están en otra OS activa y si son de la propuesta).
+-- Regla 14/12 (OS/OM por local): cada equipo trae su id_sede; el back los agrupa en equiposPorLocal y SP_GuardarOrdenServicio
+-- exige que todos los equipos de una orden sean del mismo local.
 DROP PROCEDURE IF EXISTS SP_PrepararOrdenServicio;
 
 DELIMITER $$
@@ -172,7 +174,8 @@ proc: BEGIN
         (SELECT s.fecha_resolucion FROM os_solicitud s WHERE s.id_solicitud = v_id_sol) AS fecha_aprobacion_edicion,
         -- 1. Cliente
         p.id_cliente, c.razon_social, c.ruc,
-        p.id_sede, sc.nombre                                                   AS sede,
+        COALESCE(os.id_sede, p.id_sede)                                        AS id_sede,
+        sc.nombre                                                              AS sede,
         COALESCE(NULLIF(sc.direccion_exacta, ''), NULLIF(c.direccion_fiscal, ''), c.domicilio_fiscal) AS direccion_operaciones,
         COALESCE(os.id_contacto, p.id_contacto)                                AS id_contacto,
         os.id_tipo_servicio                                                    AS id_tipo_servicio_os,
@@ -231,7 +234,7 @@ proc: BEGIN
     FROM propuesta_comercial p
     JOIN cliente c                ON c.id_cliente = p.id_cliente
     LEFT JOIN orden_servicio os   ON os.id_os = v_id_os
-    LEFT JOIN sede_cliente sc     ON sc.id_sede = p.id_sede
+    LEFT JOIN sede_cliente sc     ON sc.id_sede = COALESCE(os.id_sede, p.id_sede)
     LEFT JOIN contacto_cliente ct ON ct.id_contacto = COALESCE(os.id_contacto, p.id_contacto)
     LEFT JOIN usuario ur          ON ur.id_usuario = COALESCE(os.id_responsable_comercial, p.id_responsable, p.id_creador)
     LEFT JOIN usuario uc          ON uc.id_usuario = COALESCE(p.id_responsable, p.id_creador)
@@ -307,7 +310,7 @@ proc: BEGIN
 
     SELECT ec.id_equipo, ec.codigo_tw, ec.num_serie, ec.codigo_cliente,
            ec.clasificacion, COALESCE(tc.String1, ec.clasificacion) AS clasificacion_label,
-           ec.marca, ec.modelo, ec.alcance_maximo, ec.ubicacion_especifica, sc.nombre AS sede,
+           ec.marca, ec.modelo, ec.alcance_maximo, ec.ubicacion_especifica, ec.id_sede, sc.nombre AS sede,
            ec.division_minima, ec.division_verif, ec.clase_exactitud, ec.escala_graduacion, ec.puntos_calibracion,
            ec.valor_nominal, ec.estado AS estado_equipo,
            t.conceptos, t.conceptos_os, t.sugerido, t.estado_ejecucion,

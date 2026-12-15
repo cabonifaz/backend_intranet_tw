@@ -134,6 +134,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
             Alcance            = Texto(r, "alcance_maximo"),
             Ubicacion          = Texto(r, "ubicacion_especifica"),
             Sede               = Texto(r, "sede"),
+            IdSede             = Tiene(r, "id_sede") ? EnteroLargoNulo(r, "id_sede") : null,
             DivisionMinima     = Texto(r, "division_minima"),
             DivisionVerif      = Texto(r, "division_verif"),
             ClaseExactitud     = Texto(r, "clase_exactitud"),
@@ -368,7 +369,15 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     EquiposAplicados = equipos.Where(e => e.ConceptosIdx.Contains(i)).Select(e => e.CodigoTw).ToList(),
                 }).ToList();
 
-                return new RespuestaDto<FichaOrdenServicioDto>(2, mensaje, ficha with { Contactos = contactos, Conceptos = conceptos, Equipos = equipos });
+                // Regla 14/12: una OS/OM por local → los equipos agrupados por sede (en el orden en que aparecen)
+                var porLocal = equipos.GroupBy(e => e.IdSede)
+                    .Select(g => new EquiposLocalOsDto(g.Key, g.First().Sede, g.ToList()))
+                    .ToList();
+
+                return new RespuestaDto<FichaOrdenServicioDto>(2, mensaje, ficha with
+                {
+                    Contactos = contactos, Conceptos = conceptos, Equipos = equipos, EquiposPorLocal = porLocal,
+                });
             },
             ct);
 

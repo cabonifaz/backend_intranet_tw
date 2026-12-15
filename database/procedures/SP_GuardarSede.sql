@@ -5,6 +5,7 @@
 --   Ubicación: van las dos o ninguna; dentro del recuadro de Perú (latitud -18.5..-0.5, longitud -82..-68). Al EDITAR, si no llegan (NULL) se conserva la que había
 --   (el front viejo no las envía y no debe borrarlas); para quitarla, p_quitar_ubicacion = 1.
 -- p_referencia: pistas de llegada ("frente al grifo, portón negro"); antes urbanizacion (migración 116).
+-- p_tipo_instalacion: opcional desde la reunión con el cliente del 14/12 (no lo usan); al editar sin valor se conserva el que había.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarSede;
 
@@ -53,7 +54,7 @@ proc: BEGIN
         ELSE
             UPDATE sede_cliente
             SET nombre           = p_nombre,
-                tipo_instalacion = p_tipo_instalacion,
+                tipo_instalacion = COALESCE(NULLIF(TRIM(p_tipo_instalacion), ''), tipo_instalacion),  -- 14/12: el front ya no lo envía
                 region           = p_region,
                 provincia        = p_provincia,
                 distrito         = p_distrito,

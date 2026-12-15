@@ -117,6 +117,8 @@ public record EquipoOrdenServicioDto
     public string? Alcance            { get; init; }
     public string? Ubicacion          { get; init; }
     public string? Sede               { get; init; }
+    /// <summary>Local (sede del cliente) del equipo. Regla 14/12: una OS/OM es de un solo local.</summary>
+    public long?   IdSede             { get; init; }
     /// <summary>d (resolución).</summary>
     public string? DivisionMinima     { get; init; }
     /// <summary>e (escala de verificación).</summary>
@@ -164,6 +166,9 @@ public record ConceptoOrdenServicioDto
     public List<string> EquiposAplicados { get; init; } = [];
     public bool    General           => EquiposAplicados.Count == 0;
 }
+
+/// <summary>Equipos de la ficha de un mismo local (sede del cliente).</summary>
+public record EquiposLocalOsDto(long? IdSede, string? NombreSede, List<EquipoOrdenServicioDto> Equipos);
 
 public record ContactoClienteOsDto(long IdContacto, string Nombres, string? Cargo, string? Correo, string? Telefono, bool EsPrincipal);
 
@@ -246,6 +251,9 @@ public record FichaOrdenServicioDto
     // 4-5. Conceptos y equipos
     public List<ConceptoOrdenServicioDto> Conceptos { get; init; } = [];
     public List<EquipoOrdenServicioDto>   Equipos   { get; init; } = [];
+    /// <summary>Regla 14/12 (OS/OM por local): los mismos equipos de <see cref="Equipos"/> agrupados por local. Con más de un
+    /// grupo, el front emite una OS/OM por local (al guardar, todos los equipos de una orden deben ser del mismo local).</summary>
+    public List<EquiposLocalOsDto>        EquiposPorLocal { get; init; } = [];
     // 6. Observaciones
     public string?   Observaciones        { get; init; }
     // 7. Certificado (OS y OM desde #4485; obligatorio solo en OM)
