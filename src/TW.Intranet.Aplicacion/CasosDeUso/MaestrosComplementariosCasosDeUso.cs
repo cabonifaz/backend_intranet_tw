@@ -139,7 +139,7 @@ public class SincronizarRequisitosClienteCasoDeUso(IMaestrosComplementariosRepos
 // ── Próximo código de ficha (modo "nuevo") ──────────────────────────────────
 public class ObtenerSiguienteCodigoCasoDeUso(IMaestrosComplementariosRepositorio repositorio)
 {
-    private static readonly string[] Entidades = ["requerimiento", "propuesta", "suministro", "equipo_cliente"];
+    private static readonly string[] Entidades = ["requerimiento", "requerimiento_metrologia", "propuesta", "suministro", "equipo_cliente"];
 
     public Task<RespuestaDto<SiguienteCodigoDto>> EjecutarAsync(string entidad, CancellationToken ct = default)
     {

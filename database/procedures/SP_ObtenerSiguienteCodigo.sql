@@ -1,6 +1,6 @@
 -- Próximo código de una ficha en modo "nuevo" (transversal, reunión 02-oct).
 -- Es REFERENCIAL: el definitivo se asigna al guardar (otro usuario puede guardar antes).
---   p_entidad: requerimiento | propuesta | suministro | equipo_cliente
+--   p_entidad: requerimiento (áreas no auditadas) | requerimiento_metrologia (auditado, 5000+) | propuesta | suministro | equipo_cliente
 DROP PROCEDURE IF EXISTS SP_ObtenerSiguienteCodigo;
 
 DELIMITER $$
@@ -12,8 +12,16 @@ BEGIN
     DECLARE v_codigo VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_n      BIGINT;
 
-    IF p_entidad = 'requerimiento' THEN
-        SELECT IFNULL(MAX(id_requerimiento), 0) + 1 INTO v_n FROM requerimiento;
+    IF p_entidad IN ('requerimiento', 'requerimiento_metrologia') THEN
+        -- #4 reunión 14/12: Metrología (auditado) desde 5000; las demás áreas de 1 a 4999 (mismo cálculo que SP_GuardarRequerimiento)
+        SELECT IF(p_entidad = 'requerimiento_metrologia',
+                  GREATEST(4999, IFNULL(MAX(IF(CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED) >= 5000,
+                                               CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED), NULL)), 0)) + 1,
+                  IFNULL(MAX(IF(CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED) < 5000,
+                                CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED), NULL)), 0) + 1)
+        INTO   v_n
+        FROM   requerimiento
+        WHERE  numero REGEXP '^RQ-[0-9]+-[0-9]{4}$';
         SET v_codigo = CONCAT('RQ-', LPAD(v_n, 4, '0'), '-', YEAR(NOW()));
     ELSEIF p_entidad = 'propuesta' THEN
         SELECT IFNULL(MAX(id_propuesta), 0) + 1 INTO v_n FROM propuesta_comercial;

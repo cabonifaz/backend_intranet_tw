@@ -44,9 +44,11 @@ public class SuministrosController(
         [FromQuery] bool excluirServicios = false,
         [FromQuery] int pagina = 1,
         [FromQuery] int porPagina = 10,
+        [FromQuery] int? idArea = null,
+        [FromQuery] long? idRq = null,
         CancellationToken ct = default)
         => Responder(await obtenerSuministros.EjecutarAsync(
-            busqueda, clase, tipo, estado, soloEnPropuestas, excluirServicios, pagina, porPagina, ct));
+            busqueda, clase, tipo, estado, soloEnPropuestas, excluirServicios, pagina, porPagina, ct, idArea, idRq));
 
     /// <summary>#4482 Los tipos de servicio base (catálogo TIPO_SERVICIO vigente) para el selector múltiple de la ficha (clase servicio).</summary>
     [HttpGet("suministros/tipos-servicio-base")]

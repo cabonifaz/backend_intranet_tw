@@ -2,6 +2,11 @@
 -- Observaciones 31/10: fecha de requerimiento con hora (DATETIME), segundo contacto (p_id_contacto_secundario, del mismo
 -- cliente y distinto del principal), "Proyecto entra al sistema de acreditación" (p_es_acreditacion → es_inacal) y solo
 -- las áreas vigentes del catálogo 64 (Comercial, Servicio Técnico, Metrología).
+-- #4 reunión con el cliente 14/12 (Área a derivar):
+--   · acreditado (es_inacal) lo define el área: Metrología = 1 (auditado), cualquier otra = 0. p_es_acreditacion se ignora
+--     (se conserva el parámetro para no romper al front mientras lo retira).
+--   · correlativo del número RQ-NNNN-AAAA por área: Metrología desde 5000; las demás de 1 a 4999 (continúa la numeración
+--     existente). Si al editar el área cambia de Metrología a otra (o al revés), la RQ toma un número del nuevo rango.
 DROP PROCEDURE IF EXISTS SP_GuardarRequerimiento;
 DELIMITER $$
 CREATE PROCEDURE SP_GuardarRequerimiento(
@@ -37,12 +42,17 @@ BEGIN
     DECLARE v_old_contacto BIGINT;
     DECLARE v_old_sede     BIGINT;
     DECLARE v_estado_actual VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_es_metro     TINYINT DEFAULT 0;
+    DECLARE v_old_metro    TINYINT DEFAULT 0;
+    DECLARE v_corr         INT DEFAULT NULL;
+    DECLARE v_old_numero   VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         GET DIAGNOSTICS CONDITION 1
             @err_msg  = MESSAGE_TEXT,
             @err_code = MYSQL_ERRNO;
+        ROLLBACK;
         SELECT 3 AS IdTipoMensaje,
                CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
     END;
@@ -51,7 +61,10 @@ BEGIN
     FROM usuario WHERE id_usuario = p_id_usuario LIMIT 1;
 
     SET p_id_contacto_secundario = NULLIF(p_id_contacto_secundario, 0);
-    SET p_es_acreditacion = IF(IFNULL(p_es_acreditacion, 0) = 1, 1, 0);
+    -- #4 (14/12): acreditado = área Metrología
+    SELECT IF(COUNT(*) > 0, 1, 0) INTO v_es_metro
+    FROM tabla_maestra WHERE IdMaestro = 64 AND IdEmpresa = 1 AND Num1 = p_id_area AND String2 = 'metrologia';
+    SET p_es_acreditacion = v_es_metro;
 
     IF v_responsable IS NULL THEN
         SELECT 1 AS IdTipoMensaje, 'El usuario ejecutor no existe en el sistema.' AS Mensaje;
@@ -65,6 +78,21 @@ BEGIN
     ELSEIF p_id_contacto_secundario IS NOT NULL AND p_id_contacto_secundario <=> p_id_contacto THEN
         SELECT 1 AS IdTipoMensaje, 'El segundo contacto debe ser distinto del contacto principal.' AS Mensaje;
     ELSEIF p_id_requerimiento = 0 THEN
+        START TRANSACTION;
+        -- Correlativo por área (bloquea las RQ numeradas para que dos altas simultáneas no tomen el mismo número)
+        SELECT IF(v_es_metro = 1,
+                  GREATEST(4999, IFNULL(MAX(IF(CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED) >= 5000,
+                                               CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED), NULL)), 0)) + 1,
+                  IFNULL(MAX(IF(CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED) < 5000,
+                                CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED), NULL)), 0) + 1)
+        INTO   v_corr
+        FROM   requerimiento
+        WHERE  numero REGEXP '^RQ-[0-9]+-[0-9]{4}$'
+        FOR UPDATE;
+        IF v_es_metro = 0 AND v_corr > 4999 THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'Se agotó el correlativo de requerimientos no auditados (1 a 4999). Contacte a TI.' AS Mensaje;
+        ELSE
         INSERT INTO requerimiento (
             numero,
             id_cliente, id_sede, id_contacto, id_contacto_secundario, es_inacal,
@@ -84,10 +112,11 @@ BEGIN
         );
 
         SET v_new_id = LAST_INSERT_ID();
-        SET v_numero = CONCAT('RQ-', LPAD(v_new_id, 4, '0'), '-', YEAR(NOW()));
+        SET v_numero = CONCAT('RQ-', LPAD(v_corr, 4, '0'), '-', YEAR(NOW()));
 
         UPDATE requerimiento SET numero = v_numero
         WHERE id_requerimiento = v_new_id;
+        COMMIT;
 
         INSERT INTO historial_requerimiento (
             id_requerimiento, tipo, tipo_label, icono,
@@ -103,6 +132,7 @@ BEGIN
 
         SELECT 2 AS IdTipoMensaje, 'Requerimiento creado exitosamente.' AS Mensaje;
         SELECT v_new_id AS id_requerimiento;
+        END IF;
 
     ELSE
         SELECT estado INTO v_estado_actual
@@ -121,6 +151,29 @@ BEGIN
                v_old_contacto2, v_old_acred
         FROM   requerimiento
         WHERE  id_requerimiento = p_id_requerimiento AND SoftDelete = 0;
+
+        -- #4 (14/12): si el área cruza entre Metrología y las demás, la RQ toma un número del nuevo rango
+        SELECT IF(COUNT(*) > 0, 1, 0) INTO v_old_metro
+        FROM tabla_maestra WHERE IdMaestro = 64 AND IdEmpresa = 1 AND Num1 = v_old_area AND String2 = 'metrologia';
+
+        START TRANSACTION;
+        IF v_old_metro <> v_es_metro THEN
+            SELECT numero INTO v_old_numero FROM requerimiento WHERE id_requerimiento = p_id_requerimiento;
+            SELECT IF(v_es_metro = 1,
+                      GREATEST(4999, IFNULL(MAX(IF(CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED) >= 5000,
+                                                   CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED), NULL)), 0)) + 1,
+                      IFNULL(MAX(IF(CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED) < 5000,
+                                    CAST(SUBSTRING_INDEX(SUBSTRING(numero, 4), '-', 1) AS UNSIGNED), NULL)), 0) + 1)
+            INTO   v_corr
+            FROM   requerimiento
+            WHERE  numero REGEXP '^RQ-[0-9]+-[0-9]{4}$'
+            FOR UPDATE;
+            SET v_numero = CONCAT('RQ-', LPAD(v_corr, 4, '0'), '-',
+                                  IFNULL(SUBSTRING_INDEX(v_old_numero, '-', -1), YEAR(NOW())));
+            UPDATE requerimiento SET numero = v_numero WHERE id_requerimiento = p_id_requerimiento;
+            SET v_cambios = CONCAT(v_cambios, 'Número: ', IFNULL(v_old_numero, '—'), ' → ', v_numero,
+                                   IF(v_es_metro = 1, ' (auditado). ', ' (no auditado). '));
+        END IF;
 
         UPDATE requerimiento SET
             id_cliente       = p_id_cliente,
@@ -209,6 +262,7 @@ BEGIN
             v_cambios,
             v_responsable, NOW(), NOW(), p_id_usuario
         );
+        COMMIT;
 
         SELECT 2 AS IdTipoMensaje, 'Requerimiento actualizado exitosamente.' AS Mensaje;
         SELECT p_id_requerimiento AS id_requerimiento;
