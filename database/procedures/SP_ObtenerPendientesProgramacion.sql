@@ -1,7 +1,8 @@
 -- HU-35 (Sprint 5) Bandeja de Programación Operativa — tab "Pendientes": programaciones que requieren acción de Operaciones.
 -- Acceso: prog_bandeja (módulo operaciones). Solo lectura.
 -- Sub-estado (ver la cabecera de SP_ArmarBaseProgramacion): pendiente_programar · pendiente_conf_cliente ·
---   pendiente_reprogramacion · pendiente_ssoma.
+--   pendiente_reprogramacion · pendiente_ssoma · pendiente_preasignacion y observada_programacion (flujo 14/12/2026:
+--   Operaciones pre-asigna antes de SSOMA; puede_preasignar habilita la acción, también masiva con SP_PreAsignarOs).
 -- Filtros (todos opcionales; los selects solo traen datos que existen en el sistema):
 --   p_sub_estado: vacío o todos, o uno de los cuatro anteriores
 --   p_tipo: vacío o todos, OS u OM · p_id_cliente · p_id_area (área del requerimiento, catálogo 64)
@@ -74,7 +75,8 @@ proc: BEGIN
     CREATE TEMPORARY TABLE tmp_prog_conteo AS
     SELECT b.*
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_programar', 'pendiente_conf_cliente', 'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
+                       'pendiente_reprogramacion', 'pendiente_ssoma')
       AND (v_tipo IN ('', 'TODOS') OR b.tipo = v_tipo)
       AND (IFNULL(p_id_cliente, 0) = 0 OR b.id_cliente = p_id_cliente)
       AND (IFNULL(p_id_area, 0)    = 0 OR b.id_area    = p_id_area)
@@ -112,8 +114,12 @@ proc: BEGIN
             WHEN 'pendiente_conf_cliente'   THEN 'Pendiente confirmación cliente'
             WHEN 'pendiente_reprogramacion' THEN 'Pendiente de reprogramación'
             WHEN 'pendiente_ssoma'          THEN 'Pendiente SSOMA'
+            WHEN 'pendiente_preasignacion'  THEN 'Pendiente pre-asignación'
+            WHEN 'observada_programacion'   THEN 'Observada por cliente (programación)'
             ELSE t.sub_estado
         END                                                                           AS sub_estado_label,
+        -- Flujo 14/12/2026: pre-asignación (paso 1) y devolución de SSOMA
+        t.id_preasignacion, t.fecha_tentativa, t.tecnicos_tentativos, t.motivo_devolucion_ssoma,
         t.id_expediente, t.id_cliente, t.razon_social, t.ruc, t.id_sede, t.sede, t.zona,
         t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
@@ -137,6 +143,7 @@ proc: BEGIN
         END                                                                           AS viatico_estado,
         -- Acciones según sub-estado y rol
         (v_gestionar = 1 AND t.sub_estado = 'pendiente_programar')                    AS puede_programar,
+        (v_gestionar = 1 AND t.sub_estado = 'pendiente_preasignacion')                AS puede_preasignar,
         (v_aprobar = 1 AND t.estado IN ('programada', 'reprogramada')
          AND t.id_reprogramacion_pendiente IS NULL)                                   AS puede_reprogramar,
         (v_gestionar = 1 AND v_aprobar = 0 AND t.estado IN ('programada', 'reprogramada')
@@ -145,7 +152,8 @@ proc: BEGIN
         (v_anular = 1 AND t.estado IN ('emitida', 'programada', 'reprogramada'))      AS puede_cancelar,
         (v_detalle = 1)                                                               AS puede_ver_detalle
     FROM tmp_prog_lista t
-    ORDER BY FIELD(t.sub_estado, 'pendiente_reprogramacion', 'pendiente_ssoma', 'pendiente_programar', 'pendiente_conf_cliente'),
+    ORDER BY FIELD(t.sub_estado, 'pendiente_reprogramacion', 'observada_programacion', 'pendiente_preasignacion',
+                   'pendiente_ssoma', 'pendiente_programar', 'pendiente_conf_cliente'),
              COALESCE(t.fecha_ejecucion, t.fecha_programada_desde, DATE(t.fecha_emision)),
              t.id_os
     LIMIT v_por_pagina OFFSET v_offset;
@@ -156,14 +164,16 @@ proc: BEGIN
     -- 4. Clientes con pendientes (filtro)
     SELECT DISTINCT b.id_cliente AS id, b.razon_social AS nombre, b.ruc AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_programar', 'pendiente_conf_cliente', 'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
+                       'pendiente_reprogramacion', 'pendiente_ssoma')
       AND b.id_cliente IS NOT NULL AND b.razon_social IS NOT NULL
     ORDER BY nombre;
 
     -- 5. Áreas del requerimiento de los servicios pendientes (filtro)
     SELECT DISTINCT b.id_area AS id, b.area AS nombre, NULL AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_programar', 'pendiente_conf_cliente', 'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
+                       'pendiente_reprogramacion', 'pendiente_ssoma')
       AND b.id_area IS NOT NULL AND b.area IS NOT NULL
     ORDER BY nombre;
 
@@ -175,14 +185,16 @@ proc: BEGIN
     -- 7. Sedes / plantas de los clientes con pendientes (filtro; el código es el cliente)
     SELECT DISTINCT b.id_sede AS id, b.sede AS nombre, b.razon_social AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_programar', 'pendiente_conf_cliente', 'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
+                       'pendiente_reprogramacion', 'pendiente_ssoma')
       AND b.id_sede IS NOT NULL AND b.sede IS NOT NULL
     ORDER BY nombre;
 
     -- 8. Zonas (región de la sede del cliente) de los servicios pendientes (filtro)
     SELECT DISTINCT NULL AS id, b.zona AS nombre, b.zona AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_programar', 'pendiente_conf_cliente', 'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
+                       'pendiente_reprogramacion', 'pendiente_ssoma')
       AND b.zona IS NOT NULL
     ORDER BY nombre;
 
@@ -191,7 +203,9 @@ proc: BEGIN
         IFNULL(SUM(t.sub_estado = 'pendiente_programar'), 0)      AS pendiente_programar,
         IFNULL(SUM(t.sub_estado = 'pendiente_conf_cliente'), 0)   AS pendiente_conf_cliente,
         IFNULL(SUM(t.sub_estado = 'pendiente_reprogramacion'), 0) AS pendiente_reprogramacion,
-        IFNULL(SUM(t.sub_estado = 'pendiente_ssoma'), 0)          AS pendiente_ssoma
+        IFNULL(SUM(t.sub_estado = 'pendiente_ssoma'), 0)          AS pendiente_ssoma,
+        IFNULL(SUM(t.sub_estado = 'pendiente_preasignacion'), 0)  AS pendiente_preasignacion,
+        IFNULL(SUM(t.sub_estado = 'observada_programacion'), 0)   AS observada_programacion
     FROM tmp_prog_conteo t;
 
     CALL SP_LimpiarBaseProgramacion();

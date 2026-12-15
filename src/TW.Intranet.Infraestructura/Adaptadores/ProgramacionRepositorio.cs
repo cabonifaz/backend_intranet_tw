@@ -152,6 +152,32 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
             },
             ct);
 
+    // ══════════════════════ Flujo 14/12/2026: pre-asignación (paso 1) ══════════════════════
+
+    public Task<RespuestaDto<IReadOnlyList<PreasignacionOsDto>>> PreAsignarAsync(NuevaPreasignacion n, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_PreAsignarOs",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",           idUsuario);
+                p.AddWithValue("p_ids_os",               JsonSerializer.Serialize(n.IdsOs));
+                p.AddWithValue("p_fecha",                n.Fecha.Date);
+                p.AddWithValue("p_hora_inicio",          (object?)n.HoraInicio ?? DBNull.Value);
+                p.AddWithValue("p_hora_fin",             (object?)n.HoraFin ?? DBNull.Value);
+                p.AddWithValue("p_id_tecnico_principal", n.IdTecnicoPrincipal);
+                p.AddWithValue("p_ids_apoyo",            JsonSerializer.Serialize(n.IdsApoyo));
+                p.AddWithValue("p_observaciones",        Valor(n.Observaciones));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var lista = new List<PreasignacionOsDto>();
+                while (await r.ReadAsync(ct))
+                    lista.Add(new PreasignacionOsDto(EnteroLargo(r, "id_os"), Texto(r, "numero"),
+                                                     EnteroLargoNulo(r, "id_preasignacion"), Texto(r, "estado_ssoma")));
+                return new RespuestaDto<IReadOnlyList<PreasignacionOsDto>>(2, mensaje, lista);
+            },
+            ct);
+
     // ══════════════════════ Crear la programación ══════════════════════
 
     public Task<RespuestaDto<ProgramacionCreadaDto>> CrearAsync(NuevaProgramacion n, long idUsuario, CancellationToken ct)

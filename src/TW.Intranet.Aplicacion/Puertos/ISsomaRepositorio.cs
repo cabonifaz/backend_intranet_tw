@@ -41,6 +41,9 @@ public interface ISsomaRepositorio
 
     // Motor de validación (alcance: os · celda · cliente · requisito · todas)
     Task<RespuestaDto<CambioEstadoSsomaDto>> IniciarValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
+
+    /// <summary>Flujo 14/12/2026: SSOMA devuelve la OS a Operaciones para reasignar técnicos (vuelve al paso 1).</summary>
+    Task<RespuestaDto<DevolucionOperacionesSsomaDto>> DevolverOperacionesAsync(long idOs, string motivo, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<RevalidacionSsomaDto>> RevalidarAsync(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
 

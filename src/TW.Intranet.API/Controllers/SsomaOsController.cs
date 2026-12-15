@@ -18,7 +18,7 @@ namespace TW.Intranet.API.Controllers;
 [Route("api/ssoma")]
 [Authorize]
 public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion, FlujoClienteSsomaCasoDeUso flujo,
-                               SeguimientoSsomaCasoDeUso seguimiento) : ControllerBase
+                               SeguimientoSsomaCasoDeUso seguimiento, DevolverPreasignacionSsomaCasoDeUso devolverOperaciones) : ControllerBase
 {
     private const long LimiteSubida = ExpedientesSsomaCasoDeUso.TamanoMaximoBytes + 1024 * 1024;
 
@@ -144,6 +144,17 @@ public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeU
     [HttpPost("os/{idOs:long}/asignar-usuario")]
     public async Task<IActionResult> AsignarUsuario(long idOs, [FromBody] AsignarUsuarioSsomaDto? d, CancellationToken ct = default)
         => Responder(await operacion.AsignarUsuarioAsync(idOs, d, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// Flujo 14/12/2026: SSOMA devuelve la OS a Operaciones para reasignar técnicos (un técnico pre-asignado no puede habilitarse).
+    /// La OS sale de SSOMA y vuelve al paso 1 de M8 (sub-estado pendiente_preasignacion, con el motivo). No aplica si el cliente
+    /// ya aceptó. Body: { motivo } (10 a 500 caracteres).
+    /// </summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [RequestSizeLimit(8 * 1024)]
+    [HttpPost("os/{idOs:long}/devolver-operaciones")]
+    public async Task<IActionResult> DevolverOperaciones(long idOs, [FromBody] DevolverOperacionesSsomaDto? d, CancellationToken ct = default)
+        => Responder(await devolverOperaciones.EjecutarAsync(idOs, d, IdUsuarioActual, ct));
 
     /// <summary>Completa o corrige el tipo de servicio de la OS (órdenes emitidas sin él). Body: { idTipoServicio }. Re-valida la OS.</summary>
     [RequierePermiso("ssoma_os_gestionar")]

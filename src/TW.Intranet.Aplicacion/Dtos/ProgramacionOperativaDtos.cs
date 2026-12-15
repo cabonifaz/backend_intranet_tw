@@ -5,7 +5,8 @@ namespace TW.Intranet.Aplicacion.Dtos;
 /// <summary>Filtros de las listas Pendientes y Programados (query string).</summary>
 public class FiltrosProgramacionDto
 {
-    /// <summary>Pendientes: todos (defecto), pendiente_programar, pendiente_conf_cliente, pendiente_reprogramacion o pendiente_ssoma.</summary>
+    /// <summary>Pendientes: todos (defecto), pendiente_preasignacion, pendiente_ssoma, pendiente_programar, pendiente_conf_cliente,
+    /// observada_programacion o pendiente_reprogramacion.</summary>
     public string?   SubEstado { get; set; }
     /// <summary>Programados: todos (defecto), hoy, esta_semana, proxima_semana o personalizado (usa FechaDesde / FechaHasta).</summary>
     public string?   Rango     { get; set; }
@@ -45,7 +46,10 @@ public record TarjetasProgramacionDto(
     int ConConflicto,
     int TecnicosDisponibles,
     int PlantillaTecnicos,
-    int FinalizadosHoy = 0);
+    int FinalizadosHoy = 0,
+    // Flujo 14/12/2026 (Operaciones antes de SSOMA): incluidos en TotalPendientes
+    int PendientesPreasignacion = 0,
+    int ObservadasProgramacion = 0);
 
 /// <summary>
 /// Bloque del calendario semanal: un servicio de una persona asignada. Rol: principal o apoyo (una orden con personal de
@@ -124,7 +128,8 @@ public class ItemProgramacionDto
     public string    Numero                  { get; init; } = "";
     public string    Estado                  { get; init; } = "";
     public string    EstadoLabel             { get; init; } = "";
-    /// <summary>pendiente_programar, pendiente_conf_cliente, pendiente_reprogramacion, pendiente_ssoma o programado.</summary>
+    /// <summary>pendiente_preasignacion (paso 1), pendiente_ssoma, pendiente_programar (paso 2), pendiente_conf_cliente,
+    /// observada_programacion, pendiente_reprogramacion o programado.</summary>
     public string    SubEstado               { get; init; } = "";
     public string    SubEstadoLabel          { get; init; } = "";
     public long?     IdExpediente            { get; init; }
@@ -156,6 +161,13 @@ public class ItemProgramacionDto
     /// null = sin registro. Una emitida que SSOMA aún no deja programar viene con SubEstado pendiente_ssoma.
     /// </summary>
     public string?   EstadoSsoma             { get; init; }
+    // Flujo 14/12/2026 (Operaciones antes de SSOMA): pre-asignación vigente y, si SSOMA la devolvió, el motivo
+    public long?     IdPreasignacion         { get; init; }
+    public string?   FechaTentativa          { get; init; }
+    /// <summary>Técnicos tentativos (principal primero), separados por coma.</summary>
+    public string?   TecnicosTentativos      { get; init; }
+    /// <summary>Motivo con el que SSOMA devolvió la orden para reasignar técnicos (null = no fue devuelta).</summary>
+    public string?   MotivoDevolucionSsoma   { get; init; }
     /// <summary>Código de la programación vigente (PRG-AAAA-NNNN); null si la OS aún no se programó.</summary>
     public long?     IdProgramacion          { get; init; }
     public string?   CodigoProgramacion      { get; init; }
@@ -182,7 +194,9 @@ public class ItemProgramacionDto
     // Cancelar: anulación de la OS/OM (POST api/crm/ordenes-servicio/{idOs}/anular, permiso os_anular).
     // Ver detalle: GET api/crm/ordenes-servicio/{idOs}.
     public bool      PuedeProgramar                { get; init; }
-    public bool      PuedeReprogramar              { get; init; }
+    /// <summary>Paso 1: pre-asignar técnicos y fecha tentativa (POST api/operaciones/programacion/preasignar).</summary>
+    public bool      PuedePreasignar               { get; init; }
+    public bool      PuedeReprogramar             { get; init; }
     public bool      PuedeSolicitarReprogramacion  { get; init; }
     public bool      PuedeResolverReprogramacion   { get; init; }
     public bool      PuedeCancelar                 { get; init; }
@@ -191,9 +205,11 @@ public class ItemProgramacionDto
 }
 
 /// <summary>Cantidad de pendientes por sub-estado con los demás filtros aplicados (chips del filtro Sub-estado).</summary>
-public record ConteoSubEstadosDto(int PendienteProgramar, int PendienteConfCliente, int PendienteReprogramacion, int PendienteSsoma)
+public record ConteoSubEstadosDto(int PendienteProgramar, int PendienteConfCliente, int PendienteReprogramacion, int PendienteSsoma,
+                                  int PendientePreasignacion = 0, int ObservadaProgramacion = 0)
 {
-    public int Total => PendienteProgramar + PendienteConfCliente + PendienteReprogramacion + PendienteSsoma;
+    public int Total => PendienteProgramar + PendienteConfCliente + PendienteReprogramacion + PendienteSsoma
+                        + PendientePreasignacion + ObservadaProgramacion;
 }
 
 /// <summary>

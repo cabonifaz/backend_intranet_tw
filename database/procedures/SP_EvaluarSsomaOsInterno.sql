@@ -3,7 +3,9 @@
 -- Evalúa una OS/OM que ya tiene registro en ssoma_validacion_os y aplica la transición automática. No devuelve result sets
 -- (se llama con CALL desde SP_IniciarSsomaOs y SP_RevalidarSsoma); el resultado sale por los parámetros OUT.
 -- Secciones (sobre la celda configurada cliente × tipo de servicio de la OS; sin celda configurada → sin_matriz, nada se cumple):
---   · Personal: al menos un técnico activo con documento NO vencido de cada requisito personal activo de la celda.
+--   · Personal: con pre-asignación vigente (flujo Operaciones antes de SSOMA, 14/12/2026), TODOS los técnicos tentativos con
+--               documento NO vencido de cada requisito personal activo de la celda (n_tecnicos_habilitados = los que cumplen).
+--               Sin pre-asignación (órdenes anteriores): al menos un técnico activo que cumpla.
 --   · Proyecto: homologación no vencida del cliente + servicio, o un documento de proyecto vigente y no observado
 --               por cada requisito de proyecto activo de la celda.
 --   · Empresa:  documento TW no vencido de cada requisito de empresa activo de la celda.
@@ -39,6 +41,8 @@ proc: BEGIN
     DECLARE v_e_ok       TINYINT DEFAULT 0;
     DECLARE v_cumple     TINYINT DEFAULT 0;
     DECLARE v_tipo_ev    VARCHAR(40);
+    DECLARE v_id_pre     BIGINT DEFAULT NULL;
+    DECLARE v_n_pre      INT DEFAULT 0;
 
     SET p_alerta = 0;
 
@@ -52,12 +56,19 @@ proc: BEGIN
     FROM   ssoma_celda_matriz WHERE id_cliente = v_cli AND id_tipo_servicio = v_ts;
 
     IF v_config = 1 THEN
-        -- Personal
+        -- Personal. Con pre-asignación vigente (flujo 14/12): se validan SOLO los técnicos tentativos y deben cumplir TODOS.
+        -- Sin pre-asignación (órdenes anteriores al flujo): al menos un técnico de la plantilla que cumpla.
+        SELECT MAX(id_preasignacion) INTO v_id_pre
+        FROM   os_preasignacion WHERE id_os = p_id_os AND estado = 'vigente' AND eliminado_en IS NULL;
+
         SELECT COUNT(*) INTO v_n_tec
         FROM   usuario u
         WHERE  u.eliminado_en IS NULL AND u.estado = 'activo'
           AND  u.area IN ('servicio_tecnico', 'metrologia')
           AND  (u.cargo IS NULL OR (u.cargo NOT LIKE 'jefe\_%' AND u.cargo NOT LIKE 'asistente\_%'))
+          AND  (v_id_pre IS NULL
+                OR EXISTS (SELECT 1 FROM os_preasignacion_tecnico pt
+                           WHERE pt.id_preasignacion = v_id_pre AND pt.id_usuario = u.id_usuario AND pt.eliminado_en IS NULL))
           AND  NOT EXISTS (
                    SELECT 1
                    FROM   ssoma_celda_matriz_requisito cr
@@ -65,7 +76,13 @@ proc: BEGIN
                    LEFT JOIN ssoma_doc_tecnico d ON d.id_tecnico = u.id_usuario AND d.id_requisito = r.id_requisito
                    WHERE  cr.id_celda = v_id_celda
                      AND  (d.id_doc IS NULL OR d.fecha_vencimiento < CURDATE()));
-        SET v_p_ok = IF(v_n_tec > 0, 1, 0);
+
+        IF v_id_pre IS NULL THEN
+            SET v_p_ok = IF(v_n_tec > 0, 1, 0);
+        ELSE
+            SELECT COUNT(*) INTO v_n_pre FROM os_preasignacion_tecnico WHERE id_preasignacion = v_id_pre AND eliminado_en IS NULL;
+            SET v_p_ok = IF(v_n_pre > 0 AND v_n_tec = v_n_pre, 1, 0);
+        END IF;
 
         -- Proyecto
         SELECT MAX(id_homologacion) INTO v_id_hom

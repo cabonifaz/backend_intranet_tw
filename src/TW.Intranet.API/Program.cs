@@ -882,6 +882,8 @@ builder.Services.AddScoped<PrepararProgramacionCasoDeUso>();
 builder.Services.AddScoped<BuscarTecnicosProgramacionCasoDeUso>();
 builder.Services.AddScoped<CrearProgramacionCasoDeUso>();
 builder.Services.AddScoped<ProgramarMasivoCasoDeUso>();          // #4489 Programación masiva (reutiliza CrearProgramacion)
+builder.Services.AddScoped<PreAsignarOsCasoDeUso>();             // Flujo 14/12: paso 1 de M8 (pre-asignación individual y masiva)
+builder.Services.AddScoped<DevolverPreasignacionSsomaCasoDeUso>(); // Flujo 14/12: SSOMA devuelve la OS a Operaciones
 builder.Services.AddScoped<DerivarSsomaProgramacionCasoDeUso>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Detalle de la Programación y confirmación con el cliente (Sprint 5, HU-37) ──

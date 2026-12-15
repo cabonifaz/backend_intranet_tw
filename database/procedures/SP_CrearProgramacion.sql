@@ -20,6 +20,8 @@
 --     La evaluación se hace antes de abrir la transacción (solo lee y usa tablas temporales).
 --   Sin funciones almacenadas: crearlas exige el privilegio SUPER cuando el registro binario está activo.
 --   · la OC no es una validación: se puede programar con o sin OC
+--   · flujo 14/12/2026 (Operaciones antes de SSOMA): si la OS tiene pre-asignación vigente, todos los técnicos deben ser de
+--     los pre-asignados (los que SSOMA habilitó y el cliente aceptó); la fecha exacta sí puede ser otra que la tentativa
 -- Resultados: 1 mensaje, 2 programación creada, 3 advertencias (texto).
 DROP PROCEDURE IF EXISTS SP_CrearProgramacion;
 
@@ -52,6 +54,7 @@ proc: BEGIN
     DECLARE v_ids_bloqueo JSON;
     DECLARE v_i          INT          DEFAULT 0;
     DECLARE v_bloqueado  BIGINT       DEFAULT NULL;
+    DECLARE v_id_pre     BIGINT       DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -241,6 +244,30 @@ proc: BEGIN
                       IFNULL((SELECT REPLACE(estado_ssoma, '_', ' ') FROM ssoma_validacion_os WHERE id_os = p_id_os), 'sin registro'),
                       '). No se puede programar.') AS Mensaje;
         LEAVE proc;
+    END IF;
+
+    -- Flujo 14/12/2026 (paso 2 de M8): con pre-asignación, solo los técnicos tentativos que SSOMA habilitó y el cliente aceptó.
+    -- Cambiar técnicos exige que SSOMA devuelva la OS a Operaciones y se pre-asigne de nuevo.
+    SELECT MAX(id_preasignacion) INTO v_id_pre
+    FROM os_preasignacion WHERE id_os = p_id_os AND estado = 'vigente' AND eliminado_en IS NULL;
+    IF v_id_pre IS NOT NULL THEN
+        SET v_texto = NULL;
+        SELECT GROUP_CONCAT(TRIM(CONCAT(u.nombre, ' ', u.apellido)) ORDER BY u.nombre SEPARATOR ', ') INTO v_texto
+        FROM tmp_prg_tec t
+        JOIN usuario u ON u.id_usuario = t.id_usuario
+        WHERE NOT EXISTS (SELECT 1 FROM os_preasignacion_tecnico pt
+                          WHERE pt.id_preasignacion = v_id_pre AND pt.id_usuario = t.id_usuario AND pt.eliminado_en IS NULL);
+        IF v_texto IS NOT NULL THEN
+            ROLLBACK;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+            CALL SP_LimpiarSsomaProgramacion();
+            SELECT 1 AS IdTipoMensaje,
+                   CONCAT('Solo se programa con los técnicos pre-asignados que SSOMA habilitó. No fueron pre-asignados: ', v_texto,
+                          '. Para cambiarlos, SSOMA debe devolver la orden a Operaciones.') AS Mensaje;
+            LEAVE proc;
+        END IF;
     END IF;
 
     SET v_codigo = NULL;

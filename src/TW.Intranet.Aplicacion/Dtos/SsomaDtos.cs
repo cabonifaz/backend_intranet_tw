@@ -181,7 +181,9 @@ public record FilaBandejaSsomaDto(long IdOs, string? Numero, string? Tipo, strin
                                   long? IdTipoServicio, string? TipoServicio, string EstadoSsoma, bool SinMatriz, bool PersonalOk,
                                   bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados, bool ConHomologacion,
                                   long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? EstadoDesde, int DiasEnEstado,
-                                  int RequisitosFaltantes);
+                                  int RequisitosFaltantes,
+                                  // Flujo 14/12/2026: pre-asignación de Operaciones (técnicos tentativos que SSOMA habilita)
+                                  string? FechaTentativa = null, string? TecnicosTentativos = null);
 
 public record BandejaSsomaDto(KpisBandejaSsomaDto Kpis, int Total, int Pagina, int Tamano, IReadOnlyList<FilaBandejaSsomaDto> Filas);
 
@@ -190,7 +192,10 @@ public record CabeceraFichaSsomaDto(long IdOs, string? Numero, string? Tipo, str
                                     long? IdSede, string? Sede, long? IdTipoServicio, string? TipoServicio, bool TieneValidacion,
                                     string? EstadoSsoma, bool SinMatriz, bool PersonalOk, bool ProyectoOk, bool EmpresaOk, int TecnicosHabilitados,
                                     long? IdHomologacion, string? HomologacionVence, string? HomologacionArchivo,
-                                    long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? ValidadoEn, DateTime? EstadoDesde);
+                                    long? IdUsuarioAsignado, string? UsuarioAsignado, DateTime? ValidadoEn, DateTime? EstadoDesde,
+                                    // Flujo 14/12/2026: pre-asignación vigente de Operaciones (null = sin pre-asignación)
+                                    long? IdPreasignacion = null, string? FechaTentativa = null, string? HoraInicioTentativa = null,
+                                    string? HoraFinTentativa = null, string? ObservacionesPreasignacion = null, string? PreasignadoPor = null);
 
 /// <summary>
 /// Requisito de la celda con su cumplimiento. Estado: personal → cumple · sin_tecnicos; proyecto → cubierto_homologacion · cargado · observado · faltante;
@@ -200,7 +205,10 @@ public record RequisitoFichaSsomaDto(long IdRequisito, string Nombre, string Tip
                                      string Estado, int? NTecnicos, long? IdDoc, string? NombreArchivo, string? FechaVencimiento,
                                      DateTime? SubidoEn, string? ComentarioObservacion, string? FechaObservacion);
 
-public record TecnicoHabilitadoSsomaDto(long IdTecnico, string Nombre, string? Cargo, string? Area);
+/// <summary>Técnico de la ficha. Con pre-asignación (14/12/2026): Tentativo = true, Rol principal/apoyo y Cumple indica si tiene
+/// todos los requisitos personales de la celda (si no, SSOMA puede devolver la OS a Operaciones).</summary>
+public record TecnicoHabilitadoSsomaDto(long IdTecnico, string Nombre, string? Cargo, string? Area,
+                                        string? Rol = null, bool Tentativo = false, bool Cumple = true);
 
 /// <summary>Evento de la línea de tiempo. Payload: JSON con el contexto del evento.</summary>
 public record EventoSsomaDto(long IdEvento, string Tipo, long? IdUsuario, string? Usuario, DateTime RegistradoEn, string? Payload);

@@ -12,6 +12,7 @@
 -- Reglas de la edición directa: las mismas de SP_CrearProgramacion (fecha desde hoy, horas, técnicos programables, equipos de la OS,
 --   sin cruces de horario, SSOMA conforme). Concurrencia: se bloquea primero a los técnicos (en orden de id), luego la OS y luego la
 --   programación (mismo orden que SP_CrearProgramacion y SP_AnularOrdenServicio).
+-- Flujo 14/12/2026: si la OS tiene pre-asignación vigente, los técnicos (principal y apoyo) deben ser de los pre-asignados.
 -- Resultados: 1 mensaje, 2 resultado (modo directa | solicitud).
 DROP PROCEDURE IF EXISTS SP_ReprogramarProgramacion;
 
@@ -140,6 +141,27 @@ proc: BEGIN
                               (SELECT DISTINCT jt.id FROM JSON_TABLE(p_ids_equipos, '$[*]' COLUMNS (id BIGINT PATH '$')) jt
                                WHERE jt.id IS NOT NULL AND jt.id > 0) x);
         SET v_equipos_json = IFNULL(v_equipos_json, JSON_ARRAY());
+    END IF;
+
+    -- ── Flujo 14/12/2026: con pre-asignación vigente los técnicos siguen siendo los que SSOMA habilitó (el cliente observa
+    --    la fecha; cambiar técnicos exige que SSOMA devuelva la OS a Operaciones) ──
+    IF EXISTS (SELECT 1 FROM os_preasignacion pa WHERE pa.id_os = v_id_os AND pa.estado = 'vigente' AND pa.eliminado_en IS NULL)
+       AND ((IFNULL(p_id_tecnico, 0) > 0
+             AND NOT EXISTS (SELECT 1 FROM os_preasignacion pa
+                             JOIN os_preasignacion_tecnico pt ON pt.id_preasignacion = pa.id_preasignacion AND pt.eliminado_en IS NULL
+                             WHERE pa.id_os = v_id_os AND pa.estado = 'vigente' AND pa.eliminado_en IS NULL
+                               AND pt.id_usuario = p_id_tecnico))
+            OR (p_ids_apoyo IS NOT NULL
+                AND EXISTS (SELECT 1 FROM JSON_TABLE(p_ids_apoyo, '$[*]' COLUMNS (id BIGINT PATH '$')) jt
+                            WHERE jt.id IS NOT NULL AND jt.id > 0
+                              AND NOT EXISTS (SELECT 1 FROM os_preasignacion pa
+                                              JOIN os_preasignacion_tecnico pt ON pt.id_preasignacion = pa.id_preasignacion
+                                                                              AND pt.eliminado_en IS NULL
+                                              WHERE pa.id_os = v_id_os AND pa.estado = 'vigente' AND pa.eliminado_en IS NULL
+                                                AND pt.id_usuario = jt.id)))) THEN
+        SELECT 1 AS IdTipoMensaje,
+               'Solo se reprograma con los técnicos pre-asignados que SSOMA habilitó: corrige la fecha u hora. Para cambiar técnicos, SSOMA debe devolver la orden a Operaciones.' AS Mensaje;
+        LEAVE proc;
     END IF;
 
     -- ── Ids de los técnicos que quedarían (solo la edición directa los bloquea, por orden de id) ──
