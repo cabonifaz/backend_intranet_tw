@@ -168,6 +168,11 @@ public class ItemProgramacionDto
     public string?   TecnicosTentativos      { get; init; }
     /// <summary>Motivo con el que SSOMA devolvió la orden para reasignar técnicos (null = no fue devuelta).</summary>
     public string?   MotivoDevolucionSsoma   { get; init; }
+    // Programación parcial (14/12/2026, parámetro PROGRAMACION_PARCIAL): badge "Pendiente parcial" con PendienteParcial = true
+    public int       EquiposPendientesProgramar { get; init; }
+    public int       NumeroProgramaciones    { get; init; }
+    public bool      PendienteParcial        { get; init; }
+    public bool      ProgramacionParcialHabilitada { get; init; }
     /// <summary>Código de la programación vigente (PRG-AAAA-NNNN); null si la OS aún no se programó.</summary>
     public long?     IdProgramacion          { get; init; }
     public string?   CodigoProgramacion      { get; init; }
@@ -206,10 +211,10 @@ public class ItemProgramacionDto
 
 /// <summary>Cantidad de pendientes por sub-estado con los demás filtros aplicados (chips del filtro Sub-estado).</summary>
 public record ConteoSubEstadosDto(int PendienteProgramar, int PendienteConfCliente, int PendienteReprogramacion, int PendienteSsoma,
-                                  int PendientePreasignacion = 0, int ObservadaProgramacion = 0)
+                                  int PendientePreasignacion = 0, int ObservadaProgramacion = 0, int PendienteParcial = 0)
 {
     public int Total => PendienteProgramar + PendienteConfCliente + PendienteReprogramacion + PendienteSsoma
-                        + PendientePreasignacion + ObservadaProgramacion;
+                        + PendientePreasignacion + ObservadaProgramacion + PendienteParcial;
 }
 
 /// <summary>

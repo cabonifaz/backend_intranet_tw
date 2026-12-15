@@ -176,7 +176,8 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
             conteo = new ConteoSubEstadosDto(Entero(r, "pendiente_programar"), Entero(r, "pendiente_conf_cliente"),
                                              Entero(r, "pendiente_reprogramacion"), Entero(r, "pendiente_ssoma"),
                                              TieneColumna(r, "pendiente_preasignacion") ? Entero(r, "pendiente_preasignacion") : 0,
-                                             TieneColumna(r, "observada_programacion") ? Entero(r, "observada_programacion") : 0);
+                                             TieneColumna(r, "observada_programacion") ? Entero(r, "observada_programacion") : 0,
+                                             TieneColumna(r, "pendiente_parcial") ? Entero(r, "pendiente_parcial") : 0);
 
         return new RespuestaDto<ListaProgramacionDto>(2, mensaje,
             new ListaProgramacionDto(items, total, exportar ? 1 : f.Pagina, exportar ? total : f.PorPagina,
@@ -220,6 +221,10 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         TecnicosTentativos           = TieneColumna(r, "tecnicos_tentativos") ? Texto(r, "tecnicos_tentativos") : null,
         MotivoDevolucionSsoma        = TieneColumna(r, "motivo_devolucion_ssoma") ? Texto(r, "motivo_devolucion_ssoma") : null,
         PuedePreasignar              = TieneColumna(r, "puede_preasignar") && Booleano(r, "puede_preasignar"),
+        EquiposPendientesProgramar   = TieneColumna(r, "equipos_pendientes_programar") ? Entero(r, "equipos_pendientes_programar") : 0,
+        NumeroProgramaciones         = TieneColumna(r, "n_programaciones") ? Entero(r, "n_programaciones") : 0,
+        PendienteParcial             = TieneColumna(r, "pendiente_parcial") && Booleano(r, "pendiente_parcial"),
+        ProgramacionParcialHabilitada = TieneColumna(r, "programacion_parcial_habilitada") && Booleano(r, "programacion_parcial_habilitada"),
         IdProgramacion              = EnteroLargoNulo(r, "id_programacion"),
         CodigoProgramacion           = Texto(r, "codigo_programacion"),
         FechaEjecucion               = Fecha(r, "fecha_ejecucion"),

@@ -7,6 +7,8 @@
 --   libera y una solicitud de reprogramación pendiente queda cancelada. Los viáticos ya depositados NO se tocan: quedan a disposición de
 --   Contabilidad (la respuesta informa el monto). No se envía nada al cliente. Se avisa a los técnicos y a los jefes de operaciones.
 --   Un servicio que ya salió a campo (en ruta, en ejecución...) no se cancela desde aquí.
+--   Programación parcial (14/12/2026): si la OS tiene otra programación activa, la OS sigue programada, refleja la más próxima
+--   y solo se libera el personal que no está en otra programación; los equipos de la cancelada vuelven a pendientes.
 -- Concurrencia: OS → programación (mismo orden que la anulación). Resultados: 1 mensaje, 2 resultado.
 DROP PROCEDURE IF EXISTS SP_CancelarProgramacion;
 
@@ -36,6 +38,8 @@ proc: BEGIN
     DECLARE v_viaticos    DECIMAL(12,2) DEFAULT 0;
     DECLARE v_personal    INT          DEFAULT 0;
     DECLARE v_solicitudes INT          DEFAULT 0;
+    DECLARE v_otra        BIGINT       DEFAULT NULL;
+    DECLARE v_estado_fin  VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT 'emitida';
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -128,16 +132,43 @@ proc: BEGIN
         cancelada_en = NOW(), cancelada_por = p_id_usuario, modificado_por = p_id_usuario
     WHERE id_programacion = p_id_programacion;
 
-    -- La OS sigue emitida y vuelve a "Pendiente por programar"
-    UPDATE orden_servicio
-    SET estado = 'emitida', id_tecnico_principal = NULL, fecha_ejecucion = NULL, hora_inicio = NULL, hora_fin_estimada = NULL,
-        confirmacion_cliente = 0, id_canal_confirmacion = NULL, id_contacto_confirma = NULL, fecha_confirmacion_cliente = NULL,
-        modificado_por = p_id_usuario
-    WHERE id_os = v_id_os;
+    -- Programación parcial (14/12/2026): si la OS tiene otra programación activa, sigue programada y refleja la más próxima;
+    -- sus equipos de esta programación vuelven a pendientes por programar. Si no queda ninguna, la OS vuelve a emitida.
+    SELECT id_programacion INTO v_otra
+    FROM programacion
+    WHERE id_os = v_id_os AND id_programacion <> p_id_programacion AND estado <> 'cancelada' AND eliminado_en IS NULL
+    ORDER BY fecha_ejecucion, hora_inicio, id_programacion
+    LIMIT 1;
 
-    UPDATE os_personal SET eliminado_en = NOW(), eliminado_por = p_id_usuario
-    WHERE id_os = v_id_os AND eliminado_en IS NULL;
-    SET v_personal = ROW_COUNT();
+    IF v_otra IS NOT NULL THEN
+        SET v_estado_fin = v_estado_os;
+        UPDATE orden_servicio os
+        JOIN   programacion pr ON pr.id_programacion = v_otra
+        SET    os.id_tecnico_principal = pr.id_tecnico_principal, os.fecha_ejecucion = pr.fecha_ejecucion,
+               os.hora_inicio = pr.hora_inicio, os.hora_fin_estimada = pr.hora_fin_estimada,
+               os.confirmacion_cliente = IF(pr.estado = 'confirmada', 1, 0), os.modificado_por = p_id_usuario
+        WHERE  os.id_os = v_id_os;
+
+        -- Se libera solo el personal que no está en otra programación activa de la OS
+        UPDATE os_personal SET eliminado_en = NOW(), eliminado_por = p_id_usuario
+        WHERE id_os = v_id_os AND eliminado_en IS NULL
+          AND id_usuario NOT IN (SELECT pt.id_usuario FROM programacion_tecnico pt
+                                 JOIN programacion pr ON pr.id_programacion = pt.id_programacion
+                                 WHERE pr.id_os = v_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+                                   AND pt.eliminado_en IS NULL);
+        SET v_personal = ROW_COUNT();
+    ELSE
+        -- La OS sigue emitida y vuelve a "Pendiente por programar"
+        UPDATE orden_servicio
+        SET estado = 'emitida', id_tecnico_principal = NULL, fecha_ejecucion = NULL, hora_inicio = NULL, hora_fin_estimada = NULL,
+            confirmacion_cliente = 0, id_canal_confirmacion = NULL, id_contacto_confirma = NULL, fecha_confirmacion_cliente = NULL,
+            modificado_por = p_id_usuario
+        WHERE id_os = v_id_os;
+
+        UPDATE os_personal SET eliminado_en = NOW(), eliminado_por = p_id_usuario
+        WHERE id_os = v_id_os AND eliminado_en IS NULL;
+        SET v_personal = ROW_COUNT();
+    END IF;
 
     UPDATE os_reprogramacion
     SET estado = 'cancelada', resuelto_por = p_id_usuario, fecha_resolucion = NOW(),
@@ -160,7 +191,7 @@ proc: BEGIN
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion,
                                   id_usuario, registrado_en, metadata)
-    VALUES ('orden_servicio', v_id_os, 'cancelar_programacion', v_estado_os, 'emitida',
+    VALUES ('orden_servicio', v_id_os, 'cancelar_programacion', v_estado_os, v_estado_fin,
             LEFT(CONCAT(v_tipo, ' ', v_numero, ': programación ', v_codigo, ' cancelada (', v_motivo, '). Vuelve a pendiente por programar.'), 900),
             p_id_usuario, NOW(), JSON_OBJECT('programacion', v_codigo, 'idProgramacion', p_id_programacion));
 
@@ -190,7 +221,7 @@ proc: BEGIN
 
     SELECT 2 AS IdTipoMensaje, CONCAT('Programación ', v_codigo, ' cancelada. La ', v_tipo, ' ', v_numero, ' vuelve a pendiente por programar.') AS Mensaje;
     SELECT p_id_programacion AS id_programacion, v_codigo AS codigo, 'cancelada' AS estado, 'Cancelada' AS estado_label,
-           v_id_os AS id_os, v_numero AS numero_os, 'emitida' AS estado_os, v_motivo AS motivo,
+           v_id_os AS id_os, v_numero AS numero_os, v_estado_fin AS estado_os, v_motivo AS motivo,
            v_viaticos AS viaticos_depositados, v_solicitudes AS solicitudes_canceladas, 'programar' AS siguiente_accion;
 END$$
 

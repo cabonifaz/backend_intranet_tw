@@ -27,6 +27,8 @@
 --   pendiente_programar       OS/OM emitida que todavía no tiene programación y que SSOMA deja programar
 --   observada_programacion    (flujo 14/12/2026) programada, el cliente observó la fecha (pidió reprogramar) y aún no se corrige
 --   pendiente_conf_cliente    programada internamente, falta la confirmación del cliente
+--   (programación parcial: equipos_pendientes_programar > 0 con n_programaciones > 0 = "Pendiente parcial"; no es un
+--    sub-estado propio, la lista de Pendientes la incluye si el parámetro PROGRAMACION_PARCIAL = 1)
 --   programado                programada y confirmada por el cliente (lista para ejecutar)
 --   en_curso                  en ruta, en ejecución, pausada o bloqueada
 --   finalizado                finalizada (solo dentro de la ventana p_desde / p_hasta)
@@ -127,6 +129,15 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM os_preasignacion pv WHERE pv.id_os = os.id_os AND pv.estado = 'vigente'
                                 AND pv.eliminado_en IS NULL)
             ORDER BY pa.id_preasignacion DESC LIMIT 1)                                     AS motivo_devolucion_ssoma,
+           -- Programación parcial (14/12/2026): equipos de la OS que no están en ninguna programación activa
+           (SELECT COUNT(*) FROM os_equipo oe
+            WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL
+              AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                              JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = os.id_os
+                                                  AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+                              WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)) AS equipos_pendientes_programar,
+           (SELECT COUNT(*) FROM programacion px
+            WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL)   AS n_programaciones,
            -- El cliente observó la fecha (pidió reprogramar) y todavía no se corrigió: la respuesta es posterior al último cambio
            (SELECT IF(COUNT(*) > 0, 1, 0)
             FROM programacion pr

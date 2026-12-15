@@ -9,6 +9,14 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// <summary>HU-36 Programación de OS y asignación de recursos (Sprint 5).</summary>
 public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(conexion), IProgramacionRepositorio
 {
+    /// <summary>Columna opcional (agregada después en el SP, p. ej. la programación parcial del 14/12/2026).</summary>
+    private static bool TieneCol(MySqlDataReader r, string col)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+            if (string.Equals(r.GetName(i), col, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     // ══════════════════════ Ficha "Programar Servicio" ══════════════════════
 
     public Task<RespuestaDto<FichaProgramacionDto>> ObtenerFichaAsync(long idOs, long idUsuario, CancellationToken ct)
@@ -55,6 +63,9 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     PuedeProgramar           = Booleano(r, "puede_programar"),
                     MotivoNoProgramable      = Texto(r, "motivo_no_programable"),
                     EstadoSsoma              = Texto(r, "estado_ssoma"),
+                    ProgramacionParcialHabilitada = TieneCol(r, "programacion_parcial_habilitada") && Booleano(r, "programacion_parcial_habilitada"),
+                    EquiposPendientesProgramar    = TieneCol(r, "equipos_pendientes_programar") ? Entero(r, "equipos_pendientes_programar") : 0,
+                    NumeroProgramaciones          = TieneCol(r, "n_programaciones") ? Entero(r, "n_programaciones") : 0,
                 };
 
                 await r.NextResultAsync(ct);
@@ -63,7 +74,10 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     equipos.Add(new EquipoProgramacionDto(
                         EnteroLargo(r, "id_os_equipo"), EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw"), Texto(r, "marca"),
                         Texto(r, "modelo"), Texto(r, "num_serie"), Texto(r, "ubicacion_especifica"), Texto(r, "alcance_maximo"),
-                        Entero(r, "orden")));
+                        Entero(r, "orden"),
+                        !TieneCol(r, "pendiente_programar") || Booleano(r, "pendiente_programar"),
+                        TieneCol(r, "id_programacion_equipo") ? EnteroLargoNulo(r, "id_programacion_equipo") : null,
+                        TieneCol(r, "codigo_programacion_equipo") ? Texto(r, "codigo_programacion_equipo") : null));
 
                 await r.NextResultAsync(ct);
                 var requisitos = new List<RequisitoSsomaProgramacionDto>();
