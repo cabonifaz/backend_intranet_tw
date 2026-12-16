@@ -7,6 +7,8 @@
 --     registro fotográfico la vincula).
 --   - Hard Stop (HU-06): sin llegada registrada no se entregan equipos.
 --   - Si no está en la lista de la OS responde la regla de negocio (la app ofrece buscarlo o registrarlo como equipo nuevo).
+--   - Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy): se busca entre los objetivos de esa
+--     visita; un equipo de otra visita responde como no encontrado (la app ofrece agregarlo a esta visita).
 -- Resultados: 1 mensaje · 2 el equipo (mismas columnas que el resultado 4 de SP_ObtenerObjetivosMovil).
 -- Solo lectura.
 -- ============================================================
@@ -15,11 +17,14 @@ DROP PROCEDURE IF EXISTS SP_BuscarEquipoQrMovil;
 DELIMITER $$
 
 CREATE PROCEDURE SP_BuscarEquipoQrMovil(
-    IN p_id_usuario BIGINT,
-    IN p_id_os      BIGINT,
-    IN p_codigo     VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_id_usuario      BIGINT,
+    IN p_id_os           BIGINT,
+    IN p_codigo          VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_visita     BIGINT DEFAULT NULL;
+    DECLARE v_visita_msg VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_existe     TINYINT DEFAULT 0;
     DECLARE v_estado     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_salida_utc DATETIME;
@@ -54,7 +59,16 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    SET v_visita = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_visita, v_visita_msg);
+    IF v_visita_msg IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_visita_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    SET @tw_prog_movil = v_visita;
     CALL SP_ArmarObjetivosMovil(p_id_os, v_estado, v_salida_utc, v_llegada_utc, v_habilitado, v_motivo);
+    SET @tw_prog_movil = NULL;
     IF v_llegada_utc IS NULL THEN
         DROP TEMPORARY TABLE IF EXISTS tmp_obj_mov;
         SELECT 1 AS IdTipoMensaje, v_motivo AS Mensaje;

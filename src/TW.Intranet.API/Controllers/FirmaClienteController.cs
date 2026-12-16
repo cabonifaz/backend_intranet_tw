@@ -82,7 +82,10 @@ public class FirmaClienteController(
     }
 }
 
-/// <summary>El técnico pide el enlace y el QR: para la conformidad del cliente o para que un responsable firme sus informes.</summary>
+/// <summary>
+/// El técnico pide el enlace y el QR: para la conformidad del cliente o para que un responsable firme sus informes.
+/// ?idProgramacion= (programación parcial): obligatorio si la OS va por visitas; el enlace queda ligado a esa visita.
+/// </summary>
 [ApiController]
 [Authorize]
 [Route("api/movil/servicios/{idOs:long}")]
@@ -98,10 +101,10 @@ public class EnlaceFirmaMovilController(
             : $"{(Request.Host.Host is "localhost" or "127.0.0.1" ? Request.Scheme : "https")}://{Request.Host}";
 
     [HttpPost("constancia/enlace")]
-    public async Task<IActionResult> Conformidad(long idOs, CancellationToken ct) =>
-        Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, UrlPublica, null, ct));
+    public async Task<IActionResult> Conformidad(long idOs, [FromQuery] long? idProgramacion, CancellationToken ct) =>
+        Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, UrlPublica, null, ct, idProgramacion));
 
     [HttpPost("firma-informes/{clave}/enlace")]
-    public async Task<IActionResult> Responsable(long idOs, string clave, CancellationToken ct) =>
-        Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, UrlPublica, clave, ct));
+    public async Task<IActionResult> Responsable(long idOs, string clave, [FromQuery] long? idProgramacion, CancellationToken ct) =>
+        Responder(await crear.EjecutarAsync(IdUsuarioActual, idOs, UrlPublica, clave, ct, idProgramacion));
 }

@@ -10,9 +10,9 @@ public class FirmaEnlacePruebas
     private sealed class RepositorioFalso : IFirmaEnlaceRepositorio
     {
         public int Consultas;
-        public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct) =>
+        public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct, long? idProgramacion = null) =>
             Task.FromResult(new RespuestaDto<EnlaceFirmaDto>(2, "Éxito.", new EnlaceFirmaDto(token, null, "OS-1")));
-        public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct) =>
+        public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct, long? idProgramacion = null) =>
             CrearAsync(idUsuario, idOs, token, ct);
         public Task<RespuestaDto<ContextoFirmaPublicaDto>> ObtenerAsync(string token, CancellationToken ct)
         {
@@ -80,8 +80,8 @@ public class FirmaEnlacePruebas
         public Task<RespuestaDto<ContextoFirmaPublicaDto>> ObtenerAsync(string token, CancellationToken ct) =>
             Task.FromResult(new RespuestaDto<ContextoFirmaPublicaDto>(2, "Éxito.", new ContextoFirmaPublicaDto(9, 7, null,
                 new FirmaPublicaDto("conformidad", "OS-1", "Cliente", null, [new InformeFirmaPublicaDto(3, "0001-2026", "Balanza", null)]))));
-        public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct) => throw new NotSupportedException();
-        public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct) => throw new NotSupportedException();
+        public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
+        public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
         public Task<RespuestaDto<FirmanteEnlaceDto>> FirmarAsync(string token, string trazos, string hash, string nombre, string? ip, CancellationToken ct) => throw new NotSupportedException();
     }
 

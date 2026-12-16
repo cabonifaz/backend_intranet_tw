@@ -9,6 +9,8 @@
 --   - Los objetivos los arma SP_ArmarObjetivosMovil (una sola vez); aquí solo se leen.
 -- Resultados: 1 mensaje · 2 resumen (1 fila) · 3 contadores (1 fila) · 4 equipos (con puede_iniciar/pausar/reanudar) ·
 --             5 cambios (historial del equipo y cambios de estado desde la app, el más reciente primero, máx. 300 de la OS).
+-- Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). Los objetivos, el estado, la
+--   salida y la llegada son de esa visita (se fija en @tw_prog_movil para SP_ArmarObjetivosMovil). El resumen trae id_programacion.
 -- Solo lectura.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerObjetivosMovil;
@@ -16,12 +18,15 @@ DROP PROCEDURE IF EXISTS SP_ObtenerObjetivosMovil;
 DELIMITER $$
 
 CREATE PROCEDURE SP_ObtenerObjetivosMovil(
-    IN p_id_usuario BIGINT,
-    IN p_id_os      BIGINT,
-    IN p_buscar     VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_previo     TINYINT
+    IN p_id_usuario      BIGINT,
+    IN p_id_os           BIGINT,
+    IN p_buscar          VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_previo          TINYINT,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog       BIGINT DEFAULT NULL;
+    DECLARE v_prog_msg   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_existe     TINYINT DEFAULT 0;
     DECLARE v_estado     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_salida_utc DATETIME;
@@ -35,6 +40,7 @@ proc: BEGIN
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        SET @tw_prog_movil = NULL;
         DROP TEMPORARY TABLE IF EXISTS tmp_obj_mov;
         SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
     END;
@@ -56,7 +62,16 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_prog, v_prog_msg);
+    IF v_prog_msg IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_prog_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    SET @tw_prog_movil = v_prog;
     CALL SP_ArmarObjetivosMovil(p_id_os, v_estado, v_salida_utc, v_llegada_utc, v_habilitado, v_motivo);
+    SET @tw_prog_movil = NULL;
 
     IF IFNULL(p_previo, 0) = 1 AND v_estado NOT IN ('programada', 'reprogramada', 'en_ruta', 'en_ejecucion', 'pausada') THEN
         DROP TEMPORARY TABLE IF EXISTS tmp_obj_mov;
@@ -79,9 +94,10 @@ proc: BEGIN
     -- 2. Resumen
     SELECT os.id_os,
            os.numero                                                         AS numero_os,
-           os.estado                                                         AS estado_os,
+           v_estado                                                          AS estado_os,
            COALESCE(NULLIF(c.nombre_comercial, ''), c.razon_social)          AS cliente,
            sc.nombre                                                         AS sede,
+           v_prog                                                            AS id_programacion,
            CONVERT_TZ(v_salida_utc, '+00:00', '-05:00')                      AS salida_en,
            CONVERT_TZ(v_llegada_utc, '+00:00', '-05:00')                     AS llegada_en,
            IF(v_salida_utc IS NULL, NULL, GREATEST(0, TIMESTAMPDIFF(MINUTE, v_salida_utc, v_llegada_utc))) AS traslado_min,

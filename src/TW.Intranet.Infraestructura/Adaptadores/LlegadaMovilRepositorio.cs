@@ -8,12 +8,13 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 public class LlegadaMovilRepositorio(CadenaConexionBd conexion)
     : RepositorioSpBase(conexion), ILlegadaMovilRepositorio
 {
-    public Task<RespuestaDto<LlegadaMovilDto>> ObtenerAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<LlegadaMovilDto>> ObtenerAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<LlegadaMovilDto>("SP_ObtenerLlegadaMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {
@@ -43,7 +44,8 @@ public class LlegadaMovilRepositorio(CadenaConexionBd conexion)
                     Entero(r, "precision_max_m"),
                     Texto(r, "motivo_no_registra"),
                     DecimalNulo(r, "origen_lat") is { } olat && DecimalNulo(r, "origen_lon") is { } olon ? new PuntoGpsLlegadaDto(olat, olon) : null,
-                    Texto(r, "forzada_estado") is { } fe ? new LlegadaForzadaEstadoDto(fe, Texto(r, "forzada_comentario"), Texto(r, "forzada_jefe"), FechaHora(r, "forzada_resuelta_en")) : null));
+                    Texto(r, "forzada_estado") is { } fe ? new LlegadaForzadaEstadoDto(fe, Texto(r, "forzada_comentario"), Texto(r, "forzada_jefe"), FechaHora(r, "forzada_resuelta_en")) : null,
+                    EnteroLargoNulo(r, "id_programacion")));
             }, ct);
 
     public Task<RespuestaDto<ValidacionLlegadaMovilDto>> ValidarAsync(
@@ -73,16 +75,18 @@ public class LlegadaMovilRepositorio(CadenaConexionBd conexion)
             }, ct);
 
     public Task<RespuestaDto<ResultadoLlegadaMovilDto>> RegistrarAsync(
-        long idUsuario, long idOs, decimal latitud, decimal longitud, decimal precisionMetros, DateTime? capturadoUtc, CancellationToken ct) =>
+        long idUsuario, long idOs, decimal latitud, decimal longitud, decimal precisionMetros, DateTime? capturadoUtc, CancellationToken ct,
+        long? idProgramacion = null) =>
         EjecutarAsync<ResultadoLlegadaMovilDto>("SP_RegistrarLlegadaMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario",    idUsuario);
-                p.AddWithValue("p_id_os",         idOs);
-                p.AddWithValue("p_latitud",       latitud);
-                p.AddWithValue("p_longitud",      longitud);
-                p.AddWithValue("p_precision",     precisionMetros);
-                p.AddWithValue("p_capturado_utc", Valor(capturadoUtc));
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_latitud",         latitud);
+                p.AddWithValue("p_longitud",        longitud);
+                p.AddWithValue("p_precision",       precisionMetros);
+                p.AddWithValue("p_capturado_utc",   Valor(capturadoUtc));
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {

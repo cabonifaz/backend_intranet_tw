@@ -23,10 +23,10 @@ public static class EntradaLlegadaMovil
 /// <summary>Contexto de "Registrar llegada": planta esperada, radio permitido, hora programada y la llegada ya registrada.</summary>
 public class ObtenerLlegadaMovilCasoDeUso(ILlegadaMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<LlegadaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default) =>
+    public Task<RespuestaDto<LlegadaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
         idUsuario <= 0 || idOs <= 0
             ? Task.FromResult(new RespuestaDto<LlegadaMovilDto>(1, EntradaLlegadaMovil.SinServicio))
-            : repositorio.ObtenerAsync(idUsuario, idOs, ct);
+            : repositorio.ObtenerAsync(idUsuario, idOs, ct, idProgramacion);
 }
 
 /// <summary>Compara la ubicación con la planta sin registrar nada (la app lo pide cada vez que captura el GPS).</summary>
@@ -53,11 +53,12 @@ public class RegistrarLlegadaMovilCasoDeUso(ILlegadaMovilRepositorio repositorio
             ? DateTime.SpecifyKind(f.UtcDateTime, DateTimeKind.Unspecified)
             : null;
 
-    public Task<RespuestaDto<ResultadoLlegadaMovilDto>> EjecutarAsync(long idUsuario, long idOs, PeticionLlegadaMovilDto? d, CancellationToken ct = default)
+    public Task<RespuestaDto<ResultadoLlegadaMovilDto>> EjecutarAsync(long idUsuario, long idOs, PeticionLlegadaMovilDto? d, CancellationToken ct = default,
+                                                                     long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return Task.FromResult(new RespuestaDto<ResultadoLlegadaMovilDto>(1, EntradaLlegadaMovil.SinServicio));
         if (EntradaLlegadaMovil.Validar(d) is { } error) return Task.FromResult(new RespuestaDto<ResultadoLlegadaMovilDto>(1, error));
         return repositorio.RegistrarAsync(idUsuario, idOs, Math.Round(d!.Latitud!.Value, 7), Math.Round(d.Longitud!.Value, 7),
-            Math.Round(d.PrecisionMetros!.Value, 1), CapturaUtc(d.CapturadoEn), ct);
+            Math.Round(d.PrecisionMetros!.Value, 1), CapturaUtc(d.CapturadoEn), ct, idProgramacion);
     }
 }

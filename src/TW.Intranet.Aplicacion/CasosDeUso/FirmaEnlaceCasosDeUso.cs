@@ -22,13 +22,15 @@ public static class ReglasEnlaceFirma
 /// <summary>El técnico pide el enlace de su servicio para mostrarlo como QR o compartirlo.</summary>
 public class CrearEnlaceFirmaMovilCasoDeUso(IFirmaEnlaceRepositorio repositorio, IGeneradorQr qr)
 {
-    /// <summary>Sin clave: conformidad de la constancia. Con clave: solo los informes de ese responsable.</summary>
-    public async Task<RespuestaDto<EnlaceFirmaMovilDto>> EjecutarAsync(long idUsuario, long idOs, string urlBase, string? clave = null, CancellationToken ct = default)
+    /// <summary>Sin clave: conformidad de la constancia. Con clave: solo los informes de ese responsable. idProgramacion: la visita (programación parcial).</summary>
+    public async Task<RespuestaDto<EnlaceFirmaMovilDto>> EjecutarAsync(long idUsuario, long idOs, string urlBase, string? clave = null, CancellationToken ct = default,
+                                                                      long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return new(1, "Servicio no encontrado.");
         if (clave is not null && !EntradaFirmaMovil.ClaveValida(clave)) return new(1, "El responsable no es válido.");
         var token = ReglasEnlaceFirma.NuevoToken();
-        var r = clave is null ? await repositorio.CrearAsync(idUsuario, idOs, token, ct) : await repositorio.CrearResponsableAsync(idUsuario, idOs, clave, token, ct);
+        var r = clave is null ? await repositorio.CrearAsync(idUsuario, idOs, token, ct, idProgramacion)
+                              : await repositorio.CrearResponsableAsync(idUsuario, idOs, clave, token, ct, idProgramacion);
         if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
         var url = $"{urlBase.TrimEnd('/')}/firma/{r.Datos.Token}";
         return new(2, r.Mensaje, new EnlaceFirmaMovilDto(url, Convert.ToBase64String(qr.Png(url)), r.Datos.VenceEn, r.Datos.NumeroOs));
@@ -123,7 +125,7 @@ public class FirmarEnlaceClienteCasoDeUso(IFirmaEnlaceRepositorio repositorio, I
         if (c.IdTipoMensaje != 2 || c.Datos is null) return new(c.IdTipoMensaje, c.Mensaje);
         if (c.Datos.Clave is { } clave)
         {
-            var otras = await firmas.ObtenerComparablesAsync(c.Datos.IdUsuario, c.Datos.IdOs, clave, ct);
+            var otras = await firmas.ObtenerComparablesAsync(c.Datos.IdUsuario, c.Datos.IdOs, clave, ct, c.Datos.IdProgramacion);
             if (otras.IdTipoMensaje != 2 || otras.Datos is null) return new(otras.IdTipoMensaje, otras.Mensaje);
             if (ComparadorFirmas.MasParecida(trazos!, otras.Datos.Firmas.Select(f => (f.Nombre, f.Trazos))) is { } parecida && parecida.Pct >= otras.Datos.UmbralPct)
                 return new(1, ComparadorFirmas.MensajeRechazo(parecida.Nombre, parecida.Pct));
@@ -132,7 +134,7 @@ public class FirmarEnlaceClienteCasoDeUso(IFirmaEnlaceRepositorio repositorio, I
         var r = await repositorio.FirmarAsync(token!, trazos!, EntradaFirmaMovil.Hash(trazos!), nombre, ip, ct);
         if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
         // La firma ya quedó guardada: el cierre no depende de que el cliente mantenga la página abierta
-        await cierre.EjecutarAsync(r.Datos.IdUsuario, r.Datos.IdOs, CancellationToken.None);
+        await cierre.EjecutarAsync(r.Datos.IdUsuario, r.Datos.IdOs, CancellationToken.None, r.Datos.IdProgramacion);
         return new(2, r.Mensaje);
     }
 }

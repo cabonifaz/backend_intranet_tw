@@ -327,7 +327,7 @@ public class CierreRegistroIntranetCasoDeUso(
 
 /// <summary>
 /// Firma de informes y constancia, a nivel de la OS. Solo "formato físico" (foto del papel firmado) y "cliente ausente": no hay firma por dispositivo en este flujo. No exige la sesión
-/// del equipo porque se cierra al generar el informe; basta el permiso.
+/// del equipo porque se cierra al generar el informe; basta el permiso. idProgramacion: la visita (programación parcial), obligatoria si la OS va por visitas.
 /// </summary>
 public class FirmaConstanciaRegistroIntranetCasoDeUso(
     EjecutorRegistroIntranet ejecutor,
@@ -337,29 +337,33 @@ public class FirmaConstanciaRegistroIntranetCasoDeUso(
     FirmarConstanciaMovilCasoDeUso firmarConstancia,
     ObtenerArchivoConstanciaMovilCasoDeUso archivoConstancia)
 {
-    public Task<RespuestaDto<FirmasMovilDto>> FirmasAsync(long idRegistrador, long idOs, CancellationToken ct = default) =>
-        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmas.EjecutarAsync(idTecnico, idOs, ct), ct);
+    public Task<RespuestaDto<FirmasMovilDto>> FirmasAsync(long idRegistrador, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
+        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmas.EjecutarAsync(idTecnico, idOs, ct, idProgramacion), ct);
 
-    public Task<RespuestaDto<FirmasMovilDto>> FirmarFisicoAsync(long idRegistrador, long idOs, string? clave, Stream? foto, long tamano, string? nombre, CancellationToken ct = default) =>
-        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmarResponsable.EjecutarFisicoAsync(idTecnico, idOs, clave, foto, tamano, nombre, ct), ct);
+    public Task<RespuestaDto<FirmasMovilDto>> FirmarFisicoAsync(long idRegistrador, long idOs, string? clave, Stream? foto, long tamano, string? nombre, CancellationToken ct = default,
+                                                              long? idProgramacion = null) =>
+        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmarResponsable.EjecutarFisicoAsync(idTecnico, idOs, clave, foto, tamano, nombre, ct, idProgramacion), ct);
 
-    public Task<RespuestaDto<FirmasMovilDto>> FirmarAusenteAsync(long idRegistrador, long idOs, string? clave, PeticionFirmaAusenteIntranetDto? d, CancellationToken ct = default) =>
+    public Task<RespuestaDto<FirmasMovilDto>> FirmarAusenteAsync(long idRegistrador, long idOs, string? clave, PeticionFirmaAusenteIntranetDto? d, CancellationToken ct = default,
+                                                               long? idProgramacion = null) =>
         ejecutor.PorOsAsync(idRegistrador, idOs,
-            idTecnico => firmarResponsable.EjecutarAsync(idTecnico, idOs, clave, new PeticionFirmaResponsableMovilDto("ausente", null, d?.Motivo), ct), ct);
+            idTecnico => firmarResponsable.EjecutarAsync(idTecnico, idOs, clave, new PeticionFirmaResponsableMovilDto("ausente", null, d?.Motivo), ct, idProgramacion), ct);
 
-    public Task<RespuestaDto<ConstanciaMovilDto>> ConstanciaAsync(long idRegistrador, long idOs, CancellationToken ct = default) =>
-        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => constancia.EjecutarAsync(idTecnico, idOs, ct), ct);
+    public Task<RespuestaDto<ConstanciaMovilDto>> ConstanciaAsync(long idRegistrador, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
+        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => constancia.EjecutarAsync(idTecnico, idOs, ct, idProgramacion), ct);
 
-    public Task<RespuestaDto<ConstanciaMovilDto>> ConstanciaFisicoAsync(long idRegistrador, long idOs, Stream? foto, long tamano, string? nombre, CancellationToken ct = default) =>
-        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmarConstancia.FisicoAsync(idTecnico, idOs, foto, tamano, nombre, ct), ct);
+    public Task<RespuestaDto<ConstanciaMovilDto>> ConstanciaFisicoAsync(long idRegistrador, long idOs, Stream? foto, long tamano, string? nombre, CancellationToken ct = default,
+                                                                    long? idProgramacion = null) =>
+        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmarConstancia.FisicoAsync(idTecnico, idOs, foto, tamano, nombre, ct, idProgramacion), ct);
 
-    public Task<RespuestaDto<ConstanciaMovilDto>> ConstanciaGenerarAsync(long idRegistrador, long idOs, CancellationToken ct = default) =>
-        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmarConstancia.GenerarAsync(idTecnico, idOs, ct), ct);
+    public Task<RespuestaDto<ConstanciaMovilDto>> ConstanciaGenerarAsync(long idRegistrador, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
+        ejecutor.PorOsAsync(idRegistrador, idOs, idTecnico => firmarConstancia.GenerarAsync(idTecnico, idOs, ct, idProgramacion), ct);
 
-    public async Task<(Stream? Contenido, string? Tipo, string? Mensaje)> ConstanciaArchivoAsync(long idRegistrador, long idOs, string? tipo, CancellationToken ct = default)
+    public async Task<(Stream? Contenido, string? Tipo, string? Mensaje)> ConstanciaArchivoAsync(long idRegistrador, long idOs, string? tipo, CancellationToken ct = default,
+                                                                                                 long? idProgramacion = null)
     {
         var a = await ejecutor.AutorizarAsync(ReglasRegistroIntranet.Lectura, idRegistrador, idOs, null, ct);
         if (a.IdTipoMensaje != 2 || a.Datos is null) return (null, null, a.Mensaje);
-        return await archivoConstancia.EjecutarAsync(a.Datos.IdTecnico, idOs, tipo, ct);
+        return await archivoConstancia.EjecutarAsync(a.Datos.IdTecnico, idOs, tipo, ct, idProgramacion);
     }
 }

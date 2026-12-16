@@ -13,6 +13,9 @@
 --   Bloqueado (no se puede seleccionar) = equipo inactivo o "En Evaluación" (en el laboratorio, no está en la planta).
 --   falta_equipo = el objetivo no tiene N/S ni equipo identificado ("FALTA EQUIPO/INSTRUMENTO").
 --   puede_iniciar / puede_pausar / puede_reanudar: solo con la llegada registrada y el servicio en curso (SP_EvaluarCampoMovil).
+-- Programación parcial (FN_OsPorVisitas = 1): si el SP de entrada fijó la visita en la variable de sesión @tw_prog_movil, los objetivos son los
+--   equipos de ESA programación (+ los registrados en campo que no están en otra visita); sin ella, los de todas las programaciones activas de
+--   la OS (misma regla que vw_objetivo_visible). Sin visitas: la programación vigente = la última no cancelada, como antes.
 -- Solo lectura.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ArmarObjetivosMovil;
@@ -32,19 +35,35 @@ BEGIN
     DECLARE v_n_eq_prog INT    DEFAULT 0;
     DECLARE v_min_def   DECIMAL(18,6);
     DECLARE v_ahora_utc DATETIME;
+    DECLARE v_visitas   TINYINT DEFAULT 0;
 
     CALL SP_EvaluarCampoMovil(p_id_os, p_estado, p_salida_utc, p_llegada_utc, p_habilitado, p_motivo);
     CALL SP_LeerParametroProgramacion('OBJETIVO_MINUTOS_POR_DEFECTO', 60, v_min_def);
     SET v_ahora_utc = UTC_TIMESTAMP();
+    SET v_visitas = FN_OsPorVisitas(p_id_os);
 
-    SELECT pr.id_programacion INTO v_id_prog
-    FROM   programacion pr
-    WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
-    ORDER BY pr.id_programacion DESC LIMIT 1;
+    IF v_visitas = 1 AND IFNULL(@tw_prog_movil, 0) > 0 THEN
+        -- La visita que fijó el SP de entrada
+        SET v_id_prog = (SELECT pr.id_programacion FROM programacion pr
+                         WHERE pr.id_programacion = @tw_prog_movil AND pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL LIMIT 1);
+    ELSEIF v_visitas = 0 THEN
+        SELECT pr.id_programacion INTO v_id_prog
+        FROM   programacion pr
+        WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+        ORDER BY pr.id_programacion DESC LIMIT 1;
+    END IF;
 
-    SELECT COUNT(*) INTO v_n_eq_prog
-    FROM   programacion_equipo pe
-    WHERE  pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
+    IF v_id_prog IS NOT NULL THEN
+        SELECT COUNT(*) INTO v_n_eq_prog
+        FROM   programacion_equipo pe
+        WHERE  pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
+    ELSEIF v_visitas = 1 THEN
+        -- Por visitas sin visita fijada: todas las programaciones activas de la OS
+        SELECT COUNT(*) INTO v_n_eq_prog
+        FROM   programacion_equipo pe
+        JOIN   programacion pr ON pr.id_programacion = pe.id_programacion
+        WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL AND pe.eliminado_en IS NULL;
+    END IF;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_obj_mov;
     CREATE TEMPORARY TABLE tmp_obj_mov (
@@ -105,9 +124,20 @@ BEGIN
     LEFT JOIN tabla_maestra tc  ON tc.IdMaestro    = 71                         AND tc.IdEmpresa  = 1 AND tc.String2 = ec.clasificacion
     LEFT JOIN tabla_maestra teo ON teo.Descripcion = 'ESTADO_OPERATIVO_EQUIPO'   AND teo.IdEmpresa = 1 AND teo.String2 = ec.estado_operativo
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL
-      AND  (v_n_eq_prog = 0 OR oe.ingresado_en_campo = 1
-            OR EXISTS (SELECT 1 FROM programacion_equipo pe
-                       WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL));
+      AND  (v_n_eq_prog = 0
+            -- Registrado en campo: sin visitas siempre; por visitas, si no quedó en otra visita
+            OR (oe.ingresado_en_campo = 1
+                AND (v_visitas = 0 OR v_id_prog IS NULL
+                     OR NOT EXISTS (SELECT 1 FROM programacion_equipo px JOIN programacion py ON py.id_programacion = px.id_programacion
+                                    WHERE py.id_os = p_id_os AND py.id_programacion <> v_id_prog AND py.estado <> 'cancelada' AND py.eliminado_en IS NULL
+                                      AND px.id_equipo = oe.id_equipo AND px.eliminado_en IS NULL)))
+            OR (v_id_prog IS NOT NULL
+                AND EXISTS (SELECT 1 FROM programacion_equipo pe
+                            WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL))
+            OR (v_id_prog IS NULL AND v_visitas = 1
+                AND EXISTS (SELECT 1 FROM programacion_equipo pe JOIN programacion pr ON pr.id_programacion = pe.id_programacion
+                            WHERE pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+                              AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)));
 
     SET @n_obj_mov := 0;
     UPDATE tmp_obj_mov SET numero = (@n_obj_mov := @n_obj_mov + 1) ORDER BY orden_clave, id_os_equipo;

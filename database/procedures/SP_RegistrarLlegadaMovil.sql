@@ -15,6 +15,9 @@
 --     (p_capturado_utc, UTC del teléfono; solo se respeta si no es futura —tolerancia 5 min— ni tiene más de 24 h). La distancia se evalúa
 --     con el GPS capturado, así que el resultado es el mismo que habría tenido en el momento.
 --   - Deja el registro en auditoria_evento.
+--   - Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). La llegada es de esa visita:
+--     la visita debe estar en_ruta, los eventos de salida/llegada se buscan solo de esa visita (id_programacion), la llegada se guarda en
+--     programacion (hora_llegada_real, latitud/longitud_llegada) y SP_RecalcularEstadoOsProgramaciones la refleja en la OS.
 -- Resultados: 1 mensaje; 2 la llegada (id_evento, llegada_en, distancia_m, precision_m, resultado, ya_registrada, diferida).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_RegistrarLlegadaMovil;
@@ -22,14 +25,18 @@ DROP PROCEDURE IF EXISTS SP_RegistrarLlegadaMovil;
 DELIMITER $$
 
 CREATE PROCEDURE SP_RegistrarLlegadaMovil(
-    IN p_id_usuario    BIGINT,
-    IN p_id_os         BIGINT,
-    IN p_latitud       DECIMAL(10,7),
-    IN p_longitud      DECIMAL(10,7),
-    IN p_precision     DECIMAL(8,1),
-    IN p_capturado_utc DATETIME
+    IN p_id_usuario      BIGINT,
+    IN p_id_os           BIGINT,
+    IN p_latitud         DECIMAL(10,7),
+    IN p_longitud        DECIMAL(10,7),
+    IN p_precision       DECIMAL(8,1),
+    IN p_capturado_utc   DATETIME,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog       BIGINT DEFAULT NULL;
+    DECLARE v_prog_msg   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_estado_os  VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_estado     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_numero     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_tipo_evt   INT;
@@ -103,6 +110,19 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Visita (programación parcial): su estado de campo manda
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_prog, v_prog_msg);
+    IF v_prog_msg IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, v_prog_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+    IF v_prog IS NOT NULL THEN
+        SELECT IF(pr.estado_campo = 'en_ejecucion' AND v_estado IN ('pausada', 'bloqueada'), v_estado, pr.estado_campo) INTO v_estado
+        FROM   programacion pr WHERE pr.id_programacion = v_prog FOR UPDATE;
+    END IF;
+
     SELECT m.Num1 INTO v_tipo_evt
     FROM   tabla_maestra m
     WHERE  m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.String2 = 'LLEGADA' AND m.eliminado_en IS NULL
@@ -117,11 +137,12 @@ proc: BEGIN
     SELECT MAX(e.timestamp_utc) INTO v_salida_utc
     FROM   evento_campo e
     JOIN   tabla_maestra m ON m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.Num1 = e.id_tipo_evento AND m.String2 = 'SALIDA_BASE'
-    WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL;
+    WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL AND (v_prog IS NULL OR e.id_programacion = v_prog);
 
     SELECT e.id_evento, e.timestamp_utc, e.distancia_metros, e.precision_metros INTO v_id_evt, v_ll_utc, v_ll_dist, v_ll_prec
     FROM   evento_campo e
     WHERE  e.id_os = p_id_os AND e.id_tipo_evento = v_tipo_evt AND e.eliminado_en IS NULL
+      AND  (v_prog IS NULL OR e.id_programacion = v_prog)
       AND  e.timestamp_utc >= IFNULL(v_salida_utc, '1000-01-01')
     ORDER BY e.timestamp_utc DESC, e.id_evento DESC LIMIT 1;
 
@@ -158,16 +179,23 @@ proc: BEGIN
                 ELSE 'Llegada sin referencia GPS de la planta: no se validó la distancia.' END,
             IF(v_diferida = 1, ' Registrada sin conexión y enviada después.', '')), 1000);
 
-        INSERT INTO evento_campo (id_os, id_usuario, id_tipo_evento, latitud, longitud, precision_metros, distancia_metros, timestamp_utc, sincronizado, notas, creado_por)
-        VALUES (p_id_os, p_id_usuario, v_tipo_evt, p_latitud, p_longitud, p_precision, v_distancia, v_reg_utc, 1, v_notas, p_id_usuario);
+        INSERT INTO evento_campo (id_os, id_programacion, id_usuario, id_tipo_evento, latitud, longitud, precision_metros, distancia_metros, timestamp_utc, sincronizado, notas, creado_por)
+        VALUES (p_id_os, v_prog, p_id_usuario, v_tipo_evt, p_latitud, p_longitud, p_precision, v_distancia, v_reg_utc, 1, v_notas, p_id_usuario);
         SET v_id_evt = LAST_INSERT_ID();
         SET v_ll_utc = v_reg_utc;
         SET v_ll_prec = p_precision;
 
-        UPDATE orden_servicio
-        SET    hora_llegada_real = TIME(v_reg_lima), latitud_llegada = p_latitud, longitud_llegada = p_longitud,
-               modificado_por = p_id_usuario, modificado_en = NOW()
-        WHERE  id_os = p_id_os;
+        IF v_prog IS NULL THEN
+            UPDATE orden_servicio
+            SET    hora_llegada_real = TIME(v_reg_lima), latitud_llegada = p_latitud, longitud_llegada = p_longitud,
+                   modificado_por = p_id_usuario, modificado_en = NOW()
+            WHERE  id_os = p_id_os;
+        ELSE
+            UPDATE programacion
+            SET    hora_llegada_real = TIME(v_reg_lima), latitud_llegada = p_latitud, longitud_llegada = p_longitud, modificado_por = p_id_usuario
+            WHERE  id_programacion = v_prog;
+            CALL SP_RecalcularEstadoOsProgramaciones(p_id_os, p_id_usuario, v_estado_os);
+        END IF;
 
         -- La aprobación de la llegada forzada se usa una sola vez
         IF v_resultado = 'autorizada' THEN

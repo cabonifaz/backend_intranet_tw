@@ -10,7 +10,8 @@
 --   Orden de bloqueos: orden_servicio → firma del responsable. Auditoría: auditoria_evento (entidad os_firma_responsable).
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) firma, responsables, resueltos, firmados (informes), listo, cierre_listo
 --   (todo resuelto + constancia firmada y generada y el servicio aún sin cerrar: el caso de uso genera el PDF y registra el cierre), ruta_foto_anterior.
--- Requiere la migración 105 y la de la HU-15.
+-- p_id_programacion: visita (programación parcial); obligatoria si la OS va por visitas: el responsable y el cierre se miden en esa visita.
+-- Requiere la migración 105, la de la HU-15 y la 153.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarFirmaResponsableMovil;
 
@@ -25,9 +26,12 @@ CREATE PROCEDURE SP_GuardarFirmaResponsableMovil(
     IN p_hash       VARCHAR(64)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_nombre     VARCHAR(150)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_ruta_foto  VARCHAR(300)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_motivo     VARCHAR(300)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_motivo     VARCHAR(300)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog   BIGINT DEFAULT NULL;
+    DECLARE v_msg_v  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_msg    VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_num    VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
@@ -76,11 +80,16 @@ proc: BEGIN
     IF v_msg IS NOT NULL THEN
         SELECT 1 AS IdTipoMensaje, v_msg AS Mensaje; LEAVE proc;
     END IF;
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 1, 1, v_prog, v_msg_v);
+    IF v_msg_v IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_msg_v AS Mensaje; LEAVE proc;
+    END IF;
 
     START TRANSACTION;
     SELECT os.id_os INTO v_lock FROM orden_servicio os WHERE os.id_os = p_id_os FOR UPDATE;
 
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
     SELECT r.nombre, r.cargo, r.telefono, r.firmado, r.n_informes INTO v_nombre, v_cargo, v_tel, v_firmado, v_ninf FROM tmp_fm_resp r WHERE r.clave = p_clave;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
@@ -91,7 +100,7 @@ proc: BEGIN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT(v_nombre, ' ya firmó sus informes.') AS Mensaje; LEAVE proc;
     END IF;
-    IF EXISTS (SELECT 1 FROM os_constancia c WHERE c.id_os = p_id_os AND c.cerrada_en IS NOT NULL) THEN
+    IF EXISTS (SELECT 1 FROM os_constancia c WHERE c.id_os = p_id_os AND c.clave_visita = IFNULL(v_prog, 0) AND c.cerrada_en IS NOT NULL) THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'El servicio ya está cerrado: no se pueden cambiar las firmas.' AS Mensaje; LEAVE proc;
     END IF;
@@ -114,10 +123,11 @@ proc: BEGIN
             JSON_OBJECT('clave', p_clave, 'responsable', v_nombre, 'modo', p_modo, 'hash_nuevo', p_hash, 'hash_anterior', v_hash_ant, 'firmado_anterior_en', v_firma_ant));
 
     -- Estado después de firmar (una sola regla: SP_ArmarFirmasOsMovil)
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
-    SELECT c.firmado_en, c.generada_en, c.cerrada_en INTO v_c_firma, v_c_gen, v_c_cierre FROM os_constancia c WHERE c.id_os = p_id_os;
+    SELECT MAX(c.firmado_en), MAX(c.generada_en), MAX(c.cerrada_en) INTO v_c_firma, v_c_gen, v_c_cierre
+    FROM   os_constancia c WHERE c.id_os = p_id_os AND c.clave_visita = IFNULL(v_prog, 0);
     SET v_cierre = IF(v_listo = 1 AND v_c_firma IS NOT NULL AND v_c_gen IS NOT NULL AND v_c_cierre IS NULL, 1, 0);
     COMMIT;
 

@@ -7,13 +7,13 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// <summary>Firma del cliente por enlace y QR.</summary>
 public class FirmaEnlaceRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(conexion), IFirmaEnlaceRepositorio
 {
-    public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct) =>
-        CrearConAsync("SP_CrearEnlaceFirmaMovil", idUsuario, idOs, null, token, ct);
+    public Task<RespuestaDto<EnlaceFirmaDto>> CrearAsync(long idUsuario, long idOs, string token, CancellationToken ct, long? idProgramacion = null) =>
+        CrearConAsync("SP_CrearEnlaceFirmaMovil", idUsuario, idOs, null, token, idProgramacion, ct);
 
-    public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct) =>
-        CrearConAsync("SP_CrearEnlaceFirmaResponsableMovil", idUsuario, idOs, clave, token, ct);
+    public Task<RespuestaDto<EnlaceFirmaDto>> CrearResponsableAsync(long idUsuario, long idOs, string clave, string token, CancellationToken ct, long? idProgramacion = null) =>
+        CrearConAsync("SP_CrearEnlaceFirmaResponsableMovil", idUsuario, idOs, clave, token, idProgramacion, ct);
 
-    private Task<RespuestaDto<EnlaceFirmaDto>> CrearConAsync(string sp, long idUsuario, long idOs, string? clave, string token, CancellationToken ct) =>
+    private Task<RespuestaDto<EnlaceFirmaDto>> CrearConAsync(string sp, long idUsuario, long idOs, string? clave, string token, long? idProgramacion, CancellationToken ct) =>
         EjecutarAsync<EnlaceFirmaDto>(sp,
             p =>
             {
@@ -21,6 +21,7 @@ public class FirmaEnlaceRepositorio(CadenaConexionBd conexion) : RepositorioSpBa
                 p.AddWithValue("p_id_os",      idOs);
                 if (clave is not null) p.AddWithValue("p_clave", clave);
                 p.AddWithValue("p_token",      token);
+                p.AddWithValue("p_id_programacion", idProgramacion is > 0 ? idProgramacion.Value : DBNull.Value);
             },
             async (r, mensaje) =>
             {
@@ -44,13 +45,14 @@ public class FirmaEnlaceRepositorio(CadenaConexionBd conexion) : RepositorioSpBa
                 var numero = Texto(r, "numero_os") ?? string.Empty;
                 var cliente = Texto(r, "cliente");
                 var contacto = Texto(r, "contacto_nombre");
+                var idProgramacion = EnteroLargoNulo(r, "id_programacion");
 
                 await r.NextResultAsync(ct);
                 var informes = new List<InformeFirmaPublicaDto>();
                 while (await r.ReadAsync(ct))
                     informes.Add(new InformeFirmaPublicaDto(EnteroLargo(r, "id_os_equipo"), Texto(r, "numero_informe"), Texto(r, "equipo"), Texto(r, "codigo_equipo")));
                 return new RespuestaDto<ContextoFirmaPublicaDto>(2, mensaje,
-                    new ContextoFirmaPublicaDto(idOs, idUsuario, clave, new FirmaPublicaDto(tipo, numero, cliente, contacto, informes)));
+                    new ContextoFirmaPublicaDto(idOs, idUsuario, clave, new FirmaPublicaDto(tipo, numero, cliente, contacto, informes), idProgramacion));
             }, ct);
 
     public Task<RespuestaDto<FirmanteEnlaceDto>> FirmarAsync(string token, string trazos, string hash, string nombre, string? ip, CancellationToken ct) =>
@@ -67,6 +69,7 @@ public class FirmaEnlaceRepositorio(CadenaConexionBd conexion) : RepositorioSpBa
             {
                 await r.NextResultAsync(ct);
                 if (!await r.ReadAsync(ct)) return new RespuestaDto<FirmanteEnlaceDto>(1, "No se pudo registrar la firma.");
-                return new RespuestaDto<FirmanteEnlaceDto>(2, mensaje, new FirmanteEnlaceDto(EnteroLargo(r, "id_os"), EnteroLargo(r, "id_usuario")));
+                return new RespuestaDto<FirmanteEnlaceDto>(2, mensaje, new FirmanteEnlaceDto(EnteroLargo(r, "id_os"), EnteroLargo(r, "id_usuario"),
+                    EnteroLargoNulo(r, "id_programacion")));
             }, ct);
 }

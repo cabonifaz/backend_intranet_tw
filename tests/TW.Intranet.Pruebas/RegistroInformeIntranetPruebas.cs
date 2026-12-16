@@ -134,21 +134,21 @@ internal sealed class FirmaRepoFalso : IFirmaConstanciaMovilRepositorio
 {
     public List<(long Usuario, string Clave, string Modo, string? Motivo)> Firmas { get; } = [];
 
-    public Task<RespuestaDto<FirmasMovilDto>> ObtenerFirmasAsync(long idUsuario, long idOs, CancellationToken ct) => Task.FromResult(new RespuestaDto<FirmasMovilDto>(2, "Éxito."));
-    public Task<RespuestaDto<ResumenFirmasMovilDto>> ObtenerResumenAsync(long idUsuario, long idOs, CancellationToken ct) => throw new NotSupportedException();
-    public Task<RespuestaDto<ComparablesFirmaMovilDto>> ObtenerComparablesAsync(long idUsuario, long idOs, string clave, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RespuestaDto<FirmasMovilDto>> ObtenerFirmasAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) => Task.FromResult(new RespuestaDto<FirmasMovilDto>(2, "Éxito."));
+    public Task<RespuestaDto<ResumenFirmasMovilDto>> ObtenerResumenAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
+    public Task<RespuestaDto<ComparablesFirmaMovilDto>> ObtenerComparablesAsync(long idUsuario, long idOs, string clave, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
 
     public Task<RespuestaDto<RegistroFirmaMovilDto>> GuardarFirmaAsync(
-        long idUsuario, long idOs, string clave, string modo, string? trazos, string? hash, string? nombre, string? rutaFoto, string? motivo, CancellationToken ct)
+        long idUsuario, long idOs, string clave, string modo, string? trazos, string? hash, string? nombre, string? rutaFoto, string? motivo, CancellationToken ct, long? idProgramacion = null)
     {
         Firmas.Add((idUsuario, clave, modo, motivo));
         return Task.FromResult(new RespuestaDto<RegistroFirmaMovilDto>(2, "Éxito.", new("ausente", 1, 1, 0, false, false, null)));
     }
 
-    public Task<RespuestaDto<ConstanciaMovilDto>> ObtenerConstanciaAsync(long idUsuario, long idOs, CancellationToken ct) => throw new NotSupportedException();
-    public Task<RespuestaDto<RegistroConstanciaMovilDto>> GuardarConstanciaAsync(long idUsuario, long idOs, string accion, string? trazos, string? hash, string? nombre, string? rutaFoto, CancellationToken ct) => throw new NotSupportedException();
-    public Task<RespuestaDto<CierreConstanciaMovilDto>> RegistrarCierreAsync(long idUsuario, long idOs, string? rutaPdf, string envioEstado, string? envioDestino, string? envioDetalle, CancellationToken ct) => throw new NotSupportedException();
-    public Task<RespuestaDto<string>> ObtenerRutaArchivoAsync(long idUsuario, long idOs, string tipo, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RespuestaDto<ConstanciaMovilDto>> ObtenerConstanciaAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
+    public Task<RespuestaDto<RegistroConstanciaMovilDto>> GuardarConstanciaAsync(long idUsuario, long idOs, string accion, string? trazos, string? hash, string? nombre, string? rutaFoto, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
+    public Task<RespuestaDto<CierreConstanciaMovilDto>> RegistrarCierreAsync(long idUsuario, long idOs, string? rutaPdf, string envioEstado, string? envioDestino, string? envioDetalle, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
+    public Task<RespuestaDto<string>> ObtenerRutaArchivoAsync(long idUsuario, long idOs, string tipo, CancellationToken ct, long? idProgramacion = null) => throw new NotSupportedException();
 }
 
 internal sealed class RelojFijo(DateTime utc) : TimeProvider

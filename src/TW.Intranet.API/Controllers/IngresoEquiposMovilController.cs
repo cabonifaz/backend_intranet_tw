@@ -41,8 +41,9 @@ public class IngresoEquiposMovilController(
     /// El reemplazo no se aplica aquí: se crea una solicitud para Jefatura (requiereAprobacion = true) y se aplica al aprobarla.
     /// </summary>
     [HttpPost("agregar")]
-    public async Task<IActionResult> Agregar(long idOs, [FromQuery] string? codigo, [FromQuery] bool verificar, [FromQuery] long? objetivo, CancellationToken ct)
-        => Responder(await agregarExistente.EjecutarAsync(IdUsuarioActual, idOs, codigo, verificar, objetivo, ct));
+    public async Task<IActionResult> Agregar(long idOs, [FromQuery] string? codigo, [FromQuery] bool verificar, [FromQuery] long? objetivo,
+                                             [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Responder(await agregarExistente.EjecutarAsync(IdUsuarioActual, idOs, codigo, verificar, objetivo, ct, idProgramacion));
 
     /// <summary>
     /// Registra el ingreso de un equipo. Con observaciones o inoperativo exige observación y al menos una foto. Un equipo no se ingresa dos veces en la misma OS.

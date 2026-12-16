@@ -238,13 +238,13 @@ public class RegistroInformeIntranetController(
     public async Task<IActionResult> GenerarInforme(long idOs, long idOsEquipo, CancellationToken ct)
         => Resp(await cierre.GenerarAsync(IdUsuarioActual, idOs, idOsEquipo, ct));
 
-    // ── 6. Firma de informes y constancia (a nivel de la OS): solo formato físico y cliente ausente ──
+    // ── 6. Firma de informes y constancia (a nivel de la OS, o de la visita con ?idProgramacion= si la OS va por visitas): solo formato físico y cliente ausente ──
 
     /// <summary>Informes de la OS con sus responsables, el plazo de aceptación tácita y el avance de firmas.</summary>
     [RequierePermiso(Accion)]
     [HttpGet("firma-informes")]
-    public async Task<IActionResult> FirmaInformes(long idOs, CancellationToken ct)
-        => Resp(await firmaConstancia.FirmasAsync(IdUsuarioActual, idOs, ct));
+    public async Task<IActionResult> FirmaInformes(long idOs, [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Resp(await firmaConstancia.FirmasAsync(IdUsuarioActual, idOs, ct, idProgramacion));
 
     /// <summary>Firma de un responsable en formato físico: foto del papel firmado y nombre de quien firmó.</summary>
     [RequierePermiso(Accion)]
@@ -252,24 +252,24 @@ public class RegistroInformeIntranetController(
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(TamanoMaximoFoto)]
     [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoFoto)]
-    public async Task<IActionResult> FirmarInformeFisico(long idOs, string clave, [FromForm] FormatoFisicoIntranetFormulario f, CancellationToken ct)
+    public async Task<IActionResult> FirmarInformeFisico(long idOs, string clave, [FromForm] FormatoFisicoIntranetFormulario f, [FromQuery] long? idProgramacion, CancellationToken ct)
     {
         await using var s = f.Foto?.OpenReadStream();
-        return Resp(await firmaConstancia.FirmarFisicoAsync(IdUsuarioActual, idOs, clave, s, f.Foto?.Length ?? 0, f.Nombre, ct));
+        return Resp(await firmaConstancia.FirmarFisicoAsync(IdUsuarioActual, idOs, clave, s, f.Foto?.Length ?? 0, f.Nombre, ct, idProgramacion));
     }
 
     /// <summary>"Cliente ausente" de un responsable, con el motivo (de 5 a 300 caracteres).</summary>
     [RequierePermiso(Accion)]
     [HttpPost("firma-informes/{clave}/ausente")]
     [RequestSizeLimit(4 * 1024)]
-    public async Task<IActionResult> FirmarInformeAusente(long idOs, string clave, [FromBody] PeticionFirmaAusenteIntranetDto? d, CancellationToken ct)
-        => Resp(await firmaConstancia.FirmarAusenteAsync(IdUsuarioActual, idOs, clave, d, ct));
+    public async Task<IActionResult> FirmarInformeAusente(long idOs, string clave, [FromBody] PeticionFirmaAusenteIntranetDto? d, [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Resp(await firmaConstancia.FirmarAusenteAsync(IdUsuarioActual, idOs, clave, d, ct, idProgramacion));
 
     /// <summary>Datos de la constancia: cliente, contacto, equipos intervenidos, firma del cliente, envío y responsables que faltan firmar.</summary>
     [RequierePermiso(Accion)]
     [HttpGet("constancia")]
-    public async Task<IActionResult> Constancia(long idOs, CancellationToken ct)
-        => Resp(await firmaConstancia.ConstanciaAsync(IdUsuarioActual, idOs, ct));
+    public async Task<IActionResult> Constancia(long idOs, [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Resp(await firmaConstancia.ConstanciaAsync(IdUsuarioActual, idOs, ct, idProgramacion));
 
     /// <summary>Formato físico de la constancia: foto del papel firmado y nombre de quien firmó. Devuelve la constancia actualizada.</summary>
     [RequierePermiso(Accion)]
@@ -277,24 +277,24 @@ public class RegistroInformeIntranetController(
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(TamanoMaximoFoto)]
     [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoFoto)]
-    public async Task<IActionResult> ConstanciaFisico(long idOs, [FromForm] FormatoFisicoIntranetFormulario f, CancellationToken ct)
+    public async Task<IActionResult> ConstanciaFisico(long idOs, [FromForm] FormatoFisicoIntranetFormulario f, [FromQuery] long? idProgramacion, CancellationToken ct)
     {
         await using var s = f.Foto?.OpenReadStream();
-        return Resp(await firmaConstancia.ConstanciaFisicoAsync(IdUsuarioActual, idOs, s, f.Foto?.Length ?? 0, f.Nombre, ct));
+        return Resp(await firmaConstancia.ConstanciaFisicoAsync(IdUsuarioActual, idOs, s, f.Foto?.Length ?? 0, f.Nombre, ct, idProgramacion));
     }
 
     /// <summary>"Generar constancia": exige la firma del cliente (formato físico). Si todo está firmado cierra el servicio.</summary>
     [RequierePermiso(Accion)]
     [HttpPost("constancia/generar")]
-    public async Task<IActionResult> ConstanciaGenerar(long idOs, CancellationToken ct)
-        => Resp(await firmaConstancia.ConstanciaGenerarAsync(IdUsuarioActual, idOs, ct));
+    public async Task<IActionResult> ConstanciaGenerar(long idOs, [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Resp(await firmaConstancia.ConstanciaGenerarAsync(IdUsuarioActual, idOs, ct, idProgramacion));
 
     /// <summary>El PDF de la constancia ya generada (o, con ?tipo=foto, la foto del formato físico).</summary>
     [RequierePermiso(Accion)]
     [HttpGet("constancia/archivo")]
-    public async Task<IActionResult> ConstanciaArchivo(long idOs, [FromQuery] string? tipo, CancellationToken ct)
+    public async Task<IActionResult> ConstanciaArchivo(long idOs, [FromQuery] string? tipo, [FromQuery] long? idProgramacion, CancellationToken ct)
     {
-        var (contenido, mime, mensaje) = await firmaConstancia.ConstanciaArchivoAsync(IdUsuarioActual, idOs, tipo, ct);
+        var (contenido, mime, mensaje) = await firmaConstancia.ConstanciaArchivoAsync(IdUsuarioActual, idOs, tipo, ct, idProgramacion);
         return contenido is null ? NotFound(new RespuestaDto<object>(1, mensaje ?? "Archivo no encontrado.")) : File(contenido, mime!);
     }
 

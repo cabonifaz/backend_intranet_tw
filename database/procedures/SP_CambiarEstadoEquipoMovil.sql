@@ -11,6 +11,9 @@
 --   - Sin conexión: la app guarda la acción con la hora en que se tocó (p_capturado_utc, UTC del teléfono; solo se respeta si no es futura
 --     —tolerancia 5 min— ni tiene más de 24 h) y la envía al recuperar la señal EN ORDEN; el tiempo trabajado usa esa hora.
 --   - Deja el cambio de estado en auditoria_evento (entidad 'os_equipo'), que la tarjeta muestra como Campo / Anterior / Actual.
+--   - Programación parcial (FN_OsPorVisitas = 1): la visita es la del EQUIPO (la programación activa de la OS que lo incluye, la del técnico
+--     primero; sin equipos elegidos o equipo de campo, la del técnico de hoy). El Hard Stop y los botones se evalúan con esa visita
+--     (@tw_prog_movil); el primer inicio pone la VISITA en_ejecucion y SP_RecalcularEstadoOsProgramaciones deriva la OS. Sin cambio de firma.
 -- Resultados: 1 mensaje; 2 (id_os_equipo, accion, estado, repetida, diferida).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_CambiarEstadoEquipoMovil;
@@ -54,11 +57,15 @@ proc: BEGIN
     DECLARE v_cod_evt     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_ant_txt     VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_nue_txt     VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_prog        BIGINT DEFAULT NULL;
+    DECLARE v_prog_msg    VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_estado_rec  VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
-        ROLLBACK;
         GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        ROLLBACK;
+        SET @tw_prog_movil = NULL;
         DROP TEMPORARY TABLE IF EXISTS tmp_obj_mov;
         SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
     END;
@@ -118,8 +125,27 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Visita del equipo (programación parcial)
+    IF FN_OsPorVisitas(p_id_os) = 1 THEN
+        SET v_prog = (SELECT pr.id_programacion
+                      FROM   os_equipo oe
+                      JOIN   programacion_equipo pe ON pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL
+                      JOIN   programacion pr ON pr.id_programacion = pe.id_programacion AND pr.id_os = p_id_os
+                                            AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL AND pr.cerrada_en IS NULL
+                      WHERE  oe.id = p_id_os_equipo
+                      ORDER BY EXISTS (SELECT 1 FROM programacion_tecnico pt WHERE pt.id_programacion = pr.id_programacion
+                                         AND pt.id_usuario = p_id_usuario AND pt.eliminado_en IS NULL) DESC,
+                               pr.fecha_ejecucion, pr.id_programacion
+                      LIMIT 1);
+        IF v_prog IS NULL THEN
+            CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_prog, v_prog_msg);
+        END IF;
+    END IF;
+
     -- Estado y permisos del objetivo: una sola vez, en SP_ArmarObjetivosMovil
+    SET @tw_prog_movil = v_prog;
     CALL SP_ArmarObjetivosMovil(p_id_os, v_estado_os, v_salida_utc, v_llegada_utc, v_habilitado, v_motivo_no);
+    SET @tw_prog_movil = NULL;
     SELECT t.estado, t.puede_iniciar, t.puede_pausar, t.puede_reanudar, t.bloqueado, t.requiere_aprobacion,
            CONCAT(IFNULL(t.codigo_cliente, IFNULL(t.num_serie, t.codigo_tw)), ' · ', IFNULL(t.nombre, 'Equipo'))
     INTO   v_estado, v_p_iniciar, v_p_pausar, v_p_reanudar, v_bloqueado, v_req_aprob, v_nombre
@@ -210,13 +236,19 @@ proc: BEGIN
             WHERE  id = p_id_os_equipo;
 
             -- El primer equipo iniciado pone la OS "en ejecución" y marca el inicio del trabajo (lo lee la bandeja de seguimiento)
-            IF v_estado_os = 'en_ruta' THEN
+            IF v_prog IS NOT NULL THEN
+                IF v_estado_os = 'en_ruta' THEN
+                    UPDATE programacion SET estado_campo = 'en_ejecucion', modificado_por = p_id_usuario WHERE id_programacion = v_prog;
+                    CALL SP_RecalcularEstadoOsProgramaciones(p_id_os, p_id_usuario, v_estado_rec);
+                END IF;
+            ELSEIF v_estado_os = 'en_ruta' THEN
                 UPDATE orden_servicio SET estado = 'en_ejecucion', modificado_por = p_id_usuario, modificado_en = NOW() WHERE id_os = p_id_os;
             END IF;
             SELECT IF(COUNT(*) > 0, 1, 0) INTO v_hay_inicio
             FROM   evento_campo e
             JOIN   tabla_maestra m ON m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.Num1 = e.id_tipo_evento AND m.String2 = 'INICIO_TRABAJO'
-            WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL AND e.timestamp_utc >= IFNULL(v_salida_utc, '1000-01-01');
+            WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL AND e.timestamp_utc >= IFNULL(v_salida_utc, '1000-01-01')
+              AND  (v_prog IS NULL OR e.id_programacion = v_prog);
             SET v_cod_evt = IF(v_hay_inicio = 0, 'INICIO_TRABAJO', 'REANUDA');
         ELSEIF v_accion = 'pausar' THEN
             UPDATE os_equipo
@@ -236,8 +268,8 @@ proc: BEGIN
         SELECT m.Num1 INTO v_tipo_evt FROM tabla_maestra m
         WHERE  m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.String2 = v_cod_evt AND m.eliminado_en IS NULL LIMIT 1;
         IF v_tipo_evt IS NOT NULL THEN
-            INSERT INTO evento_campo (id_os, id_usuario, id_tipo_evento, timestamp_utc, sincronizado, notas, creado_por)
-            VALUES (p_id_os, p_id_usuario, v_tipo_evt, v_t_utc, 1,
+            INSERT INTO evento_campo (id_os, id_programacion, id_usuario, id_tipo_evento, timestamp_utc, sincronizado, notas, creado_por)
+            VALUES (p_id_os, v_prog, p_id_usuario, v_tipo_evt, v_t_utc, 1,
                     LEFT(CONCAT(CASE v_accion WHEN 'iniciar' THEN 'Trabajo iniciado en ' WHEN 'pausar' THEN 'Pausa en ' ELSE 'Trabajo reanudado en ' END, v_nombre,
                                 IF(v_accion = 'pausar', CONCAT('. Motivo: ', v_motivo), ''),
                                 IF(v_diferida = 1, '. Registrado sin conexión y enviado después.', '')), 1000),

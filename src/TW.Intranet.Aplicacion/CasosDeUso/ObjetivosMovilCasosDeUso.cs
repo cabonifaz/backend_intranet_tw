@@ -31,7 +31,8 @@ public static class EntradaObjetivosMovil
 /// </summary>
 public class ObtenerObjetivosMovilCasoDeUso(IObjetivosMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<ObjetivosMovilDto>> EjecutarAsync(long idUsuario, long idOs, string? buscar, CancellationToken ct = default, bool previo = false)
+    public Task<RespuestaDto<ObjetivosMovilDto>> EjecutarAsync(long idUsuario, long idOs, string? buscar, CancellationToken ct = default, bool previo = false,
+                                                               long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return Task.FromResult(new RespuestaDto<ObjetivosMovilDto>(1, EntradaObjetivosMovil.SinServicio));
@@ -40,14 +41,14 @@ public class ObtenerObjetivosMovilCasoDeUso(IObjetivosMovilRepositorio repositor
         if (texto.Length > EntradaObjetivosMovil.MaxBusqueda)
             return Task.FromResult(new RespuestaDto<ObjetivosMovilDto>(1, $"La búsqueda puede tener hasta {EntradaObjetivosMovil.MaxBusqueda} caracteres."));
 
-        return repositorio.ObtenerAsync(idUsuario, idOs, texto, ct, previo);
+        return repositorio.ObtenerAsync(idUsuario, idOs, texto, ct, previo, idProgramacion);
     }
 }
 
 /// <summary>Selecciona un equipo escaneando su código de barras o QR: solo se acepta uno que sea de la lista de la OS.</summary>
 public class BuscarEquipoQrMovilCasoDeUso(IObjetivosMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<ObjetivoEquipoMovilDto>> EjecutarAsync(long idUsuario, long idOs, string? codigo, CancellationToken ct = default)
+    public Task<RespuestaDto<ObjetivoEquipoMovilDto>> EjecutarAsync(long idUsuario, long idOs, string? codigo, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return Task.FromResult(new RespuestaDto<ObjetivoEquipoMovilDto>(1, EntradaObjetivosMovil.SinServicio));
@@ -56,7 +57,7 @@ public class BuscarEquipoQrMovilCasoDeUso(IObjetivosMovilRepositorio repositorio
         if (limpio is null || limpio.Length > EntradaObjetivosMovil.MaxCodigoQr)
             return Task.FromResult(new RespuestaDto<ObjetivoEquipoMovilDto>(1, "El código escaneado no es válido."));
 
-        return repositorio.BuscarPorQrAsync(idUsuario, idOs, limpio, ct);
+        return repositorio.BuscarPorQrAsync(idUsuario, idOs, limpio, ct, idProgramacion);
     }
 }
 
@@ -131,7 +132,7 @@ public class RegistrarEquipoNuevoMovilCasoDeUso(IObjetivosMovilRepositorio repos
     }
 
     public async Task<RespuestaDto<ResultadoEquipoNuevoMovilDto>> EjecutarAsync(
-        long idUsuario, long idOs, NuevoEquipoMovilDto? equipo, Stream? foto, long tamanoFoto, CancellationToken ct = default)
+        long idUsuario, long idOs, NuevoEquipoMovilDto? equipo, Stream? foto, long tamanoFoto, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, EntradaObjetivosMovil.SinServicio);
@@ -162,7 +163,7 @@ public class RegistrarEquipoNuevoMovilCasoDeUso(IObjetivosMovilRepositorio repos
         buffer.Position = 0;
         await almacen.GuardarAsync(ruta, buffer, ct);
 
-        var r = await repositorio.RegistrarEquipoNuevoAsync(idUsuario, idOs, limpio, ruta, ct);
+        var r = await repositorio.RegistrarEquipoNuevoAsync(idUsuario, idOs, limpio, ruta, ct, idProgramacion);
 
         if (r.IdTipoMensaje != 2 || r.Datos?.FotoGuardada != true)
             await almacen.EliminarAsync(ruta, CancellationToken.None);

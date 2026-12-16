@@ -39,7 +39,7 @@ proc: BEGIN
         FROM   orden_servicio os
         WHERE  os.eliminado_en IS NULL
           AND  os.estado IN ('programada', 'en_ruta', 'en_ejecucion', 'pausada', 'reprogramada', 'bloqueada')
-          AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.cerrada_en IS NOT NULL)
+          AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.clave_visita = 0 AND k.cerrada_en IS NOT NULL)
           AND  os.fecha_ejecucion = CURDATE()
           AND  (os.id_tecnico_principal = p_id_usuario
                 OR EXISTS (SELECT 1 FROM os_personal op

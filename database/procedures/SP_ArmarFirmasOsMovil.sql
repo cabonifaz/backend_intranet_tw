@@ -9,6 +9,8 @@
 --   Aceptación tácita: plazo = FIRMA_ACEPTACION_TACITA_HORAS (48 por defecto) desde que se generó el PRIMER informe (informe_tecnico.generado_en, UTC);
 --   p_segundos = lo que queda (0 si ya venció; NULL si no hay informes generados).
 --   Listo (p_listo = 1) = hay informes, TODOS completos y TODOS los responsables resueltos.
+-- p_id_programacion (programación parcial, conformidad por visita): NULL = toda la OS (como siempre). Con valor = solo los objetivos de esa
+--   visita (equipos de programacion_equipo de esa programación; si la programación no eligió equipos, todos los objetivos visibles de la OS).
 -- Solo lectura.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ArmarFirmasOsMovil;
@@ -17,6 +19,7 @@ DELIMITER $$
 
 CREATE PROCEDURE SP_ArmarFirmasOsMovil(
     IN  p_id_os    BIGINT,
+    IN  p_id_programacion BIGINT,
     OUT p_horas    INT,
     OUT p_vence    DATETIME,
     OUT p_segundos INT,
@@ -78,7 +81,14 @@ BEGIN
     LEFT JOIN informe_tecnico it ON it.id_informe = (SELECT MAX(x.id_informe) FROM informe_tecnico x
                                                      WHERE x.id_os = oe.id_os AND x.id_equipo = oe.id_equipo AND x.eliminado_en IS NULL AND x.generado_en IS NOT NULL)
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL AND oe.id_equipo IS NOT NULL
-      AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)   -- un informe por objetivo de la OS (los mismos equipos que ve el técnico), no por cada fila oculta
+      -- un informe por objetivo (los mismos equipos que ve el técnico), no por cada fila oculta. Por visita: los equipos de esa programación
+      AND  ((p_id_programacion IS NULL AND EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id))
+            OR (p_id_programacion IS NOT NULL
+                AND (EXISTS (SELECT 1 FROM programacion_equipo pe
+                             WHERE pe.id_programacion = p_id_programacion AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)
+                     OR (NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                                     WHERE pe.id_programacion = p_id_programacion AND pe.eliminado_en IS NULL)
+                         AND EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)))))
     ORDER BY oe.id;
 
     -- Aceptación tácita: desde el primer informe generado

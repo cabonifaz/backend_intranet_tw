@@ -6,6 +6,8 @@
 --     algo pendiente) · informes (total) · completos · firmados · responsables · resueltos · listo (todo completo y resuelto) · constancia_firmada ·
 --     constancia_generada · cerrado (servicio cerrado).
 --   Informe: estado COMPLETO (generado, con responsable) o INCOMPLETO con su motivo; firma pendiente | firmado | ausente.
+-- p_id_programacion: visita (programación parcial). Obligatoria si la OS va por visitas (FN_OsPorVisitas); entonces solo cuentan los
+--   informes y la constancia de esa visita. NULL en una OS por OS = como siempre. La cabecera devuelve id_programacion.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerFirmasMovil;
 
@@ -13,9 +15,12 @@ DELIMITER $$
 
 CREATE PROCEDURE SP_ObtenerFirmasMovil(
     IN p_id_usuario BIGINT,
-    IN p_id_os      BIGINT
+    IN p_id_os      BIGINT,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog  BIGINT DEFAULT NULL;
+    DECLARE v_msg_v VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_msg   VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_num   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
@@ -35,9 +40,16 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, v_msg AS Mensaje;
         LEAVE proc;
     END IF;
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 1, 1, v_prog, v_msg_v);
+    IF v_msg_v IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_msg_v AS Mensaje;
+        LEAVE proc;
+    END IF;
 
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
-    SELECT c.firmado_en, c.generada_en, c.cerrada_en INTO v_c_firma, v_c_gen, v_c_cierre FROM os_constancia c WHERE c.id_os = p_id_os;
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    SELECT MAX(c.firmado_en), MAX(c.generada_en), MAX(c.cerrada_en) INTO v_c_firma, v_c_gen, v_c_cierre
+    FROM   os_constancia c WHERE c.id_os = p_id_os AND c.clave_visita = IFNULL(v_prog, 0);
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
@@ -45,7 +57,8 @@ proc: BEGIN
            v_horas AS plazo_horas, v_seg AS segundos_restantes,
            IF(v_seg IS NOT NULL AND v_seg > 0 AND v_ok < v_resp, 1, 0) AS tacita_activa,
            v_inf AS informes, v_comp AS completos, v_firm AS firmados, v_resp AS responsables, v_ok AS resueltos, v_listo AS listo,
-           IF(v_c_firma IS NULL, 0, 1) AS constancia_firmada, IF(v_c_gen IS NULL, 0, 1) AS constancia_generada, IF(v_c_cierre IS NULL, 0, 1) AS cerrado
+           IF(v_c_firma IS NULL, 0, 1) AS constancia_firmada, IF(v_c_gen IS NULL, 0, 1) AS constancia_generada, IF(v_c_cierre IS NULL, 0, 1) AS cerrado,
+           v_prog AS id_programacion
     FROM   orden_servicio os LEFT JOIN cliente c ON c.id_cliente = os.id_cliente
     WHERE  os.id_os = p_id_os;
 

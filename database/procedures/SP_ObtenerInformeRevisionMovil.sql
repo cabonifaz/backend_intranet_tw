@@ -13,7 +13,8 @@
 --   9 datos del informe (1 fila) · 10 ensayos · 11 procedimiento ejecutado · 12 observaciones · 13 recomendaciones. Los resultados 9 a 13 salen de las MISMAS fuentes del detalle de la intranet
 --   (SP_ObtenerDetalleInformeTecnico: tmp_rt_base, informe_tecnico, informe_ensayo, informe_procedimiento, informe_observacion, informe_recomendacion). La tolerancia de pesaje no es un dato del informe:
 --   es la mayor tolerancia de sus puntos de pesaje. Fechas: ISO sin zona (hora de Lima).
--- Requiere las migraciones 93, 101, 113 y 121.
+-- Programación parcial: si la OS va por visitas (FN_OsPorVisitas), las firmas se miden en la visita que tiene el equipo del informe.
+-- Requiere las migraciones 93, 101, 113, 121 y 153.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerInformeRevisionMovil;
 
@@ -50,6 +51,7 @@ proc: BEGIN
     DECLARE v_f_nresp    INT;
     DECLARE v_f_nok      INT;
     DECLARE v_f_listo    TINYINT;
+    DECLARE v_f_prog     BIGINT DEFAULT NULL;
     DECLARE v_firmado    TINYINT DEFAULT 0;
     DECLARE v_completo   TINYINT DEFAULT 0;
     DECLARE v_ausente    TINYINT DEFAULT 0;
@@ -114,8 +116,17 @@ proc: BEGIN
     SELECT MAX(c.id_correccion) INTO v_corr
     FROM   informe_correccion c WHERE c.id_informe = p_id_informe AND c.estado = 'pendiente' AND c.eliminado_en IS NULL;
 
-    -- Firmas del informe (HU-17): el estado exacto lo arma SP_ArmarFirmasOsMovil, una sola vez
-    CALL SP_ArmarFirmasOsMovil(v_id_os, v_f_horas, v_f_vence, v_f_seg, v_f_ninf, v_f_ncomp, v_f_nfirm, v_f_nresp, v_f_nok, v_f_listo);
+    -- Firmas del informe (HU-17): el estado exacto lo arma SP_ArmarFirmasOsMovil, una sola vez.
+    -- Programación parcial: si la OS va por visitas, la visita es la programación activa que tiene el equipo del informe
+    IF FN_OsPorVisitas(v_id_os) = 1 THEN
+        SET v_f_prog = (SELECT MAX(pe.id_programacion)
+                        FROM   informe_tecnico it
+                        JOIN   programacion_equipo pe ON pe.id_equipo = it.id_equipo AND pe.eliminado_en IS NULL
+                        JOIN   programacion pr ON pr.id_programacion = pe.id_programacion AND pr.id_os = it.id_os
+                                              AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+                        WHERE  it.id_informe = p_id_informe);
+    END IF;
+    CALL SP_ArmarFirmasOsMovil(v_id_os, v_f_prog, v_f_horas, v_f_vence, v_f_seg, v_f_ninf, v_f_ncomp, v_f_nfirm, v_f_nresp, v_f_nok, v_f_listo);
     SELECT IFNULL(MAX(i.firmado), 0), IFNULL(MAX(i.completo), 0), MAX(i.resp_nombre), MAX(i.motivo)
       INTO v_firmado, v_completo, v_resp, v_motivo_inc
     FROM tmp_fm_inf i WHERE i.id_informe = p_id_informe;

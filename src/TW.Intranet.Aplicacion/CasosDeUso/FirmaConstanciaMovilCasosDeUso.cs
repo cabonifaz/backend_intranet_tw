@@ -12,22 +12,22 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 /// <summary>Lista de informes de la OS con sus responsables, el plazo de aceptación tácita y el avance de firmas.</summary>
 public class ObtenerFirmasMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<FirmasMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default) =>
-        idUsuario <= 0 || idOs <= 0 ? Task.FromResult(new RespuestaDto<FirmasMovilDto>(1, "Servicio no encontrado.")) : repositorio.ObtenerFirmasAsync(idUsuario, idOs, ct);
+    public Task<RespuestaDto<FirmasMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
+        idUsuario <= 0 || idOs <= 0 ? Task.FromResult(new RespuestaDto<FirmasMovilDto>(1, "Servicio no encontrado.")) : repositorio.ObtenerFirmasAsync(idUsuario, idOs, ct, idProgramacion);
 }
 
 /// <summary>Resumen ligero (para el menú de la orden): cuántos informes hay y cuántos están firmados.</summary>
 public class ObtenerResumenFirmasMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<ResumenFirmasMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default) =>
-        idUsuario <= 0 || idOs <= 0 ? Task.FromResult(new RespuestaDto<ResumenFirmasMovilDto>(1, "Servicio no encontrado.")) : repositorio.ObtenerResumenAsync(idUsuario, idOs, ct);
+    public Task<RespuestaDto<ResumenFirmasMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
+        idUsuario <= 0 || idOs <= 0 ? Task.FromResult(new RespuestaDto<ResumenFirmasMovilDto>(1, "Servicio no encontrado.")) : repositorio.ObtenerResumenAsync(idUsuario, idOs, ct, idProgramacion);
 }
 
 /// <summary>Datos de la constancia de servicio: cliente, contacto, equipos intervenidos, firma del cliente, envío y lo que falta firmar.</summary>
 public class ObtenerConstanciaMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<ConstanciaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default) =>
-        idUsuario <= 0 || idOs <= 0 ? Task.FromResult(new RespuestaDto<ConstanciaMovilDto>(1, "Servicio no encontrado.")) : repositorio.ObtenerConstanciaAsync(idUsuario, idOs, ct);
+    public Task<RespuestaDto<ConstanciaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null) =>
+        idUsuario <= 0 || idOs <= 0 ? Task.FromResult(new RespuestaDto<ConstanciaMovilDto>(1, "Servicio no encontrado.")) : repositorio.ObtenerConstanciaAsync(idUsuario, idOs, ct, idProgramacion);
 }
 
 /// <summary>Utilidades compartidas de la firma (validación de entradas, hash y archivos).</summary>
@@ -63,23 +63,24 @@ public static class EntradaFirmaMovil
 /// <summary>
 /// "Servicio cerrado": cuando TODO está listo (informes completos con sus responsables resueltos, constancia firmada y generada) arma el PDF de la constancia, lo
 /// guarda y, solo si el parámetro CONSTANCIA_ENVIO_CORREO = 1, intenta enviarlo al correo del contacto del cliente. Después el SP persiste el cierre. Si algo falla, no
-/// se pierde nada: el cierre se reintenta al volver a "Generar constancia" o al firmar. NO cambia el estado de la OS (no hay una regla de cierre iniciada por el técnico).
+/// se pierde nada: el cierre se reintenta al volver a "Generar constancia" o al firmar. Por OS no cambia el estado de la OS. Con idProgramacion (programación parcial,
+/// conformidad por visita) cierra esa visita: el SP cierra la programación y deriva el estado de la OS de sus programaciones.
 /// </summary>
 public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio, IGeneradorConstanciaPdf pdf, IAlmacenArchivos almacen, NotificadorCorreo correo)
 {
-    public async Task EjecutarAsync(long idUsuario, long idOs, CancellationToken ct)
+    public async Task EjecutarAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null)
     {
         string? ruta = null;
         try
         {
-            var firmas = await repositorio.ObtenerFirmasAsync(idUsuario, idOs, ct);
-            var constancia = await repositorio.ObtenerConstanciaAsync(idUsuario, idOs, ct);
+            var firmas = await repositorio.ObtenerFirmasAsync(idUsuario, idOs, ct, idProgramacion);
+            var constancia = await repositorio.ObtenerConstanciaAsync(idUsuario, idOs, ct, idProgramacion);
             if (firmas.IdTipoMensaje != 2 || firmas.Datos is null || constancia.IdTipoMensaje != 2 || constancia.Datos is null) return;
             var c = constancia.Datos.Cabecera;
             if (c.CerradaEn is not null || !c.Firmada || c.GeneradaEn is null || !firmas.Datos.Cabecera.Listo) return;
 
             var bytes = pdf.Generar(new DatosConstanciaPdf(constancia.Datos, firmas.Datos));
-            ruta = $"constancias/{idOs}/constancia_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.pdf";
+            ruta = $"constancias/{idOs}/constancia_{(idProgramacion is > 0 ? $"v{idProgramacion}_" : "")}{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.pdf";
             await almacen.GuardarAsync(ruta, new MemoryStream(bytes), ct);
 
             string estado, detalle; string? destino = null;
@@ -97,7 +98,7 @@ public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repos
                 estado = envio.Enviado ? "enviado" : "error";
                 detalle = envio.Enviado ? "Enviado." : (envio.Error ?? "No se pudo enviar el correo.");
             }
-            var cierre = await repositorio.RegistrarCierreAsync(idUsuario, idOs, ruta, estado, destino, detalle.Length > 300 ? detalle[..300] : detalle, ct);
+            var cierre = await repositorio.RegistrarCierreAsync(idUsuario, idOs, ruta, estado, destino, detalle.Length > 300 ? detalle[..300] : detalle, ct, idProgramacion);
             if (cierre.IdTipoMensaje != 2) await almacen.EliminarAsync(ruta, CancellationToken.None);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -113,7 +114,8 @@ public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repos
 /// </summary>
 public class FirmarResponsableMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio, IAlmacenArchivos almacen, CierreServicioMovilCasoDeUso cierre)
 {
-    public async Task<RespuestaDto<FirmasMovilDto>> EjecutarAsync(long idUsuario, long idOs, string? clave, PeticionFirmaResponsableMovilDto? d, CancellationToken ct = default)
+    public async Task<RespuestaDto<FirmasMovilDto>> EjecutarAsync(long idUsuario, long idOs, string? clave, PeticionFirmaResponsableMovilDto? d, CancellationToken ct = default,
+                                                                 long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return new(1, "Servicio no encontrado.");
         if (!EntradaFirmaMovil.ClaveValida(clave)) return new(1, "El responsable no es válido.");
@@ -131,18 +133,19 @@ public class FirmarResponsableMovilCasoDeUso(IFirmaConstanciaMovilRepositorio re
             trazos = d?.Trazos is { } t ? t.GetRawText() : null;
             var (leidos, error) = ComparadorFirmas.Leer(trazos);
             if (leidos is null) return new(1, error ?? "La firma no es válida.");
-            var comparables = await repositorio.ObtenerComparablesAsync(idUsuario, idOs, clave!, ct);
+            var comparables = await repositorio.ObtenerComparablesAsync(idUsuario, idOs, clave!, ct, idProgramacion);
             if (comparables.IdTipoMensaje != 2 || comparables.Datos is null) return new(comparables.IdTipoMensaje, comparables.Mensaje);
             if (ComparadorFirmas.MasParecida(trazos!, comparables.Datos.Firmas.Select(f => (f.Nombre, f.Trazos))) is { } parecida && parecida.Pct >= comparables.Datos.UmbralPct)
                 return new(1, ComparadorFirmas.MensajeRechazo(parecida.Nombre, parecida.Pct));
             hash = EntradaFirmaMovil.Hash(trazos!);
         }
 
-        var r = await repositorio.GuardarFirmaAsync(idUsuario, idOs, clave!, modo, trazos, hash, null, null, motivo, ct);
-        return await TerminarAsync(idUsuario, idOs, r, ct);
+        var r = await repositorio.GuardarFirmaAsync(idUsuario, idOs, clave!, modo, trazos, hash, null, null, motivo, ct, idProgramacion);
+        return await TerminarAsync(idUsuario, idOs, r, idProgramacion, ct);
     }
 
-    public async Task<RespuestaDto<FirmasMovilDto>> EjecutarFisicoAsync(long idUsuario, long idOs, string? clave, Stream? foto, long tamano, string? nombre, CancellationToken ct = default)
+    public async Task<RespuestaDto<FirmasMovilDto>> EjecutarFisicoAsync(long idUsuario, long idOs, string? clave, Stream? foto, long tamano, string? nombre, CancellationToken ct = default,
+                                                                       long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return new(1, "Servicio no encontrado.");
         if (!EntradaFirmaMovil.ClaveValida(clave)) return new(1, "El responsable no es válido.");
@@ -154,18 +157,18 @@ public class FirmarResponsableMovilCasoDeUso(IFirmaConstanciaMovilRepositorio re
         var ruta = $"firmas/{idOs}/{clave}_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.jpg";
         await almacen.GuardarAsync(ruta, new MemoryStream(bytes), ct);
         RespuestaDto<RegistroFirmaMovilDto> r;
-        try { r = await repositorio.GuardarFirmaAsync(idUsuario, idOs, clave!, "fisico", null, null, quien, ruta, null, ct); }
+        try { r = await repositorio.GuardarFirmaAsync(idUsuario, idOs, clave!, "fisico", null, null, quien, ruta, null, ct, idProgramacion); }
         catch { await almacen.EliminarAsync(ruta, CancellationToken.None); throw; }
         if (r.IdTipoMensaje != 2) await almacen.EliminarAsync(ruta, CancellationToken.None);
-        return await TerminarAsync(idUsuario, idOs, r, ct);
+        return await TerminarAsync(idUsuario, idOs, r, idProgramacion, ct);
     }
 
-    private async Task<RespuestaDto<FirmasMovilDto>> TerminarAsync(long idUsuario, long idOs, RespuestaDto<RegistroFirmaMovilDto> r, CancellationToken ct)
+    private async Task<RespuestaDto<FirmasMovilDto>> TerminarAsync(long idUsuario, long idOs, RespuestaDto<RegistroFirmaMovilDto> r, long? idProgramacion, CancellationToken ct)
     {
         if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
         if (r.Datos.RutaFotoAnterior is { Length: > 0 } anterior) await almacen.EliminarAsync(anterior, CancellationToken.None);
-        if (r.Datos.CierreListo) await cierre.EjecutarAsync(idUsuario, idOs, ct);
-        var lista = await repositorio.ObtenerFirmasAsync(idUsuario, idOs, ct);
+        if (r.Datos.CierreListo) await cierre.EjecutarAsync(idUsuario, idOs, ct, idProgramacion);
+        var lista = await repositorio.ObtenerFirmasAsync(idUsuario, idOs, ct, idProgramacion);
         return lista.IdTipoMensaje == 2 ? new(2, r.Mensaje, lista.Datos) : new(lista.IdTipoMensaje, lista.Mensaje);
     }
 }
@@ -173,7 +176,8 @@ public class FirmarResponsableMovilCasoDeUso(IFirmaConstanciaMovilRepositorio re
 /// <summary>Firma del cliente en la constancia (dispositivo o formato físico) y "Generar constancia". Devuelve la constancia actualizada.</summary>
 public class FirmarConstanciaMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio, IAlmacenArchivos almacen, CierreServicioMovilCasoDeUso cierre)
 {
-    public async Task<RespuestaDto<ConstanciaMovilDto>> FirmaAsync(long idUsuario, long idOs, PeticionFirmaConstanciaMovilDto? d, CancellationToken ct = default)
+    public async Task<RespuestaDto<ConstanciaMovilDto>> FirmaAsync(long idUsuario, long idOs, PeticionFirmaConstanciaMovilDto? d, CancellationToken ct = default,
+                                                              long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return new(1, "Servicio no encontrado.");
         var nombre = EntradaFirmaMovil.Nombre(d?.Nombre);
@@ -181,11 +185,12 @@ public class FirmarConstanciaMovilCasoDeUso(IFirmaConstanciaMovilRepositorio rep
         var trazos = d?.Trazos is { } t ? t.GetRawText() : null;
         var (leidos, error) = ComparadorFirmas.Leer(trazos);
         if (leidos is null) return new(1, error ?? "La firma no es válida.");
-        var r = await repositorio.GuardarConstanciaAsync(idUsuario, idOs, "firma", trazos, EntradaFirmaMovil.Hash(trazos!), nombre, null, ct);
-        return await TerminarAsync(idUsuario, idOs, r, ct);
+        var r = await repositorio.GuardarConstanciaAsync(idUsuario, idOs, "firma", trazos, EntradaFirmaMovil.Hash(trazos!), nombre, null, ct, idProgramacion);
+        return await TerminarAsync(idUsuario, idOs, r, idProgramacion, ct);
     }
 
-    public async Task<RespuestaDto<ConstanciaMovilDto>> FisicoAsync(long idUsuario, long idOs, Stream? foto, long tamano, string? nombre, CancellationToken ct = default)
+    public async Task<RespuestaDto<ConstanciaMovilDto>> FisicoAsync(long idUsuario, long idOs, Stream? foto, long tamano, string? nombre, CancellationToken ct = default,
+                                                               long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return new(1, "Servicio no encontrado.");
         var quien = EntradaFirmaMovil.Nombre(nombre);
@@ -195,25 +200,25 @@ public class FirmarConstanciaMovilCasoDeUso(IFirmaConstanciaMovilRepositorio rep
         var ruta = $"constancias/{idOs}/formato_fisico_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.jpg";
         await almacen.GuardarAsync(ruta, new MemoryStream(bytes), ct);
         RespuestaDto<RegistroConstanciaMovilDto> r;
-        try { r = await repositorio.GuardarConstanciaAsync(idUsuario, idOs, "fisico", null, null, quien, ruta, ct); }
+        try { r = await repositorio.GuardarConstanciaAsync(idUsuario, idOs, "fisico", null, null, quien, ruta, ct, idProgramacion); }
         catch { await almacen.EliminarAsync(ruta, CancellationToken.None); throw; }
         if (r.IdTipoMensaje != 2) await almacen.EliminarAsync(ruta, CancellationToken.None);
-        return await TerminarAsync(idUsuario, idOs, r, ct);
+        return await TerminarAsync(idUsuario, idOs, r, idProgramacion, ct);
     }
 
-    public async Task<RespuestaDto<ConstanciaMovilDto>> GenerarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    public async Task<RespuestaDto<ConstanciaMovilDto>> GenerarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return new(1, "Servicio no encontrado.");
-        var r = await repositorio.GuardarConstanciaAsync(idUsuario, idOs, "generar", null, null, null, null, ct);
-        return await TerminarAsync(idUsuario, idOs, r, ct);
+        var r = await repositorio.GuardarConstanciaAsync(idUsuario, idOs, "generar", null, null, null, null, ct, idProgramacion);
+        return await TerminarAsync(idUsuario, idOs, r, idProgramacion, ct);
     }
 
-    private async Task<RespuestaDto<ConstanciaMovilDto>> TerminarAsync(long idUsuario, long idOs, RespuestaDto<RegistroConstanciaMovilDto> r, CancellationToken ct)
+    private async Task<RespuestaDto<ConstanciaMovilDto>> TerminarAsync(long idUsuario, long idOs, RespuestaDto<RegistroConstanciaMovilDto> r, long? idProgramacion, CancellationToken ct)
     {
         if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
         if (r.Datos.RutaFotoAnterior is { Length: > 0 } anterior) await almacen.EliminarAsync(anterior, CancellationToken.None);
-        if (r.Datos.CierreListo) await cierre.EjecutarAsync(idUsuario, idOs, ct);
-        var c = await repositorio.ObtenerConstanciaAsync(idUsuario, idOs, ct);
+        if (r.Datos.CierreListo) await cierre.EjecutarAsync(idUsuario, idOs, ct, idProgramacion);
+        var c = await repositorio.ObtenerConstanciaAsync(idUsuario, idOs, ct, idProgramacion);
         return c.IdTipoMensaje == 2 ? new(2, r.Mensaje, c.Datos) : new(c.IdTipoMensaje, c.Mensaje);
     }
 }
@@ -221,12 +226,13 @@ public class FirmarConstanciaMovilCasoDeUso(IFirmaConstanciaMovilRepositorio rep
 /// <summary>PDF de la constancia ya generada (o, con tipo foto, la foto del formato físico). Solo de una OS del técnico.</summary>
 public class ObtenerArchivoConstanciaMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio, IAlmacenArchivos almacen)
 {
-    public async Task<(Stream? Contenido, string? Tipo, string? Mensaje)> EjecutarAsync(long idUsuario, long idOs, string? tipo, CancellationToken ct = default)
+    public async Task<(Stream? Contenido, string? Tipo, string? Mensaje)> EjecutarAsync(long idUsuario, long idOs, string? tipo, CancellationToken ct = default,
+                                                                                       long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0) return (null, null, "Servicio no encontrado.");
         var t = (tipo ?? "pdf").Trim().ToLowerInvariant();
         if (t is not ("pdf" or "foto")) return (null, null, "El archivo pedido no es válido.");
-        var r = await repositorio.ObtenerRutaArchivoAsync(idUsuario, idOs, t, ct);
+        var r = await repositorio.ObtenerRutaArchivoAsync(idUsuario, idOs, t, ct, idProgramacion);
         if (r.IdTipoMensaje != 2 || string.IsNullOrEmpty(r.Datos)) return (null, null, r.Mensaje);
         var s = await almacen.AbrirLecturaAsync(r.Datos, ct);
         return s is null ? (null, null, "El archivo ya no está disponible.") : (s, t == "pdf" ? "application/pdf" : "image/jpeg", null);

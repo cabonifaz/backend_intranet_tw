@@ -30,10 +30,12 @@ public class IngresoEquiposMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<IngresosOsMovilDto>(2, mensaje, new IngresosOsMovilDto(lista));
             }, ct);
 
-    public Task<RespuestaDto<EquipoAgregadoMovilDto>> AgregarExistenteAsync(long idUsuario, long idOs, string codigo, bool soloVerificar, long? idOsEquipoObjetivo, CancellationToken ct) =>
+    public Task<RespuestaDto<EquipoAgregadoMovilDto>> AgregarExistenteAsync(long idUsuario, long idOs, string codigo, bool soloVerificar, long? idOsEquipoObjetivo, CancellationToken ct,
+                                                                           long? idProgramacion = null) =>
         EjecutarAsync<EquipoAgregadoMovilDto>("SP_AgregarEquipoExistenteOsMovil",
             p =>
             {
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
                 p.AddWithValue("p_id_usuario", idUsuario);
                 p.AddWithValue("p_id_os", idOs);
                 p.AddWithValue("p_codigo", codigo);

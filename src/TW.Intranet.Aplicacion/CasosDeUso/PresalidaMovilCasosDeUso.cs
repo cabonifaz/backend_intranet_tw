@@ -151,12 +151,13 @@ public static class ReglasChecklistSalida
 /// <summary>Detalle de una OS del técnico que inició sesión (el id del técnico sale del token).</summary>
 public class ObtenerDetalleServicioMovilCasoDeUso(IPresalidaMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<DetalleServicioMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    /// <param name="idProgramacion">La visita (programación parcial); null = la del técnico de hoy o la OS completa.</param>
+    public Task<RespuestaDto<DetalleServicioMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return Task.FromResult(new RespuestaDto<DetalleServicioMovilDto>(1, "Servicio no encontrado o no asignado a tu usuario."));
 
-        return repositorio.ObtenerDetalleAsync(idUsuario, idOs, ct);
+        return repositorio.ObtenerDetalleAsync(idUsuario, idOs, ct, idProgramacion);
     }
 }
 
@@ -273,7 +274,8 @@ public class SolicitarAutorizacionSalidaMovilCasoDeUso(IPresalidaMovilRepositori
 /// </summary>
 public class IniciarTrasladoMovilCasoDeUso(IPresalidaMovilRepositorio repositorio)
 {
-    public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    /// <param name="idProgramacion">La visita (programación parcial); null = la del técnico de hoy o la OS completa.</param>
+    public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, "Servicio no encontrado o no asignado a tu usuario.");
@@ -297,7 +299,7 @@ public class IniciarTrasladoMovilCasoDeUso(IPresalidaMovilRepositorio repositori
             return new(1, mensaje, checklist);
         }
 
-        var r = await repositorio.IniciarTrasladoAsync(idUsuario, idOs, checklist.SaleConVistoBueno, ct);
+        var r = await repositorio.IniciarTrasladoAsync(idUsuario, idOs, checklist.SaleConVistoBueno, ct, idProgramacion);
         if (r.IdTipoMensaje != 2)
             return new(r.IdTipoMensaje, r.Mensaje);
 

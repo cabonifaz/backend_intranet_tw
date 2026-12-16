@@ -14,6 +14,7 @@
 --     también la muestra en «Alertas críticas» mientras la solicitud siga pendiente (SP_ArmarSeguimientoOperativo).
 --   - Deja también una notificación al propio técnico ("Solicitud de autorización enviada") para que la vea en la app.
 --   - Deja registro en autorizacion_salida_os (con area_destino) y auditoria_evento.
+--   - Programación parcial (FN_OsPorVisitas = 1): cada visita pide su visto bueno; solo cuentan las solicitudes posteriores a la última salida de la OS.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_SolicitarAutorizacionSalidaMovil;
 
@@ -38,6 +39,7 @@ proc: BEGIN
     DECLARE v_notificados VARCHAR(600) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_salida_ok   TINYINT DEFAULT 1;
     DECLARE v_salida_msg  VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ult_salida  DATETIME DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -81,9 +83,17 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    IF FN_OsPorVisitas(p_id_os) = 1 THEN
+        SELECT MAX(e.timestamp_utc) INTO v_ult_salida
+        FROM   evento_campo e
+        JOIN   tabla_maestra m ON m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.Num1 = e.id_tipo_evento AND m.String2 = 'SALIDA_BASE'
+        WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL;
+    END IF;
+
     SELECT a.estado INTO v_aut_estado
     FROM   autorizacion_salida_os a
     WHERE  a.id_os = p_id_os AND a.eliminado_en IS NULL
+      AND  (v_ult_salida IS NULL OR a.creado_en > v_ult_salida)
     ORDER BY a.id_autorizacion DESC LIMIT 1;
 
     IF v_aut_estado = 'pendiente' THEN

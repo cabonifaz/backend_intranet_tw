@@ -8,6 +8,7 @@
 --      + área que autoriza la salida (según la RQ) y su(s) encargado(s)
 --      + salida_habilitada / salida_mensaje: la salida se valida solo desde el día programado
 --        (regla en SP_ObtenerSalidaHabilitadaMovil; la consulta sigue disponible antes de ese día).
+-- Programación parcial (FN_OsPorVisitas = 1): la autorización vigente es la última POSTERIOR a la última salida de la OS (cada visita pide la suya).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerChecklistSalidaMovil;
 
@@ -20,6 +21,7 @@ CREATE PROCEDURE SP_ObtenerChecklistSalidaMovil(
 proc: BEGIN
     DECLARE v_salida_ok  TINYINT DEFAULT 1;
     DECLARE v_salida_msg VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ult_salida DATETIME DEFAULT NULL;
 
     IF NOT EXISTS (SELECT 1 FROM orden_servicio os
                    WHERE os.id_os = p_id_os AND os.eliminado_en IS NULL
@@ -31,6 +33,13 @@ proc: BEGIN
     END IF;
 
     CALL SP_ObtenerSalidaHabilitadaMovil(p_id_os, v_salida_ok, v_salida_msg);
+
+    IF FN_OsPorVisitas(p_id_os) = 1 THEN
+        SELECT MAX(e.timestamp_utc) INTO v_ult_salida
+        FROM   evento_campo e
+        JOIN   tabla_maestra m ON m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.Num1 = e.id_tipo_evento AND m.String2 = 'SALIDA_BASE'
+        WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL;
+    END IF;
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
@@ -97,7 +106,8 @@ proc: BEGIN
     LEFT JOIN expediente_digital ed ON ed.id_expediente = os.id_expediente
     LEFT JOIN autorizacion_salida_os au
            ON au.id_autorizacion = (SELECT MAX(a2.id_autorizacion) FROM autorizacion_salida_os a2
-                                    WHERE a2.id_os = os.id_os AND a2.eliminado_en IS NULL)
+                                    WHERE a2.id_os = os.id_os AND a2.eliminado_en IS NULL
+                                      AND (v_ult_salida IS NULL OR a2.creado_en > v_ult_salida))
     LEFT JOIN usuario            jf ON jf.id_usuario    = au.id_jefe
     LEFT JOIN requerimiento      rq ON rq.id_requerimiento = ed.id_requerimiento
     LEFT JOIN area_servicio_rq   asr ON asr.id_area_rq  = rq.id_area

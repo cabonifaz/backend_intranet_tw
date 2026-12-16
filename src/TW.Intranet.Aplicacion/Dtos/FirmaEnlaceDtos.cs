@@ -14,8 +14,9 @@ public record InformeFirmaPublicaDto(long IdOsEquipo, string? NumeroInforme, str
 public record FirmaPublicaDto(string Tipo, string NumeroOs, string? Cliente, string? ContactoNombre, List<InformeFirmaPublicaDto> Informes);
 
 /// <summary>Interno: incluye la OS y el técnico del enlace, que no salen al navegador.</summary>
-public record ContextoFirmaPublicaDto(long IdOs, long IdUsuario, string? Clave, FirmaPublicaDto Datos);
+public record ContextoFirmaPublicaDto(long IdOs, long IdUsuario, string? Clave, FirmaPublicaDto Datos, long? IdProgramacion = null);
 
-public record FirmanteEnlaceDto(long IdOs, long IdUsuario);
+/// <summary>IdProgramacion: la visita del enlace (programación parcial); NULL = enlace por OS.</summary>
+public record FirmanteEnlaceDto(long IdOs, long IdUsuario, long? IdProgramacion = null);
 
 public record PeticionFirmaEnlaceDto(string? Nombre, System.Text.Json.JsonElement? Trazos);

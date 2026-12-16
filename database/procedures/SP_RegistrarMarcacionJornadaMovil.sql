@@ -11,6 +11,9 @@
 --     NO deja salir (regla de negocio); si están todos, la OS pasa a «finalizada» (evento de campo CIERRE, hora fin real, auditoría) y sale del Seguimiento Operativo (queda en
 --     Revisión de Informes). Con otro servicio del día en ejecución la salida se puede marcar de nuevo (jornada_salida guarda cada salida; jornada_marcacion solo la primera).
 --   · Cada marcación deja también una posición en ubicacion_tecnico: el técnico aparece de inmediato en el mapa del Seguimiento Operativo de la intranet.
+--   · Programación parcial (FN_OsPorVisitas = 1): la salida de planta concluye la VISITA del día del técnico (no la OS): se exigen ejecutados
+--     solo los equipos de esa visita, la visita pasa a finalizada (hora_fin_real), el evento CIERRE lleva su id_programacion y el estado de la
+--     OS lo deriva SP_RecalcularEstadoOsProgramaciones (finalizada solo cuando terminan todas las visitas y no quedan equipos por programar).
 -- Auditoría: auditoria_evento (jornada_marcacion). Se bloquea al usuario para serializar sus marcaciones.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) marcación registrada y el estado siguiente.
 -- ============================================================
@@ -38,6 +41,8 @@ proc: BEGIN
     DECLARE v_estado2   VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_sig2      VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_n2        INT;
+    DECLARE v_visitas   TINYINT DEFAULT 0;
+    DECLARE v_estado_rec VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_ult2      DATETIME;
     DECLARE v_id_usr    BIGINT;
     DECLARE v_existente BIGINT DEFAULT NULL;
@@ -139,14 +144,25 @@ proc: BEGIN
           AND  EXISTS (SELECT 1 FROM programacion pg WHERE pg.id_os = os.id_os AND pg.estado = 'confirmada' AND pg.eliminado_en IS NULL AND pg.fecha_ejecucion = v_fecha)
         ORDER BY os.id_os LIMIT 1;
         IF v_id_os IS NOT NULL THEN
-            SELECT MAX(pg.id_programacion) INTO v_id_prog FROM programacion pg
-            WHERE  pg.id_os = v_id_os AND pg.estado = 'confirmada' AND pg.eliminado_en IS NULL AND pg.fecha_ejecucion = v_fecha;
+            SET v_visitas = FN_OsPorVisitas(v_id_os);
+            IF v_visitas = 1 THEN
+                -- La visita de hoy del técnico que está en campo
+                SET v_id_prog = (SELECT pg.id_programacion FROM programacion pg
+                                 JOIN   programacion_tecnico pt ON pt.id_programacion = pg.id_programacion AND pt.id_usuario = p_id_usuario AND pt.eliminado_en IS NULL
+                                 WHERE  pg.id_os = v_id_os AND pg.estado <> 'cancelada' AND pg.eliminado_en IS NULL AND pg.fecha_ejecucion = v_fecha
+                                   AND  pg.estado_campo IN ('en_ejecucion', 'en_ruta')
+                                 ORDER BY (pg.estado_campo = 'en_ejecucion') DESC, pg.hora_inicio, pg.id_programacion LIMIT 1);
+            END IF;
+            IF v_id_prog IS NULL THEN
+                SELECT MAX(pg.id_programacion) INTO v_id_prog FROM programacion pg
+                WHERE  pg.id_os = v_id_os AND pg.estado = 'confirmada' AND pg.eliminado_en IS NULL AND pg.fecha_ejecucion = v_fecha;
+            END IF;
             SELECT COUNT(*) INTO v_n_prog FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
-            -- mismos equipos que ve el técnico en la app (SP_ArmarObjetivosMovil)
+            -- mismos equipos que ve el técnico en la app (SP_ArmarObjetivosMovil); por visitas, solo los de la visita
             SELECT COUNT(*) INTO v_pend
             FROM   os_equipo oe
             WHERE  oe.id_os = v_id_os AND oe.eliminado_en IS NULL AND IFNULL(oe.estado_ejecucion, '') <> 'ejecutado'
-              AND  (v_n_prog = 0 OR oe.ingresado_en_campo = 1
+              AND  (v_n_prog = 0 OR (oe.ingresado_en_campo = 1 AND v_visitas = 0)
                     OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL));
             IF v_pend > 0 THEN
                 ROLLBACK;
@@ -197,17 +213,28 @@ proc: BEGIN
         IF v_id_os IS NOT NULL THEN
             SELECT t.Num1 INTO v_tipo_cie FROM tabla_maestra t WHERE t.Descripcion = 'TIPO_EVENTO_CAMPO' AND t.IdEmpresa = 1 AND t.String2 = 'CIERRE' LIMIT 1;
             IF v_tipo_cie IS NOT NULL THEN
-                INSERT INTO evento_campo (id_os, id_usuario, id_tipo_evento, timestamp_utc, latitud, longitud, sincronizado, notas, creado_por)
-                VALUES (v_id_os, p_id_usuario, v_tipo_cie, v_marcado, p_latitud, p_longitud, 1,
-                        'Salida de planta marcada en el Reloj marcador: el técnico concluyó el servicio.', p_id_usuario);
+                INSERT INTO evento_campo (id_os, id_programacion, id_usuario, id_tipo_evento, timestamp_utc, latitud, longitud, sincronizado, notas, creado_por)
+                VALUES (v_id_os, IF(v_visitas = 1, v_id_prog, NULL), p_id_usuario, v_tipo_cie, v_marcado, p_latitud, p_longitud, 1,
+                        IF(v_visitas = 1, 'Salida de planta marcada en el Reloj marcador: el técnico concluyó la visita.',
+                                          'Salida de planta marcada en el Reloj marcador: el técnico concluyó el servicio.'), p_id_usuario);
             END IF;
-            UPDATE orden_servicio
-            SET    estado = 'finalizada', hora_fin_real = TIME(CONVERT_TZ(v_marcado, '+00:00', '-05:00')), modificado_por = p_id_usuario, modificado_en = NOW()
-            WHERE  id_os = v_id_os;
+            IF v_visitas = 1 AND v_id_prog IS NOT NULL THEN
+                UPDATE programacion
+                SET    estado_campo = 'finalizada', hora_fin_real = TIME(CONVERT_TZ(v_marcado, '+00:00', '-05:00')), modificado_por = p_id_usuario
+                WHERE  id_programacion = v_id_prog;
+                CALL SP_RecalcularEstadoOsProgramaciones(v_id_os, p_id_usuario, v_estado_rec);
+            ELSE
+                UPDATE orden_servicio
+                SET    estado = 'finalizada', hora_fin_real = TIME(CONVERT_TZ(v_marcado, '+00:00', '-05:00')), modificado_por = p_id_usuario, modificado_en = NOW()
+                WHERE  id_os = v_id_os;
+                SET v_estado_rec = 'finalizada';
+            END IF;
             INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
-            VALUES ('orden_servicio', v_id_os, 'cerrar_por_salida_planta', 'en_ejecucion', 'finalizada',
-                    LEFT(CONCAT('El técnico marcó la salida de planta a las ', TIME_FORMAT(CONVERT_TZ(v_marcado, '+00:00', '-05:00'), '%H:%i'), ' y concluyó el servicio ', v_num_os, '.'), 900),
-                    p_id_usuario, NOW(), JSON_OBJECT('id_os', v_id_os, 'fecha', DATE_FORMAT(v_fecha, '%Y-%m-%d')));
+            VALUES ('orden_servicio', v_id_os, 'cerrar_por_salida_planta', 'en_ejecucion', v_estado_rec,
+                    LEFT(CONCAT('El técnico marcó la salida de planta a las ', TIME_FORMAT(CONVERT_TZ(v_marcado, '+00:00', '-05:00'), '%H:%i'),
+                                IF(v_visitas = 1, ' y concluyó la visita del servicio ', ' y concluyó el servicio '), v_num_os, '.'), 900),
+                    p_id_usuario, NOW(), JSON_OBJECT('id_os', v_id_os, 'fecha', DATE_FORMAT(v_fecha, '%Y-%m-%d'),
+                                                     'id_programacion', IF(v_visitas = 1, v_id_prog, NULL)));
             SET v_cerro = 1;
         END IF;
     END IF;
@@ -225,7 +252,11 @@ proc: BEGIN
     COMMIT;
 
     CALL SP_EstadoJornadaMovil(p_id_usuario, v_fecha, v_n2, v_estado2, v_sig2, v_ult2);
-    SELECT 2 AS IdTipoMensaje, CONCAT(v_nombre, ' registrado.', IF(v_cerro = 1, CONCAT(' El servicio ', v_num_os, ' quedó finalizado.'), '')) AS Mensaje;
+    SELECT 2 AS IdTipoMensaje, CONCAT(v_nombre, ' registrado.',
+                                      IF(v_cerro = 1,
+                                         IF(v_visitas = 1 AND IFNULL(v_estado_rec, '') <> 'finalizada',
+                                            CONCAT(' La visita del servicio ', v_num_os, ' quedó finalizada.'),
+                                            CONCAT(' El servicio ', v_num_os, ' quedó finalizado.')), '')) AS Mensaje;
     SELECT p_tipo AS tipo, 0 AS repetida, v_estado2 AS estado, v_sig2 AS siguiente,
            TIME_FORMAT(CONVERT_TZ(v_marcado, '+00:00', '-05:00'), '%H:%i:%s') AS hora, v_lugar AS lugar, v_punt AS puntualidad, v_dif AS minutos_diferencia;
 END$$
