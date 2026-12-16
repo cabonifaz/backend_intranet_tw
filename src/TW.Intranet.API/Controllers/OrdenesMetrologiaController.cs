@@ -103,7 +103,7 @@ public class OrdenesMetrologiaController(
     public async Task<IActionResult> Preparar([FromQuery] long idPropuesta, CancellationToken ct = default)
     {
         if (await SiNoEsOm(null, idPropuesta, null, ct) is { } error) return error;
-        return Responder(await preparar.EjecutarAsync(idPropuesta, null, IdUsuarioActual, ct));
+        return Responder(await preparar.EjecutarAsync(idPropuesta, null, IdUsuarioActual, ct, Tipo));
     }
 
     /// <summary>Ficha de edición: borrador, o emitida con la edición aprobada por el Jefe Comercial.</summary>
@@ -122,6 +122,7 @@ public class OrdenesMetrologiaController(
     public async Task<IActionResult> Crear([FromBody] GuardarOrdenServicioDto? datos, CancellationToken ct = default)
     {
         if (datos?.IdPropuesta is > 0 && await SiNoEsOm(null, datos.IdPropuesta, null, ct) is { } error) return error;
+        if (datos is not null) datos.Tipo = Tipo;   // #4483: esta bandeja emite OM
         return Responder(await guardar.EjecutarAsync(0, datos, IdUsuarioActual, ct));
     }
 

@@ -283,13 +283,14 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
             async (r, mensaje) => new RespuestaDto<List<OpcionFiltroDto>>(2, mensaje, await LeerOpcionesAsync(r, ct)),
             ct);
 
-    public Task<RespuestaDto<FichaOrdenServicioDto>> PrepararAsync(long? idPropuesta, long? idOs, long idUsuario, CancellationToken ct)
+    public Task<RespuestaDto<FichaOrdenServicioDto>> PrepararAsync(long? idPropuesta, long? idOs, long idUsuario, CancellationToken ct, string? tipo = null)
         => EjecutarAsync("SP_PrepararOrdenServicio",
             p =>
             {
                 p.AddWithValue("p_id_usuario",   idUsuario);
                 p.AddWithValue("p_id_propuesta", Valor(idPropuesta));
                 p.AddWithValue("p_id_os",        Valor(idOs));
+                p.AddWithValue("p_tipo",         Valor(tipo));
             },
             async (r, mensaje) =>
             {
@@ -307,6 +308,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                     EquiposPendientes      = Tiene(r, "equipos_pendientes") ? Entero(r, "equipos_pendientes") : 0,
                     TotalEquiposCotizados  = Tiene(r, "total_equipos_cotizados") ? Entero(r, "total_equipos_cotizados") : 0,
                     EquiposMaximos         = Tiene(r, "equipos_maximos") ? EnteroNulo(r, "equipos_maximos") : null,
+                    OrdenesAGenerar        = Tiene(r, "tipos_orden") ? TiposOrden(Texto(r, "tipos_orden")) : [],
                     IdSolicitudAprobada    = EnteroLargoNulo(r, "id_solicitud_aprobada"),
                     MotivoEdicion          = Texto(r, "motivo_edicion"),
                     EdicionAprobadaPor     = Texto(r, "edicion_aprobada_por"),
@@ -381,6 +383,100 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
             },
             ct);
 
+    public Task<RespuestaDto<OrdenesAGenerarPropuestaDto>> ObtenerOrdenesAGenerarAsync(long idPropuesta, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_ResumenOrdenesPropuesta",
+            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_propuesta", idPropuesta); },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<OrdenesAGenerarPropuestaDto>(1, "Propuesta no encontrada.");
+                var (id, numero, estado, aceptada, tipos) = (EnteroLargo(r, "id_propuesta"), Texto(r, "numero"), Texto(r, "estado"),
+                                                             Booleano(r, "aceptada"), Texto(r, "tipos_orden"));
+                await r.NextResultAsync(ct);
+                var resumen = new List<ResumenOrdenAGenerarDto>();
+                while (await r.ReadAsync(ct))
+                    resumen.Add(new ResumenOrdenAGenerarDto(Texto(r, "tipo") ?? "", IdsJson(Texto(r, "ids_suministros")), Entero(r, "n_conceptos"),
+                        Entero(r, "n_equipos"), Entero(r, "n_equipos_pendientes"), Entero(r, "n_locales_pendientes"),
+                        OrdenesJson(Texto(r, "ordenes_activas")), Booleano(r, "puede_emitir")));
+                return new RespuestaDto<OrdenesAGenerarPropuestaDto>(2, mensaje, new OrdenesAGenerarPropuestaDto(id, numero, estado, aceptada,
+                    TiposOrden(tipos), resumen));
+            }, ct);
+
+    /// <summary>
+    /// SP_EmitirOrdenesPropuesta llama a SP_GuardarOrdenServicio por cada orden: antes del resultado final llegan los de cada
+    /// orden (mensaje + orden). El primer mensaje que no sea 2 es el motivo del fallo (y no se emitió ninguna).
+    /// </summary>
+    public Task<RespuestaDto<List<OrdenEmitidaPropuestaDto>>> EmitirOrdenesPropuestaAsync(long idPropuesta, EmitirOrdenesPropuestaDto d, long idUsuario,
+                                                                                        CancellationToken ct)
+        => EjecutarAsync("SP_EmitirOrdenesPropuesta",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_propuesta", idPropuesta);
+                p.AddWithValue("p_datos", Json(new Dictionary<string, object?>
+                {
+                    ["idContacto"]           = d.IdContacto,
+                    ["idTipoServicio"]       = d.IdTipoServicio,
+                    ["fechaProgramadaDesde"] = d.FechaProgramadaDesde?.ToString("yyyy-MM-dd"),
+                    ["fechaProgramadaHasta"] = d.FechaProgramadaHasta?.ToString("yyyy-MM-dd"),
+                    ["observaciones"]        = d.Observaciones,
+                    ["certRazonSocial"]      = d.CertRazonSocial,
+                    ["certRuc"]              = d.CertRuc,
+                    ["certDireccion"]        = d.CertDireccion,
+                    ["certContacto"]         = d.CertContacto,
+                }));
+            },
+            async (r, mensaje) =>
+            {
+                var ultimo = mensaje;
+                List<OrdenEmitidaPropuestaDto>? final = null;
+                while (await r.NextResultAsync(ct))
+                {
+                    if (Tiene(r, "IdTipoMensaje"))
+                    {
+                        if (!await r.ReadAsync(ct)) continue;
+                        var tipo = Entero(r, "IdTipoMensaje");
+                        ultimo   = Texto(r, "Mensaje") ?? "";
+                        if (tipo != 2) return new RespuestaDto<List<OrdenEmitidaPropuestaDto>>(tipo is 1 or 3 ? tipo : 3, ultimo);
+                    }
+                    else if (Tiene(r, "resumen_final"))
+                    {
+                        final = [];
+                        while (await r.ReadAsync(ct))
+                            final.Add(new OrdenEmitidaPropuestaDto(EnteroLargo(r, "id_os"), Texto(r, "numero") ?? "", Texto(r, "estado"),
+                                Texto(r, "tipo"), EnteroLargoNulo(r, "id_sede"), Texto(r, "sede")));
+                    }
+                }
+                return final is null
+                    ? new RespuestaDto<List<OrdenEmitidaPropuestaDto>>(3, "El procedimiento no devolvió las órdenes emitidas.")
+                    : new RespuestaDto<List<OrdenEmitidaPropuestaDto>>(2, ultimo, final);
+            }, ct);
+
+    private static List<string> TiposOrden(string? tipos) =>
+        (tipos ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    private static List<long> IdsJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return System.Text.Json.JsonSerializer.Deserialize<List<long>>(json) ?? []; }
+        catch (System.Text.Json.JsonException) { return []; }
+    }
+
+    private static List<OrdenEmitidaPropuestaDto> OrdenesJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array ? [] : doc.RootElement.EnumerateArray()
+                .Select(e => new OrdenEmitidaPropuestaDto(e.TryGetProperty("idOs", out var i) && i.TryGetInt64(out var n) ? n : 0,
+                    e.TryGetProperty("numero", out var nu) ? nu.GetString() ?? "" : "",
+                    e.TryGetProperty("estado", out var es) ? es.GetString() : null))
+                .ToList();
+        }
+        catch (System.Text.Json.JsonException) { return []; }
+    }
+
     public Task<RespuestaDto<OrdenServicioGuardadaDto>> GuardarAsync(long idOs, GuardarOrdenServicioDto d, long idUsuario, CancellationToken ct)
         => EjecutarAsync("SP_GuardarOrdenServicio",
             p =>
@@ -390,6 +486,7 @@ public class OrdenServicioRepositorio(CadenaConexionBd conexion) : RepositorioSp
                 p.AddWithValue("p_id_propuesta", Valor(d.IdPropuesta));
                 p.AddWithValue("p_datos", Json(new Dictionary<string, object?>
                 {
+                    ["tipo"]                 = d.Tipo,
                     ["idContacto"]           = d.IdContacto,
                     ["idTipoServicio"]       = d.IdTipoServicio,
                     ["fechaProgramadaDesde"] = d.FechaProgramadaDesde?.ToString("yyyy-MM-dd"),

@@ -207,7 +207,7 @@ public record FichaOrdenServicioDto
     public long?     IdOs                 { get; init; }
     /// <summary>En una orden nueva, el número que se le asignará al guardar.</summary>
     public string    Numero               { get; init; } = "";
-    /// <summary>OS u OM (lo define el área de la RQ: Metrología → OM).</summary>
+    /// <summary>OS u OM (#4483: lo elige la bandeja entre los que genera la propuesta, ver OrdenesAGenerar).</summary>
     public string    Tipo                 { get; init; } = "OS";
     /// <summary>emitida en una orden nueva (las OS/OM no tienen borrador).</summary>
     public string    Estado               { get; init; } = "emitida";
@@ -258,7 +258,43 @@ public record FichaOrdenServicioDto
     public string?   Observaciones        { get; init; }
     // 7. Certificado (OS y OM desde #4485; obligatorio solo en OM)
     public CertificadoOsDto? Certificado  { get; init; }
+    /// <summary>#4483: órdenes que genera la propuesta ("OM", "OS" o las dos) y el resumen de cada una (solo en una orden nueva).</summary>
+    public List<string>                   OrdenesAGenerar { get; init; } = [];
+    public List<ResumenOrdenAGenerarDto>  ResumenPorOrden { get; init; } = [];
 }
+
+// ── #4483 OS y OM en paralelo (reunión con el cliente 14/12/2026) ─────────────
+
+/// <summary>
+/// Una orden que genera la propuesta. IdsSuministros: los que lleva (OM: todos; OS de Metrología: solo los mixtos).
+/// NEquipos: cotizados (los mismos en OM y OS) · NEquiposPendientes: sin orden activa de este tipo · NLocalesPendientes: órdenes
+/// que faltan (una por local) · OrdenesActivas: las ya emitidas de este tipo · PuedeEmitir: queda algo por emitir.
+/// </summary>
+public record ResumenOrdenAGenerarDto(string Tipo, List<long> IdsSuministros, int NConceptos, int NEquipos, int NEquiposPendientes,
+                                      int NLocalesPendientes, List<OrdenEmitidaPropuestaDto> OrdenesActivas, bool PuedeEmitir);
+
+public record OrdenEmitidaPropuestaDto(long IdOs, string Numero, string? Estado = null, string? Tipo = null, long? IdSede = null, string? Sede = null);
+
+/// <summary>GET api/crm/propuestas/{id}/ordenes-a-generar: "Esta propuesta genera 1 OM + 1 OS".</summary>
+public record OrdenesAGenerarPropuestaDto(long IdPropuesta, string? Numero, string? Estado, bool Aceptada, List<string> OrdenesAGenerar,
+                                          List<ResumenOrdenAGenerarDto> ResumenPorOrden);
+
+/// <summary>Body de POST api/crm/propuestas/{id}/emitir-ordenes. Las fechas programadas son obligatorias si se emite una OS.</summary>
+public class EmitirOrdenesPropuestaDto
+{
+    public long?     IdContacto           { get; set; }
+    public int?      IdTipoServicio       { get; set; }
+    public DateTime? FechaProgramadaDesde { get; set; }
+    public DateTime? FechaProgramadaHasta { get; set; }
+    public string?   Observaciones        { get; set; }
+    public string?   CertRazonSocial      { get; set; }
+    public string?   CertRuc              { get; set; }
+    public string?   CertDireccion        { get; set; }
+    public string?   CertContacto         { get; set; }
+}
+
+/// <summary>Resultado de la emisión múltiple (una sola transacción: o se emiten todas o ninguna).</summary>
+public record OrdenesEmitidasPropuestaDto(List<OrdenEmitidaPropuestaDto> OsCreadas, List<OrdenEmitidaPropuestaDto> OmCreadas);
 
 public class EquipoGuardarOsDto
 {
@@ -299,6 +335,9 @@ public class GuardarOrdenServicioDto
 {
     /// <summary>Obligatorio en una orden nueva.</summary>
     public long?      IdPropuesta          { get; set; }
+    /// <summary>#4483: OS u OM. Lo fija la bandeja (api/crm/ordenes-servicio → OS, api/crm/ordenes-metrologia → OM); no lo envía el front.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string?    Tipo                 { get; set; }
     public long?      IdContacto           { get; set; }
     /// <summary>M10 SSOMA: tipo de servicio (catálogo TIPO_SERVICIO) para cruzar con la matriz Cliente × Servicio. Opcional por ahora.</summary>
     public int?       IdTipoServicio       { get; set; }

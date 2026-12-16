@@ -33,10 +33,15 @@ public class ValidarTipoOrdenCasoDeUso(IOrdenServicioRepositorio repositorio)
         if (idSolicitud is > 0 && idOs is > 0 && r.Datos.IdOs != idOs)
             return new RespuestaDto<bool>(1, "La solicitud de edición no pertenece a esta orden.");
 
-        if (!string.Equals(r.Datos.Tipo, tipoEsperado, StringComparison.OrdinalIgnoreCase))
+        // #4483: una propuesta de Metrología con suministros mixtos genera las dos ("OM,OS")
+        var tipos = r.Datos.Tipo.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!tipos.Contains(tipoEsperado, StringComparer.OrdinalIgnoreCase))
+        {
+            var otro = tipos.FirstOrDefault() ?? "OS";
             return new RespuestaDto<bool>(1, idPropuesta is > 0 && idOs is null or <= 0 && idSolicitud is null or <= 0
-                ? $"La propuesta no corresponde a una {Nombre(tipoEsperado)}: genera una {Nombre(r.Datos.Tipo)} desde su módulo."
-                : $"No es una {Nombre(tipoEsperado)}: ábrela desde el módulo de {(r.Datos.Tipo == "OM" ? "Órdenes de Metrología" : "Órdenes de Servicio")}.");
+                ? $"La propuesta no corresponde a una {Nombre(tipoEsperado)}: genera una {Nombre(otro)} desde su módulo."
+                : $"No es una {Nombre(tipoEsperado)}: ábrela desde el módulo de {(otro == "OM" ? "Órdenes de Metrología" : "Órdenes de Servicio")}.");
+        }
 
         return new RespuestaDto<bool>(2, "OK", true);
     }
@@ -69,11 +74,61 @@ public class ObtenerMotivosOrdenServicioCasoDeUso(IOrdenServicioRepositorio repo
 /// <summary>Ficha Nueva OS/OM desde una propuesta aceptada (idPropuesta) o Editar (idOs).</summary>
 public class PrepararOrdenServicioCasoDeUso(IOrdenServicioRepositorio repositorio)
 {
-    public Task<RespuestaDto<FichaOrdenServicioDto>> EjecutarAsync(long? idPropuesta, long? idOs, long idUsuario, CancellationToken ct = default)
+    /// <param name="tipo">#4483: OS u OM (lo fija la bandeja). En una orden nueva la ficha trae además qué órdenes genera la propuesta.</param>
+    public async Task<RespuestaDto<FichaOrdenServicioDto>> EjecutarAsync(long? idPropuesta, long? idOs, long idUsuario, CancellationToken ct = default,
+                                                                        string? tipo = null)
     {
         if (idOs is not > 0 && idPropuesta is not > 0)
-            return Task.FromResult(new RespuestaDto<FichaOrdenServicioDto>(1, "Indique la propuesta aceptada o la orden a editar."));
-        return repositorio.PrepararAsync(idOs is > 0 ? null : idPropuesta, idOs is > 0 ? idOs : null, idUsuario, ct);
+            return new RespuestaDto<FichaOrdenServicioDto>(1, "Indique la propuesta aceptada o la orden a editar.");
+        var r = await repositorio.PrepararAsync(idOs is > 0 ? null : idPropuesta, idOs is > 0 ? idOs : null, idUsuario, ct,
+                                                tipo is "OS" or "OM" ? tipo : null);
+        if (r.IdTipoMensaje != 2 || r.Datos is null || idOs is > 0) return r;
+
+        var resumen = await repositorio.ObtenerOrdenesAGenerarAsync(idPropuesta!.Value, idUsuario, ct);
+        return resumen.IdTipoMensaje == 2 && resumen.Datos is { } x
+            ? new RespuestaDto<FichaOrdenServicioDto>(2, r.Mensaje, r.Datos with { OrdenesAGenerar = x.OrdenesAGenerar, ResumenPorOrden = x.ResumenPorOrden })
+            : r;
+    }
+}
+
+/// <summary>#4483: "Esta propuesta genera 1 OM + 1 OS" (ficha de la propuesta aceptada).</summary>
+public class ObtenerOrdenesAGenerarPropuestaCasoDeUso(IOrdenServicioRepositorio repositorio)
+{
+    public Task<RespuestaDto<OrdenesAGenerarPropuestaDto>> EjecutarAsync(long idPropuesta, long idUsuario, CancellationToken ct = default) =>
+        idPropuesta <= 0
+            ? Task.FromResult(new RespuestaDto<OrdenesAGenerarPropuestaDto>(1, "Indique la propuesta."))
+            : repositorio.ObtenerOrdenesAGenerarAsync(idPropuesta, idUsuario, ct);
+}
+
+/// <summary>
+/// #4483: botón "Emitir órdenes" de la propuesta aceptada. Emite en una sola transacción todas las órdenes que le faltan
+/// (OM y/o OS, una por local); si una falla no se emite ninguna. Luego avisa como una emisión normal.
+/// </summary>
+public class EmitirOrdenesPropuestaCasoDeUso(IOrdenServicioRepositorio repositorio, INotificadorTiempoReal notificador, MotorValidacionSsoma motorSsoma)
+{
+    public async Task<RespuestaDto<OrdenesEmitidasPropuestaDto>> EjecutarAsync(long idPropuesta, EmitirOrdenesPropuestaDto? d, long idUsuario,
+                                                                              CancellationToken ct = default)
+    {
+        if (idPropuesta <= 0) return new(1, "Indique la propuesta.");
+        d ??= new EmitirOrdenesPropuestaDto();
+        if (d.FechaProgramadaDesde is { } desde && d.FechaProgramadaHasta is { } hasta && desde.Date > hasta.Date)
+            return new(1, "La fecha programada \"Desde\" no puede ser posterior a \"Hasta\".");
+        if ((d.Observaciones?.Trim().Length ?? 0) > 2000) return new(1, "Las observaciones admiten hasta 2000 caracteres.");
+        d.Observaciones   = GuardarOrdenServicioCasoDeUso.Recortar(d.Observaciones, 2000);
+        d.CertRazonSocial = GuardarOrdenServicioCasoDeUso.Recortar(d.CertRazonSocial, 300);
+        d.CertRuc         = GuardarOrdenServicioCasoDeUso.Recortar(d.CertRuc, 20);
+        d.CertDireccion   = GuardarOrdenServicioCasoDeUso.Recortar(d.CertDireccion, 500);
+        d.CertContacto    = GuardarOrdenServicioCasoDeUso.Recortar(d.CertContacto, 200);
+
+        var r = await repositorio.EmitirOrdenesPropuestaAsync(idPropuesta, d, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+
+        foreach (var o in r.Datos)
+        {
+            await motorSsoma.AlEmitirAsync(o.IdOs, idUsuario, ct);
+            await notificador.OsEmitidaAsync(new OrdenServicioGuardadaDto(o.IdOs, o.Numero, o.Tipo ?? "OS", o.Estado ?? "emitida"), reemitida: false);
+        }
+        return new(2, r.Mensaje, new OrdenesEmitidasPropuestaDto(r.Datos.Where(o => o.Tipo == "OS").ToList(), r.Datos.Where(o => o.Tipo == "OM").ToList()));
     }
 }
 

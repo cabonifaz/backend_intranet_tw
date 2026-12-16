@@ -852,6 +852,8 @@ builder.Services.AddScoped<IOrdenServicioRepositorio, OrdenServicioRepositorio>(
 builder.Services.AddScoped<ObtenerBandejaOrdenesServicioCasoDeUso>();
 builder.Services.AddScoped<ExportarBandejaOrdenesServicioCasoDeUso>();
 builder.Services.AddScoped<PrepararOrdenServicioCasoDeUso>();
+builder.Services.AddScoped<ObtenerOrdenesAGenerarPropuestaCasoDeUso>();   // #4483 OS y OM en paralelo
+builder.Services.AddScoped<EmitirOrdenesPropuestaCasoDeUso>();            // #4483 emisión de todas las órdenes de la propuesta
 builder.Services.AddScoped<ObtenerPropuestasDisponiblesOsCasoDeUso>();
 builder.Services.AddScoped<ObtenerMotivosOrdenServicioCasoDeUso>();
 builder.Services.AddScoped<GuardarOrdenServicioCasoDeUso>();
