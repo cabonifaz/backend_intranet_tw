@@ -643,7 +643,11 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 var tecnicos = new List<TecnicoHabilitadoSsomaDto>();
                 while (await r.ReadAsync(ct))
                     tecnicos.Add(new TecnicoHabilitadoSsomaDto(EnteroLargo(r, "id_tecnico"), Texto(r, "nombre") ?? "", Texto(r, "cargo"), Texto(r, "area"),
-                        TextoSi(r, "rol"), Tiene(r, "tentativo") && Booleano(r, "tentativo"), !Tiene(r, "cumple") || Booleano(r, "cumple")));
+                        TextoSi(r, "rol"), Tiene(r, "tentativo") && Booleano(r, "tentativo"), !Tiene(r, "cumple") || Booleano(r, "cumple"),
+                        TextoSi(r, "motivo")));
+                var tentativos = tecnicos.Where(t => t.Tentativo)
+                    .Select(t => new TecnicoTentativoSsomaDto(t.IdTecnico, t.Nombre, t.Cargo, t.Rol, t.Cumple, t.Cumple ? null : t.Motivo))
+                    .ToList();
 
                 await r.NextResultAsync(ct);
                 var historial = new List<EventoSsomaDto>();
@@ -661,7 +665,7 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     envio = new EnvioActivoSsomaDto(EnteroLargo(r, "id_envio"), FechaHora(r, "fecha_envio") ?? DateTime.MinValue,
                         Arreglo(Texto(r, "destinatarios")), Arreglo(Texto(r, "docs_adjuntos")), Texto(r, "estado_previo"), Texto(r, "enviado_por"));
 
-                return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial, excepcion, envio));
+                return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial, excepcion, envio, tentativos));
             }, ct);
 
     public Task<RespuestaDto<DocProyectoGuardadoDto>> GuardarDocProyectoAsync(long idOs, long idRequisito, string? ruta, string? nombreArchivo, string? tipoContenido,

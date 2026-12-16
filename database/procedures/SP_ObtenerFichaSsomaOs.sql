@@ -128,7 +128,16 @@ proc: BEGIN
                       JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'personal' AND r.estado = 'activo' AND r.eliminado_en IS NULL
                       LEFT JOIN ssoma_doc_tecnico d ON d.id_tecnico = u.id_usuario AND d.id_requisito = r.id_requisito
                       WHERE  cr.id_celda = v_id_celda
-                        AND  (d.id_doc IS NULL OR d.fecha_vencimiento < CURDATE())), 1, 0) AS cumple
+                        AND  (d.id_doc IS NULL OR d.fecha_vencimiento < CURDATE())), 1, 0) AS cumple,
+               -- motivo: requisitos personales que le faltan (NULL si cumple)
+               (SELECT GROUP_CONCAT(CONCAT(r.nombre, IF(d.id_doc IS NULL, ' no cargado',
+                                           CONCAT(' vencido ', DATE_FORMAT(d.fecha_vencimiento, '%d/%m/%Y'))))
+                                    ORDER BY r.nombre SEPARATOR '; ')
+                FROM   ssoma_celda_matriz_requisito cr
+                JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'personal' AND r.estado = 'activo' AND r.eliminado_en IS NULL
+                LEFT JOIN ssoma_doc_tecnico d ON d.id_tecnico = u.id_usuario AND d.id_requisito = r.id_requisito
+                WHERE  cr.id_celda = IFNULL(v_id_celda, 0)
+                  AND  (d.id_doc IS NULL OR d.fecha_vencimiento < CURDATE())) AS motivo
         FROM   os_preasignacion_tecnico pt
         JOIN   usuario u ON u.id_usuario = pt.id_usuario
         LEFT JOIN tabla_maestra c ON c.IdMaestro = 80 AND c.IdEmpresa = 1 AND c.String2 = u.cargo
@@ -136,7 +145,7 @@ proc: BEGIN
         ORDER BY (pt.rol = 'principal') DESC, nombre;
     ELSE
         SELECT u.id_usuario AS id_tecnico, TRIM(CONCAT(u.nombre, ' ', u.apellido)) AS nombre, COALESCE(c.String1, u.cargo) AS cargo, u.area,
-               NULL AS rol, 0 AS tentativo, 1 AS cumple
+               NULL AS rol, 0 AS tentativo, 1 AS cumple, NULL AS motivo
         FROM   usuario u
         LEFT JOIN tabla_maestra c ON c.IdMaestro = 80 AND c.IdEmpresa = 1 AND c.String2 = u.cargo
         WHERE  v_id_celda IS NOT NULL

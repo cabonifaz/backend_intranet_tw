@@ -208,7 +208,10 @@ public record RequisitoFichaSsomaDto(long IdRequisito, string Nombre, string Tip
 /// <summary>Técnico de la ficha. Con pre-asignación (14/12/2026): Tentativo = true, Rol principal/apoyo y Cumple indica si tiene
 /// todos los requisitos personales de la celda (si no, SSOMA puede devolver la OS a Operaciones).</summary>
 public record TecnicoHabilitadoSsomaDto(long IdTecnico, string Nombre, string? Cargo, string? Area,
-                                        string? Rol = null, bool Tentativo = false, bool Cumple = true);
+                                        string? Rol = null, bool Tentativo = false, bool Cumple = true, string? Motivo = null);
+
+/// <summary>Técnico tentativo de Operaciones en la ficha SSOMA (14/12/2026). Motivo: requisitos personales que le faltan (null si cumple).</summary>
+public record TecnicoTentativoSsomaDto(long IdTecnico, string Nombre, string? Cargo, string? Rol, bool Cumple, string? Motivo);
 
 /// <summary>Evento de la línea de tiempo. Payload: JSON con el contexto del evento.</summary>
 public record EventoSsomaDto(long IdEvento, string Tipo, long? IdUsuario, string? Usuario, DateTime RegistradoEn, string? Payload);
@@ -219,7 +222,8 @@ public record EventoSsomaDto(long IdEvento, string Tipo, long? IdUsuario, string
 /// </summary>
 public record FichaSsomaOsDto(CabeceraFichaSsomaDto Cabecera, IReadOnlyList<RequisitoFichaSsomaDto> Requisitos,
                               IReadOnlyList<TecnicoHabilitadoSsomaDto> TecnicosHabilitados, IReadOnlyList<EventoSsomaDto> Historial,
-                              ExcepcionSsomaDto? Excepcion = null, EnvioActivoSsomaDto? EnvioActivo = null);
+                              ExcepcionSsomaDto? Excepcion = null, EnvioActivoSsomaDto? EnvioActivo = null,
+                              IReadOnlyList<TecnicoTentativoSsomaDto>? TecnicosTentativos = null);
 
 // Fase 7 — HU-68 Excepción · HU-69 Solicitud a Contabilidad · HU-73 Envío al cliente.
 
