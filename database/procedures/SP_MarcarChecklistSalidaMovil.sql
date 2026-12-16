@@ -4,18 +4,24 @@
 --   p_codigo: expediente | epp | materiales | herramientas | pesas_patron  (lista blanca)
 -- Solo mientras la OS siga programada/reprogramada y desde el día programado (SP_ObtenerSalidaHabilitadaMovil).
 -- Deja registro en auditoria_evento.
+-- Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). El ítem es de esa visita
+--   (checklist_presalida_os.id_programacion): cada visita hace su propio checklist. Estado y fecha son los de la visita.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_MarcarChecklistSalidaMovil;
 
 DELIMITER $$
 
 CREATE PROCEDURE SP_MarcarChecklistSalidaMovil(
-    IN p_id_usuario BIGINT,
-    IN p_id_os      BIGINT,
-    IN p_codigo     VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_confirmado TINYINT
+    IN p_id_usuario      BIGINT,
+    IN p_id_os           BIGINT,
+    IN p_codigo          VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_confirmado      TINYINT,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog       BIGINT DEFAULT NULL;
+    DECLARE v_prog_msg   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_fecha_prog DATE DEFAULT NULL;
     DECLARE v_estado   VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_id       BIGINT;
     DECLARE v_anterior TINYINT DEFAULT 0;
@@ -59,28 +65,49 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Visita (programación parcial): su estado de campo y su fecha mandan
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_prog, v_prog_msg);
+    IF v_prog_msg IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, v_prog_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+    IF v_prog IS NOT NULL THEN
+        SELECT pr.estado_campo, pr.fecha_ejecucion INTO v_estado, v_fecha_prog
+        FROM programacion pr WHERE pr.id_programacion = v_prog;
+    END IF;
+
     IF v_estado NOT IN ('programada', 'reprogramada') THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'El traslado ya se inició: el checklist ya no se puede cambiar.' AS Mensaje;
         LEAVE proc;
     END IF;
 
-    -- La salida se valida solo desde el día programado
-    CALL SP_ObtenerSalidaHabilitadaMovil(p_id_os, v_salida_ok, v_salida_msg);
-    IF v_salida_ok = 0 THEN
-        ROLLBACK;
-        SELECT 1 AS IdTipoMensaje, v_salida_msg AS Mensaje;
-        LEAVE proc;
+    -- La salida se valida solo desde el día programado (de la visita, si la OS va por visitas)
+    IF v_prog IS NOT NULL THEN
+        IF v_fecha_prog > DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, CONCAT('Aún no es el día de la visita. Podrás validar la salida el ', DATE_FORMAT(v_fecha_prog, '%d/%m/%Y'), '.') AS Mensaje;
+            LEAVE proc;
+        END IF;
+    ELSE
+        CALL SP_ObtenerSalidaHabilitadaMovil(p_id_os, v_salida_ok, v_salida_msg);
+        IF v_salida_ok = 0 THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, v_salida_msg AS Mensaje;
+            LEAVE proc;
+        END IF;
     END IF;
 
     SELECT c.id_checklist, c.confirmado INTO v_id, v_anterior
     FROM   checklist_presalida_os c
-    WHERE  c.id_os = p_id_os AND c.codigo = p_codigo AND c.eliminado_en IS NULL
+    WHERE  c.id_os = p_id_os AND c.codigo = p_codigo AND c.eliminado_en IS NULL AND c.id_programacion <=> v_prog
     ORDER BY c.id_checklist DESC LIMIT 1;
 
     IF v_id IS NULL THEN
-        INSERT INTO checklist_presalida_os (id_os, codigo, confirmado, confirmado_por, confirmado_en, creado_por)
-        VALUES (p_id_os, p_codigo, IF(p_confirmado = 1, 1, 0),
+        INSERT INTO checklist_presalida_os (id_os, id_programacion, codigo, confirmado, confirmado_por, confirmado_en, creado_por)
+        VALUES (p_id_os, v_prog, p_codigo, IF(p_confirmado = 1, 1, 0),
                 IF(p_confirmado = 1, p_id_usuario, NULL), IF(p_confirmado = 1, NOW(), NULL), p_id_usuario);
     ELSE
         UPDATE checklist_presalida_os

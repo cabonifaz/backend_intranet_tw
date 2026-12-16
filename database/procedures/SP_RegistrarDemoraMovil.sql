@@ -16,6 +16,8 @@
 --     repite (la respuesta se perdió), se reconoce como la misma y no se duplica ni se avisa de nuevo.
 --   - Avisa a Operaciones (supervisor o administrador del área Operaciones, o Jefe/Coordinador de Operaciones; si no hay, a los
 --     administradores) y deja el registro en auditoria_evento. El impacto queda en 'retrasa' (lo lee el Seguimiento Operativo).
+--   - Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). El estado, la ETA, la llegada,
+--     el inicio del trabajo y el antirrebote son de esa visita, y la demora queda con su id_programacion.
 -- Resultados: 1 mensaje; 2 la demora (id_demora, tipo, eta_original, eta_anterior, eta_recalculada, notificados, repetida, diferida).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_RegistrarDemoraMovil;
@@ -33,9 +35,12 @@ CREATE PROCEDURE SP_RegistrarDemoraMovil(
     IN p_longitud   DECIMAL(10,7),
     IN p_precision  DECIMAL(8,1),
     IN p_foto       VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_capturado_utc DATETIME
+    IN p_capturado_utc DATETIME,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog       BIGINT DEFAULT NULL;
+    DECLARE v_prog_msg   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_tipo       VARCHAR(10)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_estado     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_numero     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -149,13 +154,26 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Estado de la OS y de la llegada
-    CALL SP_ObtenerEtaDemorasMovil(p_id_os, v_eta_orig, v_min_lleg, v_llegada, v_inicio_vig);
+    -- Visita (programación parcial): su estado de campo manda
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_prog, v_prog_msg);
+    IF v_prog_msg IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, v_prog_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+    IF v_prog IS NOT NULL THEN
+        SET v_estado = (SELECT IF(pr.estado_campo = 'en_ejecucion' AND v_estado IN ('pausada', 'bloqueada'), v_estado, pr.estado_campo)
+                        FROM programacion pr WHERE pr.id_programacion = v_prog);
+    END IF;
+
+    -- Estado de la OS (o de la visita) y de la llegada
+    CALL SP_ObtenerEtaDemorasMovil(p_id_os, v_prog, v_eta_orig, v_min_lleg, v_llegada, v_inicio_vig);
 
     SELECT IF(COUNT(*) > 0, 1, 0) INTO v_inicio_trab
     FROM   evento_campo e
     JOIN   tabla_maestra m ON m.IdMaestro = 29 AND m.IdEmpresa = 1 AND m.Num1 = e.id_tipo_evento AND m.String2 = 'INICIO_TRABAJO'
-    WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL;
+    WHERE  e.id_os = p_id_os AND e.eliminado_en IS NULL AND (v_prog IS NULL OR e.id_programacion = v_prog);
 
     IF v_tipo = 'llegada' THEN
         IF v_estado IN ('programada', 'reprogramada') THEN
@@ -196,7 +214,7 @@ proc: BEGIN
     SELECT d.id_demora, d.eta_anterior, d.eta_recalculada INTO v_id_dem, v_eta_ant, v_eta_nueva
     FROM   demora_registro d
     WHERE  d.id_os = p_id_os AND d.id_usuario = p_id_usuario AND d.tipo = v_tipo AND d.id_motivo = p_id_motivo
-      AND  d.duracion_minutos = p_duracion AND d.eliminado_en IS NULL
+      AND  d.duracion_minutos = p_duracion AND d.eliminado_en IS NULL AND d.id_programacion <=> v_prog
       AND  (d.fecha_registro >= v_ahora - INTERVAL 20 SECOND
             OR (v_diferida = 1 AND d.fecha_registro BETWEEN v_capt - INTERVAL 2 MINUTE AND v_capt + INTERVAL 2 MINUTE))
     ORDER BY d.id_demora DESC LIMIT 1;
@@ -214,10 +232,10 @@ proc: BEGIN
         END IF;
 
         INSERT INTO demora_registro
-            (id_os, id_usuario, id_motivo, tipo, descripcion, duracion_minutos, impacto, fotografia_url,
+            (id_os, id_programacion, id_usuario, id_motivo, tipo, descripcion, duracion_minutos, impacto, fotografia_url,
              latitud, longitud, precision_metros, eta_anterior, eta_recalculada, fecha_registro, creado_por)
         VALUES
-            (p_id_os, p_id_usuario, p_id_motivo, v_tipo, NULLIF(TRIM(IFNULL(p_descripcion, '')), ''), p_duracion, 'retrasa',
+            (p_id_os, v_prog, p_id_usuario, p_id_motivo, v_tipo, NULLIF(TRIM(IFNULL(p_descripcion, '')), ''), p_duracion, 'retrasa',
              NULLIF(TRIM(IFNULL(p_foto, '')), ''), p_latitud, p_longitud, p_precision, v_eta_ant, v_eta_nueva, v_registro, p_id_usuario);
         SET v_id_dem = LAST_INSERT_ID();
 
