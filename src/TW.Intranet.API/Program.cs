@@ -611,6 +611,13 @@ builder.Services.AddScoped<AvisosExpedienteTiempoReal>();
 builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
 builder.Services.AddScoped<DescargaEnvioSsomaCasoDeUso>();    // #4488 link público de descarga del envío SSOMA (ZIP)
+// M17 Emisión de Certificados (HU-98 a HU-101)
+builder.Services.AddScoped<IEmisionCertificadosRepositorio, EmisionCertificadosRepositorio>();
+builder.Services.AddScoped<ConsultarEmisionCertificadosCasoDeUso>();
+builder.Services.AddScoped<GestionarCertificadosOmCasoDeUso>();
+// Conformidad del cliente por visita (programación parcial, fase 3)
+builder.Services.AddScoped<IConformidadesOsRepositorio, ConformidadesOsRepositorio>();
+builder.Services.AddScoped<ConformidadesOsCasoDeUso>();
 builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo
 builder.Services.AddScoped<ProcesarVencimientosSsomaCasoDeUso>();
 // Job diario de vencimientos SSOMA (SsomaVencimientos:Habilitado / Hora, por defecto 00:30 Lima)

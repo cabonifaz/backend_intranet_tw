@@ -167,4 +167,28 @@ public static class EventosTiempoRealCasosDeUso
 
     private static List<string> GruposOs(long idOs)
         => [GruposTiempoReal.Permiso("os_bandeja"), GruposTiempoReal.Permiso("os_bandeja_operaciones"), GruposTiempoReal.Entidad("os", idOs)];
+
+    // ── M17 Emisión de Certificados: detalle om_{idOm} y bandeja permiso_emision_certificados (om.avance) ──
+
+    /// <summary>certificado.subido + equipo.finalizado (detalle de la OM) y om.avance (bandeja).</summary>
+    public static async Task CertificadoSubidoAsync(this INotificadorTiempoReal n, long idOm, CertificadoSubidoDto c)
+    {
+        string[] detalle = [GruposTiempoReal.Entidad("om", idOm)];
+        await n.EnviarAGruposAsync(detalle, EventosTiempoReal.CertificadoSubido,
+                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado, c.NEquipos, c.NSubidos), CancellationToken.None);
+        await n.EnviarAGruposAsync(detalle, EventosTiempoReal.EquipoFinalizado,
+                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado), CancellationToken.None);
+        await n.EnviarAGruposAsync([GruposTiempoReal.Permiso("emision_certificados")], EventosTiempoReal.OmAvance,
+                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado, c.NEquipos, c.NSubidos), CancellationToken.None);
+    }
+
+    /// <summary>certificado.enviado por cada certificado (detalle) y om.avance (bandeja).</summary>
+    public static async Task CertificadosEnviadosAsync(this INotificadorTiempoReal n, long idOm, IEnumerable<CertificadoEnviadoDto> enviados)
+    {
+        foreach (var e in enviados)
+            await n.EnviarAGruposAsync([GruposTiempoReal.Entidad("om", idOm)], EventosTiempoReal.CertificadoEnviado,
+                                       new CertificadoOmEventoDto(idOm, e.IdOsEquipo, e.NumeroCertificado), CancellationToken.None);
+        await n.EnviarAGruposAsync([GruposTiempoReal.Permiso("emision_certificados")], EventosTiempoReal.OmAvance,
+                                   new CertificadoOmEventoDto(idOm, null, null), CancellationToken.None);
+    }
 }

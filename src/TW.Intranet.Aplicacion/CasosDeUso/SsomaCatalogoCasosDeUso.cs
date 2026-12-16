@@ -607,10 +607,12 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
             $"Descargar documentación (ZIP)</a></p><p style=\"font-size:12px;color:#666\">El link estará disponible hasta el {H(hasta)}. " +
             $"Si el botón no funciona, copie esta dirección en su navegador:<br>{H(url)}</p>";
         var html = $"<p>Estimados {H(razonSocial)}:</p><p>{H(intro).Replace("\n", "<br>")}</p>" + enlaceHtml +
+                   ListaHtml("empresa", "Documentos de la empresa (Total Weight)") +
                    ListaHtml("proyecto", "Documentos del proyecto") + ListaHtml("personal", "Documentos del personal") +
                    $"<p>Quedamos atentos a su conformidad.</p><p>{H(usuario)}<br>SSOMA · Total Weight</p>";
         var texto = $"Estimados {razonSocial}:\n\n{intro}\n\n" +
                     (url is null ? "" : $"Descargue la documentación (ZIP) aquí, disponible hasta el {hasta}:\n{url}\n\n") +
+                    ListaTexto("empresa", "Documentos de la empresa (Total Weight)") +
                     ListaTexto("proyecto", "Documentos del proyecto") + ListaTexto("personal", "Documentos del personal") +
                     $"{usuario}\nSSOMA · Total Weight";
         return (asunto, html, texto);

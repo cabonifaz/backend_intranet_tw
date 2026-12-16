@@ -6,7 +6,7 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 
 /// <summary>
 /// #4488 (14/12/2026): el cliente abre el link del correo SSOMA y baja un ZIP con los documentos de ese envío
-/// (carpetas «Proyecto» y «Personal/&lt;técnico&gt;»). Sin sesión: el acceso lo da el token, que vence a los 30 días.
+/// (carpetas «Empresa», «Proyecto» y «Personal/&lt;técnico&gt;»). Sin sesión: el acceso lo da el token, que vence a los 30 días.
 /// El ZIP se arma en un archivo temporal que se borra al cerrarse (no carga todo en memoria).
 /// </summary>
 public class DescargaEnvioSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen)
@@ -28,7 +28,12 @@ public class DescargaEnvioSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacen
             {
                 foreach (var a in r.Datos.Archivos)
                 {
-                    var carpeta = a.Tipo == "personal" ? $"Personal/{Limpiar(a.Tecnico ?? "Técnico")}" : "Proyecto";
+                    var carpeta = a.Tipo switch
+                    {
+                        "personal" => $"Personal/{Limpiar(a.Tecnico ?? "Técnico")}",
+                        "empresa"  => "Empresa",
+                        _          => "Proyecto",
+                    };
                     var nombre  = Unico(usados, $"{carpeta}/{Limpiar(a.Requisito ?? "Documento")} - {Limpiar(a.Nombre)}");
                     await using var origen = await almacen.AbrirLecturaAsync(a.Ruta, ct);
                     if (origen is null) { faltantes.Add(nombre); continue; }

@@ -2,9 +2,10 @@
 -- SP_PrepararEnvioClienteSsoma  (M10 SSOMA · HU-73 Envío al cliente · lectura/validación)
 -- Valida el envío y devuelve lo necesario para armar el correo (la API envía el correo y luego llama a SP_RegistrarEnvioClienteSsoma).
 -- Reglas: la OS está en habilitada_ssoma o habilitada_con_excepcion (otro estado → [409]).
--- #4488 (14/12/2026): se envían SIEMPRE todos los documentos vigentes de los dos bloques, sin selección manual
---   (p_docs se recibe por compatibilidad y se ignora):
---   proyecto → documentos de proyecto vigentes de la OS, no observados y no vencidos;
+-- #4488 (14/12/2026): se envían SIEMPRE todos los documentos vigentes de los tres bloques que la celda de la matriz exige,
+--   sin selección manual (p_docs se recibe por compatibilidad y se ignora). Un requisito con excepción autorizada no se envía.
+--   empresa  → documentos corporativos de TW de la celda, no vencidos;
+--   proyecto → documentos de proyecto vigentes de la OS de la celda, no observados y no vencidos;
 --   personal → documentos no vencidos de los requisitos personales de la celda, de los técnicos tentativos de la
 --              pre-asignación vigente (o, sin pre-asignación, del personal asignado a la OS).
 -- Acción ssoma_os_gestionar.
@@ -57,17 +58,28 @@ proc: BEGIN
 
     SELECT x.tipo, x.id_doc, x.ruta_archivo, x.nombre_archivo, x.tipo_contenido, x.tamano_bytes, x.requisito, x.tecnico
     FROM (
+        -- Bloque empresa (documentos corporativos de TW)
+        SELECT 'empresa' AS tipo, d.id_doc, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes,
+               r.nombre AS requisito, CAST(NULL AS CHAR(200)) AS tecnico, r.id_requisito
+        FROM   ssoma_celda_matriz_requisito cr
+        JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'empresa' AND r.estado = 'activo' AND r.eliminado_en IS NULL
+        JOIN   ssoma_doc_tw d ON d.id_requisito = r.id_requisito
+        WHERE  cr.id_celda = IFNULL(v_id_celda, 0)
+          AND  (d.fecha_vencimiento IS NULL OR d.fecha_vencimiento >= CURDATE())
+        UNION ALL
         -- Bloque proyecto
-        SELECT 'proyecto' AS tipo, d.id_doc_proyecto AS id_doc, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes,
-               r.nombre AS requisito, CAST(NULL AS CHAR(200)) AS tecnico
-        FROM   ssoma_doc_proyecto_os d
-        JOIN   ssoma_requisito r ON r.id_requisito = d.id_requisito
-        WHERE  d.id_os = p_id_os AND d.vigente = 1 AND d.observado_cliente = 0
+        SELECT 'proyecto', d.id_doc_proyecto, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes,
+               r.nombre, CAST(NULL AS CHAR(200)), r.id_requisito
+        FROM   ssoma_celda_matriz_requisito cr
+        JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'proyecto' AND r.estado = 'activo' AND r.eliminado_en IS NULL
+        JOIN   ssoma_doc_proyecto_os d ON d.id_requisito = r.id_requisito AND d.id_os = p_id_os
+        WHERE  cr.id_celda = IFNULL(v_id_celda, 0)
+          AND  d.vigente = 1 AND d.observado_cliente = 0
           AND  (d.fecha_vencimiento IS NULL OR d.fecha_vencimiento >= CURDATE())
         UNION ALL
         -- Bloque personal
         SELECT 'personal', d.id_doc, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes,
-               r.nombre, TRIM(CONCAT(u.nombre, ' ', u.apellido))
+               r.nombre, TRIM(CONCAT(u.nombre, ' ', u.apellido)), r.id_requisito
         FROM   ssoma_celda_matriz_requisito cr
         JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'personal' AND r.estado = 'activo' AND r.eliminado_en IS NULL
         JOIN   ssoma_doc_tecnico d ON d.id_requisito = r.id_requisito
@@ -79,7 +91,14 @@ proc: BEGIN
              OR (v_id_pre IS NULL AND EXISTS (SELECT 1 FROM os_personal pp
                                               WHERE pp.id_os = p_id_os AND pp.id_usuario = d.id_tecnico AND pp.eliminado_en IS NULL)))
     ) x
-    ORDER BY FIELD(x.tipo, 'proyecto', 'personal'), x.tecnico, x.requisito;
+    -- Un requisito con excepción autorizada para esta OS deja de ser requisito: no viaja al cliente
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM   ssoma_excepcion e,
+               JSON_TABLE(IFNULL(e.requisitos_incumplidos, JSON_ARRAY()), '$[*]'
+                          COLUMNS (id_req BIGINT PATH '$.idRequisito' NULL ON EMPTY NULL ON ERROR)) j
+        WHERE  e.id_os = p_id_os AND j.id_req = x.id_requisito)
+    ORDER BY FIELD(x.tipo, 'empresa', 'proyecto', 'personal'), x.tecnico, x.requisito;
 END$$
 
 DELIMITER ;
