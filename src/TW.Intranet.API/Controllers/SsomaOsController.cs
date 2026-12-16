@@ -18,9 +18,17 @@ namespace TW.Intranet.API.Controllers;
 [Route("api/ssoma")]
 [Authorize]
 public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeUso operacion, FlujoClienteSsomaCasoDeUso flujo,
-                               SeguimientoSsomaCasoDeUso seguimiento, DevolverPreasignacionSsomaCasoDeUso devolverOperaciones) : ControllerBase
+                               SeguimientoSsomaCasoDeUso seguimiento, DevolverPreasignacionSsomaCasoDeUso devolverOperaciones,
+                               IConfiguration configuracion) : ControllerBase
 {
     private const long LimiteSubida = ExpedientesSsomaCasoDeUso.TamanoMaximoBytes + 1024 * 1024;
+
+    // Base pública del link de descarga del cliente (#4488): igual que el enlace de firma. Detrás del proxy la petición llega
+    // como http: se arma en https salvo en la máquina de desarrollo.
+    private string UrlPublica =>
+        configuracion["FirmaCliente:UrlBase"] is { Length: > 0 } fija
+            ? fija
+            : $"{(Request.Host.Host is "localhost" or "127.0.0.1" ? Request.Scheme : "https")}://{Request.Host}";
 
     private long IdUsuarioActual =>
         long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id) ? id : 0;
@@ -197,13 +205,23 @@ public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeU
     // ══════════════════════ HU-73 Envío al cliente ══════════════════════
 
     /// <summary>
-    /// Envía la documentación al cliente por correo (Brevo) con los documentos de proyecto adjuntos (máx. 15 MB) y deja la OS en enviada_cliente.
-    /// Body: { destinatarios:[{idContacto,email,nombre}], docsAdjuntos:[idDocProyecto], mensaje? }. Si el correo falla, la OS no cambia.
+    /// #4488: envía la documentación al cliente por correo (Brevo) con un link de descarga (ZIP, 30 días), sin adjuntos, y deja la OS en
+    /// enviada_cliente. Viajan TODOS los documentos vigentes de proyecto y personal (docsAdjuntos se ignora).
+    /// Body: { destinatarios:[{idContacto,email,nombre}], docsAdjuntos?, mensaje? }. Si el correo falla, la OS no cambia.
     /// </summary>
     [RequierePermiso("ssoma_os_gestionar")]
     [HttpPost("os/{idOs:long}/enviar-cliente")]
     public async Task<IActionResult> EnviarCliente(long idOs, [FromBody] EnviarClienteSsomaDto? d, CancellationToken ct = default)
-        => Responder(await flujo.EnviarClienteAsync(idOs, d, IdUsuarioActual, ct));
+        => Responder(await flujo.EnviarClienteAsync(idOs, d, UrlPublica, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// #4488: link nuevo (30 días más) para un envío por link; el anterior deja de servir y se reenvía el correo a los mismos destinatarios.
+    /// No cuenta como reenvío (no cambia el estado SSOMA).
+    /// </summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpPost("os/{idOs:long}/envios/{idEnvio:long}/regenerar-enlace")]
+    public async Task<IActionResult> RegenerarEnlace(long idOs, long idEnvio, CancellationToken ct = default)
+        => Responder(await flujo.RegenerarEnlaceAsync(idOs, idEnvio, UrlPublica, IdUsuarioActual, ct));
 
     /// <summary>El cliente aceptó: la OS pasa a aceptada_cliente (lista para programar). Body: { fechaAceptacion?, nota? }.</summary>
     [RequierePermiso("ssoma_os_gestionar")]
@@ -230,7 +248,7 @@ public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeU
     [RequierePermiso("ssoma_os_ver")]
     [HttpGet("os/{idOs:long}/envios")]
     public async Task<IActionResult> Envios(long idOs, CancellationToken ct = default)
-        => Responder(await flujo.EnviosAsync(idOs, IdUsuarioActual, ct));
+        => Responder(await flujo.EnviosAsync(idOs, UrlPublica, IdUsuarioActual, ct));
 
     // ══════════════════════ HU-70 Vencimientos ══════════════════════
 

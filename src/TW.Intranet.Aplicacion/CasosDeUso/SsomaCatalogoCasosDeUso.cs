@@ -465,7 +465,6 @@ public class OperacionSsomaCasoDeUso(ISsomaRepositorio repositorio, ExpedientesS
 public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen, IEnviadorCorreo correo,
                                         MotorValidacionSsoma motor, INotificadorTiempoReal notificador)
 {
-    public const long MaxAdjuntosBytes = 15L * 1024 * 1024;
     private const string Remitente = "Total Weight · SSOMA";
 
     public Task<RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>> MotivosExcepcionAsync(long idUsuario, CancellationToken ct = default) =>
@@ -484,8 +483,15 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
         return r;
     }
 
-    /// <summary>Envía la documentación al cliente por correo (con los documentos de proyecto adjuntos) y deja la OS en enviada_cliente.</summary>
-    public async Task<RespuestaDto<EnvioClienteRegistradoDto>> EnviarClienteAsync(long idOs, EnviarClienteSsomaDto? d, long idUsuario, CancellationToken ct = default)
+    /// <summary>URL pública del link de descarga del envío.</summary>
+    public static string UrlDescarga(string urlBase, string token) => $"{urlBase.TrimEnd('/')}/descargas/ssoma/{token}";
+
+    /// <summary>
+    /// #4488 (14/12/2026): envía la documentación al cliente con un link de descarga (30 días), nunca con adjuntos, y deja la OS
+    /// en enviada_cliente. El link baja un ZIP con TODOS los documentos vigentes de proyecto y personal (sin selección manual).
+    /// </summary>
+    public async Task<RespuestaDto<EnvioClienteRegistradoDto>> EnviarClienteAsync(long idOs, EnviarClienteSsomaDto? d, string urlBase, long idUsuario,
+                                                                                 CancellationToken ct = default)
     {
         if (idOs <= 0) return new(1, "Orden no encontrada.");
         var destinatarios = (d?.Destinatarios ?? []).Where(x => !string.IsNullOrWhiteSpace(x.Email))
@@ -496,50 +502,118 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
         if (destinatarios.Any(x => !EsCorreo(x.Email))) return new(1, "Hay un correo de destinatario no válido.");
         var mensaje = string.IsNullOrWhiteSpace(d?.Mensaje) ? null : d!.Mensaje!.Trim();
         if (mensaje?.Length > 4000) return new(1, "El mensaje puede tener hasta 4000 caracteres.");
-        var docsIds  = (d?.DocsAdjuntos ?? []).Where(x => x > 0).Distinct().ToList();
-        var docsJson = System.Text.Json.JsonSerializer.Serialize(docsIds);
-
-        var prep = await repositorio.PrepararEnvioClienteAsync(idOs, docsJson, idUsuario, ct);
+        var prep = await repositorio.PrepararEnvioClienteAsync(idOs, "[]", idUsuario, ct);
         if (prep.IdTipoMensaje != 2 || prep.Datos is null) return new(prep.IdTipoMensaje, prep.Mensaje);
         var p = prep.Datos;
-        if (p.Docs.Sum(x => x.TamanoBytes) > MaxAdjuntosBytes) return new(1, "Los adjuntos superan 15 MB: envía menos documentos.");
 
-        var adjuntos = new List<AdjuntoCorreoDto>();
+        // El link solo sirve si los archivos existen: se revisa antes de mandar el correo
         foreach (var doc in p.Docs)
         {
             await using var s = await almacen.AbrirLecturaAsync(doc.Ruta, ct);
-            if (s is null) return new(1, $"No se encontró el archivo de «{doc.NombreArchivo}» en el almacenamiento.");
-            using var ms = new MemoryStream();
-            await s.CopyToAsync(ms, ct);
-            adjuntos.Add(new AdjuntoCorreoDto(doc.NombreArchivo, Convert.ToBase64String(ms.ToArray())));
+            if (s is null) return new(1, $"No se encontró el archivo de «{doc.NombreArchivo}» ({doc.Requisito}) en el almacenamiento. La orden no cambió de estado.");
         }
 
-        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
-        var asunto = $"Documentación SSOMA · {p.Tipo} {p.Numero} · Total Weight";
-        var lista  = p.Docs.Count == 0 ? "" :
-            "<p>Documentos adjuntos:</p><ul>" + string.Concat(p.Docs.Select(x => $"<li>{H(x.Requisito)}: {H(x.NombreArchivo)}</li>")) + "</ul>";
-        var html = $"<p>Estimados {H(p.RazonSocial)}:</p>" +
-                   (mensaje is null ? $"<p>Les compartimos la documentación SSOMA de la orden {H(p.Numero)} para su revisión y aprobación.</p>"
-                                    : $"<p>{H(mensaje).Replace("\n", "<br>")}</p>") +
-                   lista + $"<p>Quedamos atentos a su conformidad.</p><p>{H(p.Usuario)}<br>SSOMA · Total Weight</p>";
-        var texto = $"Estimados {p.RazonSocial}:\n\n{mensaje ?? $"Les compartimos la documentación SSOMA de la orden {p.Numero} para su revisión y aprobación."}\n\n" +
-                    string.Concat(p.Docs.Select(x => $"- {x.Requisito}: {x.NombreArchivo}\n")) + $"\n{p.Usuario}\nSSOMA · Total Weight";
+        var token = p.Docs.Count == 0 ? null : ReglasEnlaceFirma.NuevoToken();
+        var url   = token is null ? null : UrlDescarga(urlBase, token);
+        var vence = DateTime.UtcNow.AddHours(-5).AddDays(30);
+        var (asunto, html, texto) = ArmarCorreo(p.Tipo, p.Numero, p.RazonSocial, p.Usuario, mensaje, url, vence,
+            p.Docs.Select(x => (x.Tipo, x.Requisito, x.Tecnico, x.NombreArchivo)).ToList(), false);
 
         var primero = destinatarios[0];
         var envio = await correo.EnviarAsync(new MensajeCorreoDto(primero.Email!, primero.Nombre, asunto, html, texto,
             ParaAdicionales: destinatarios.Skip(1).Select(x => new DestinatarioCorreoDto(x.Email!, x.Nombre)).ToList(),
-            ResponderA: EsCorreo(p.CorreoUsuario) ? p.CorreoUsuario : null, NombreResponderA: p.Usuario, NombreRemitente: Remitente,
-            Adjuntos: adjuntos), ct);
+            ResponderA: EsCorreo(p.CorreoUsuario) ? p.CorreoUsuario : null, NombreResponderA: p.Usuario, NombreRemitente: Remitente), ct);
         if (!envio.Enviado) return new(1, $"No se pudo enviar el correo al cliente: {envio.Error}. La orden no cambió de estado.");
 
         var destJson = System.Text.Json.JsonSerializer.Serialize(destinatarios.Select(x => new { idContacto = x.IdContacto, email = x.Email, nombre = x.Nombre }));
-        var r = await repositorio.RegistrarEnvioClienteAsync(idOs, destJson, docsJson, mensaje, envio.IdMensaje, idUsuario, ct);
+        var docsJson = System.Text.Json.JsonSerializer.Serialize(p.Docs.Where(x => x.Tipo == "proyecto").Select(x => x.IdDoc));
+        var enviadosJson = System.Text.Json.JsonSerializer.Serialize(p.Docs.Select(x => new
+        {
+            tipo = x.Tipo, id = x.IdDoc, requisito = x.Requisito, tecnico = x.Tecnico, nombre = x.NombreArchivo, ruta = x.Ruta, tamano = x.TamanoBytes,
+        }));
+        var r = await repositorio.RegistrarEnvioClienteAsync(idOs, destJson, docsJson, mensaje, envio.IdMensaje, enviadosJson, token, idUsuario, ct);
         if (r.IdTipoMensaje == 2 && r.Datos is { } e)
         {
             await notificador.SsomaEnvioClienteAsync(idOs, e.IdEnvio);
             await motor.NotificarCambioAsync(idOs, null, "enviada_cliente", "envio_cliente");
+            return new(2, r.Mensaje, e with { UrlDescarga = url, NDocumentos = p.Docs.Count });
         }
         return r;
+    }
+
+    /// <summary>
+    /// #4488: link nuevo para un envío (el anterior deja de servir) con 30 días más, y se reenvía el correo a los mismos destinatarios.
+    /// No es un reenvío: no crea otra ronda ni cambia el estado SSOMA. Si el correo falla, el link igual queda regenerado.
+    /// </summary>
+    public async Task<RespuestaDto<EnlaceRegeneradoSsomaDto>> RegenerarEnlaceAsync(long idOs, long idEnvio, string urlBase, long idUsuario,
+                                                                                  CancellationToken ct = default)
+    {
+        if (idOs <= 0 || idEnvio <= 0) return new(1, "Envío no encontrado.");
+        var token = ReglasEnlaceFirma.NuevoToken();
+        var r = await repositorio.RegenerarEnlaceEnvioAsync(idOs, idEnvio, token, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
+        var x   = r.Datos;
+        var url = UrlDescarga(urlBase, token);
+
+        var destinatarios = new List<DestinatarioCorreoDto>();
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(x.DestinatariosJson ?? "[]");
+            foreach (var e in doc.RootElement.EnumerateArray())
+                if (e.TryGetProperty("email", out var m) && m.GetString() is { } email && EsCorreo(email))
+                    destinatarios.Add(new DestinatarioCorreoDto(email, e.TryGetProperty("nombre", out var n) ? n.GetString() : null));
+        }
+        catch (System.Text.Json.JsonException) { }
+
+        if (destinatarios.Count == 0)
+            return new(2, r.Mensaje, new EnlaceRegeneradoSsomaDto(idEnvio, url, x.EnlaceVenceEn, false, "El envío no tiene destinatarios válidos: comparte el link a mano."));
+
+        var (asunto, html, texto) = ArmarCorreo(x.Tipo, x.Numero, x.RazonSocial, x.Usuario, null, url, x.EnlaceVenceEn, [], true);
+        var envio = await correo.EnviarAsync(new MensajeCorreoDto(destinatarios[0].Correo, destinatarios[0].Nombre, asunto, html, texto,
+            ParaAdicionales: destinatarios.Skip(1).ToList(),
+            ResponderA: EsCorreo(x.CorreoUsuario) ? x.CorreoUsuario : null, NombreResponderA: x.Usuario, NombreRemitente: Remitente), ct);
+        return new(2, r.Mensaje, new EnlaceRegeneradoSsomaDto(idEnvio, url, x.EnlaceVenceEn, envio.Enviado,
+            envio.Enviado ? null : $"El link se regeneró, pero el correo no salió ({envio.Error}): comparte el link a mano."));
+    }
+
+    /// <summary>Asunto, HTML y texto del correo con el link (sin adjuntos). docs vacío en la regeneración (no se repite la lista).</summary>
+    private static (string Asunto, string Html, string Texto) ArmarCorreo(string? tipo, string? numero, string? razonSocial, string? usuario, string? mensaje,
+                                                                          string? url, DateTime? vence,
+                                                                          IReadOnlyList<(string Tipo, string? Requisito, string? Tecnico, string Nombre)> docs,
+                                                                          bool regenerado)
+    {
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var hasta  = vence?.ToString("dd/MM/yyyy") ?? "";
+        var asunto = $"{(regenerado ? "Nuevo link · " : "")}Documentación SSOMA · {tipo} {numero} · Total Weight";
+        var intro  = regenerado
+            ? $"Les compartimos un nuevo link para descargar la documentación SSOMA de la orden {numero}. El link anterior ya no funciona."
+            : mensaje ?? $"Les compartimos la documentación SSOMA de la orden {numero} para su revisión y aprobación.";
+
+        string ListaHtml(string bloque, string titulo)
+        {
+            var items = docs.Where(x => x.Tipo == bloque).ToList();
+            return items.Count == 0 ? "" : $"<p><b>{titulo}</b></p><ul>" + string.Concat(items.Select(x =>
+                $"<li>{(x.Tecnico is null ? "" : H(x.Tecnico) + " · ")}{H(x.Requisito)}: {H(x.Nombre)}</li>")) + "</ul>";
+        }
+        string ListaTexto(string bloque, string titulo)
+        {
+            var items = docs.Where(x => x.Tipo == bloque).ToList();
+            return items.Count == 0 ? "" : $"{titulo}:\n" + string.Concat(items.Select(x =>
+                $"- {(x.Tecnico is null ? "" : x.Tecnico + " · ")}{x.Requisito}: {x.Nombre}\n")) + "\n";
+        }
+
+        var enlaceHtml = url is null ? "" :
+            $"<p><a href=\"{H(url)}\" style=\"display:inline-block;padding:10px 18px;background:#0b5394;color:#ffffff;text-decoration:none;border-radius:4px\">" +
+            $"Descargar documentación (ZIP)</a></p><p style=\"font-size:12px;color:#666\">El link estará disponible hasta el {H(hasta)}. " +
+            $"Si el botón no funciona, copie esta dirección en su navegador:<br>{H(url)}</p>";
+        var html = $"<p>Estimados {H(razonSocial)}:</p><p>{H(intro).Replace("\n", "<br>")}</p>" + enlaceHtml +
+                   ListaHtml("proyecto", "Documentos del proyecto") + ListaHtml("personal", "Documentos del personal") +
+                   $"<p>Quedamos atentos a su conformidad.</p><p>{H(usuario)}<br>SSOMA · Total Weight</p>";
+        var texto = $"Estimados {razonSocial}:\n\n{intro}\n\n" +
+                    (url is null ? "" : $"Descargue la documentación (ZIP) aquí, disponible hasta el {hasta}:\n{url}\n\n") +
+                    ListaTexto("proyecto", "Documentos del proyecto") + ListaTexto("personal", "Documentos del personal") +
+                    $"{usuario}\nSSOMA · Total Weight";
+        return (asunto, html, texto);
     }
 
     public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> AceptacionAsync(long idOs, AceptacionClienteSsomaDto? d, long idUsuario, CancellationToken ct = default) =>
@@ -572,10 +646,16 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
         return r;
     }
 
-    public Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> EnviosAsync(long idOs, long idUsuario, CancellationToken ct = default) =>
-        idOs <= 0
-            ? Task.FromResult(new RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>(1, "Orden no encontrada."))
-            : repositorio.ListarEnviosClienteAsync(idOs, idUsuario, ct);
+    /// <summary>Historial de envíos; UrlDescarga se arma con el token guardado (el token no sale en la respuesta).</summary>
+    public async Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> EnviosAsync(long idOs, string urlBase, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        var r = await repositorio.ListarEnviosClienteAsync(idOs, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return r;
+        return new(2, r.Mensaje, r.Datos.Select(e => e.TokenEnlace is { Length: > 0 } t
+            ? e with { UrlDescarga = UrlDescarga(urlBase, t), TokenEnlace = null }
+            : e).ToList());
+    }
 
     /// <summary>Nueva solicitud a Contabilidad (idSolicitud 0) o reenvío (idSolicitud > 0, se ignora d).</summary>
     public async Task<RespuestaDto<SolicitudContabilidadRegistradaDto>> SolicitarContabilidadAsync(long idSolicitud, SolicitudContabilidadSsomaDto? d, long idUsuario,

@@ -610,6 +610,7 @@ builder.Services.AddScoped<IExpedientesEntidadRepositorio, ExpedientesEntidadRep
 builder.Services.AddScoped<AvisosExpedienteTiempoReal>();
 builder.Services.AddScoped<OperacionSsomaCasoDeUso>();        // HU-48 Bandeja · HU-49 Ficha OS
 builder.Services.AddScoped<FlujoClienteSsomaCasoDeUso>();     // HU-68 Excepción · HU-69 Contabilidad · HU-73 Envío al cliente
+builder.Services.AddScoped<DescargaEnvioSsomaCasoDeUso>();    // #4488 link público de descarga del envío SSOMA (ZIP)
 builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimientos · HU-71 Línea de tiempo
 builder.Services.AddScoped<ProcesarVencimientosSsomaCasoDeUso>();
 // Job diario de vencimientos SSOMA (SsomaVencimientos:Habilitado / Hora, por defecto 00:30 Lima)

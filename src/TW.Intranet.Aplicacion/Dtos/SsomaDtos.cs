@@ -263,18 +263,36 @@ public class DestinatarioEnvioSsomaDto
 public class EnviarClienteSsomaDto
 {
     public List<DestinatarioEnvioSsomaDto>? Destinatarios { get; set; }
-    /// <summary>id_doc_proyecto de la OS (vigentes y no observados) que se adjuntan al correo.</summary>
+    /// <summary>Se recibe por compatibilidad y se ignora (#4488): el back envía siempre todos los documentos vigentes de proyecto y personal.</summary>
     public List<long>?                      DocsAdjuntos  { get; set; }
     public string?                          Mensaje       { get; set; }
 }
 
-public record EnvioClienteRegistradoDto(long IdEnvio, string EstadoSsoma);
+/// <summary>UrlDescarga: link del correo (null si no hubo documentos) · EnlaceVenceEn: hora de Lima.</summary>
+public record EnvioClienteRegistradoDto(long IdEnvio, string EstadoSsoma, string? UrlDescarga = null, DateTime? EnlaceVenceEn = null, int NDocumentos = 0);
 
 /// <summary>Datos que devuelve la preparación del envío (uso interno del back para armar el correo).</summary>
 public record PreparacionEnvioSsomaDto(string? Numero, string? Tipo, string? RazonSocial, string? Usuario, string? CorreoUsuario,
                                        IReadOnlyList<DocAdjuntoEnvioSsomaDto> Docs);
 
-public record DocAdjuntoEnvioSsomaDto(long IdDocProyecto, string Ruta, string NombreArchivo, string? TipoContenido, long TamanoBytes, string? Requisito);
+/// <summary>Documento del envío. Tipo: proyecto | personal (Tecnico solo en personal).</summary>
+public record DocAdjuntoEnvioSsomaDto(string Tipo, long IdDoc, string Ruta, string NombreArchivo, string? TipoContenido, long TamanoBytes,
+                                      string? Requisito, string? Tecnico = null);
+
+/// <summary>Documento que viajó en el link (historial). Sin la ruta interna.</summary>
+public record DocEnviadoSsomaDto(string Tipo, long IdDoc, string? Requisito, string? Tecnico, string? NombreArchivo, long TamanoBytes);
+
+/// <summary>Contenido del link público: lo que va dentro del ZIP (uso interno del back).</summary>
+public record DescargaEnvioSsomaDto(string? Numero, string? RazonSocial, IReadOnlyList<ArchivoEnvioSsomaDto> Archivos);
+
+public record ArchivoEnvioSsomaDto(string Tipo, string? Requisito, string? Tecnico, string Nombre, string Ruta);
+
+/// <summary>Datos del envío al regenerar su link (uso interno del back para reenviar el correo).</summary>
+public record RegeneracionEnlaceSsomaDto(long IdEnvio, string? DestinatariosJson, string? Numero, string? Tipo, string? RazonSocial,
+                                         string? Usuario, string? CorreoUsuario, DateTime? EnlaceVenceEn, int NDocumentos);
+
+/// <summary>Resultado de regenerar el link. CorreoEnviado = false: el link quedó regenerado pero el correo no salió (copiar el link a mano).</summary>
+public record EnlaceRegeneradoSsomaDto(long IdEnvio, string UrlDescarga, DateTime? EnlaceVenceEn, bool CorreoEnviado, string? AvisoCorreo);
 
 public class AceptacionClienteSsomaDto
 {
@@ -298,7 +316,12 @@ public record EnvioClienteSsomaDto(long IdEnvio, DateTime FechaEnvio, System.Tex
                                    System.Text.Json.JsonElement? DocsAdjuntos, string? Mensaje,
                                    string? EstadoPrevio, string EstadoRespuesta, string? FechaRespuesta, string? NotaRespuesta,
                                    string? MotivoCancelacion, DateTime? RespondidoEn, string? EnviadoPor, string? RespondidoPor,
-                                   string? DocsObservados, string? ComentarioObservacion);
+                                   string? DocsObservados, string? ComentarioObservacion,
+                                   // #4488 link de descarga (14/12/2026). ModoEnvio: adjuntos (envíos anteriores) | enlace
+                                   string ModoEnvio = "adjuntos", string? UrlDescarga = null, DateTime? EnlaceVenceEn = null, bool EnlaceVencido = false,
+                                   DateTime? EnlaceRegeneradoEn = null, int Descargas = 0, DateTime? UltimaDescargaEn = null,
+                                   IReadOnlyList<DocEnviadoSsomaDto>? DocsEnviados = null,
+                                   [property: System.Text.Json.Serialization.JsonIgnore] string? TokenEnlace = null);
 
 public class SolicitudContabilidadSsomaDto
 {

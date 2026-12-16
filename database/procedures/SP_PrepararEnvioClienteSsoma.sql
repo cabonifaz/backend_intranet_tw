@@ -1,10 +1,15 @@
 -- ============================================================
 -- SP_PrepararEnvioClienteSsoma  (M10 SSOMA · HU-73 Envío al cliente · lectura/validación)
 -- Valida el envío y devuelve lo necesario para armar el correo (la API envía el correo y luego llama a SP_RegistrarEnvioClienteSsoma).
--- Reglas: la OS está en habilitada_ssoma o habilitada_con_excepcion (otro estado → [409]);
---         p_docs: arreglo JSON de id_doc_proyecto, todos de la OS, vigentes y no observados (puede ser vacío).
+-- Reglas: la OS está en habilitada_ssoma o habilitada_con_excepcion (otro estado → [409]).
+-- #4488 (14/12/2026): se envían SIEMPRE todos los documentos vigentes de los dos bloques, sin selección manual
+--   (p_docs se recibe por compatibilidad y se ignora):
+--   proyecto → documentos de proyecto vigentes de la OS, no observados y no vencidos;
+--   personal → documentos no vencidos de los requisitos personales de la celda, de los técnicos tentativos de la
+--              pre-asignación vigente (o, sin pre-asignación, del personal asignado a la OS).
 -- Acción ssoma_os_gestionar.
--- Resultados: 1 mensaje · 2 cabecera (numero, tipo, razon_social, estado_ssoma, usuario, correo_usuario) · 3 documentos a adjuntar.
+-- Resultados: 1 mensaje · 2 cabecera (numero, tipo, razon_social, estado_ssoma, usuario, correo_usuario)
+--             3 documentos (tipo, id_doc, ruta_archivo, nombre_archivo, tipo_contenido, tamano_bytes, requisito, tecnico).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_PrepararEnvioClienteSsoma;
 
@@ -16,10 +21,11 @@ CREATE PROCEDURE SP_PrepararEnvioClienteSsoma(
     IN p_docs       TEXT
 )
 proc: BEGIN
-    DECLARE v_estado    VARCHAR(30);
-    DECLARE v_json      JSON;
-    DECLARE v_n         INT DEFAULT 0;
-    DECLARE v_validos   INT DEFAULT 0;
+    DECLARE v_estado   VARCHAR(30);
+    DECLARE v_cli      BIGINT;
+    DECLARE v_ts       BIGINT;
+    DECLARE v_id_celda BIGINT;
+    DECLARE v_id_pre   BIGINT;
 
     IF FN_PermisoAccion(p_id_usuario, 'ssoma_os_gestionar') = 0 THEN
         SELECT 1 AS IdTipoMensaje, 'No tienes permiso para enviar documentación SSOMA al cliente.' AS Mensaje; LEAVE proc;
@@ -33,19 +39,12 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, '[409] Solo se envía al cliente una orden habilitada por SSOMA (o con excepción).' AS Mensaje; LEAVE proc;
     END IF;
 
-    SET p_docs = IFNULL(NULLIF(TRIM(p_docs), ''), '[]');
-    IF JSON_VALID(p_docs) = 0 OR JSON_TYPE(CAST(p_docs AS JSON)) <> 'ARRAY' THEN
-        SELECT 1 AS IdTipoMensaje, 'La lista de documentos a adjuntar no es válida.' AS Mensaje; LEAVE proc;
-    END IF;
-    SET v_json = CAST(p_docs AS JSON);
-
-    SELECT COUNT(DISTINCT j.id) INTO v_n FROM JSON_TABLE(v_json, '$[*]' COLUMNS (id BIGINT PATH '$')) j;
-    SELECT COUNT(DISTINCT d.id_doc_proyecto) INTO v_validos
-    FROM   JSON_TABLE(v_json, '$[*]' COLUMNS (id BIGINT PATH '$')) j
-    JOIN   ssoma_doc_proyecto_os d ON d.id_doc_proyecto = j.id AND d.id_os = p_id_os AND d.vigente = 1 AND d.observado_cliente = 0;
-    IF v_validos <> v_n THEN
-        SELECT 1 AS IdTipoMensaje, 'Algún documento no pertenece a la orden, fue reemplazado o está observado.' AS Mensaje; LEAVE proc;
-    END IF;
+    SELECT MAX(id_cliente), MAX(id_tipo_servicio) INTO v_cli, v_ts
+    FROM   orden_servicio WHERE id_os = p_id_os AND eliminado_en IS NULL;
+    SELECT MAX(id_celda) INTO v_id_celda
+    FROM   ssoma_celda_matriz WHERE id_cliente = v_cli AND id_tipo_servicio = v_ts AND configurada = 1;
+    SELECT MAX(id_preasignacion) INTO v_id_pre
+    FROM   os_preasignacion WHERE id_os = p_id_os AND estado = 'vigente' AND eliminado_en IS NULL;
 
     SELECT 2 AS IdTipoMensaje, 'OK' AS Mensaje;
 
@@ -56,12 +55,31 @@ proc: BEGIN
     LEFT JOIN usuario u ON u.id_usuario = p_id_usuario
     WHERE  os.id_os = p_id_os;
 
-    SELECT d.id_doc_proyecto, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes, r.nombre AS requisito
-    FROM   JSON_TABLE(v_json, '$[*]' COLUMNS (id BIGINT PATH '$')) j
-    JOIN   ssoma_doc_proyecto_os d ON d.id_doc_proyecto = j.id
-    JOIN   ssoma_requisito r ON r.id_requisito = d.id_requisito
-    GROUP BY d.id_doc_proyecto, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes, r.nombre
-    ORDER BY r.nombre;
+    SELECT x.tipo, x.id_doc, x.ruta_archivo, x.nombre_archivo, x.tipo_contenido, x.tamano_bytes, x.requisito, x.tecnico
+    FROM (
+        -- Bloque proyecto
+        SELECT 'proyecto' AS tipo, d.id_doc_proyecto AS id_doc, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes,
+               r.nombre AS requisito, CAST(NULL AS CHAR(200)) AS tecnico
+        FROM   ssoma_doc_proyecto_os d
+        JOIN   ssoma_requisito r ON r.id_requisito = d.id_requisito
+        WHERE  d.id_os = p_id_os AND d.vigente = 1 AND d.observado_cliente = 0
+          AND  (d.fecha_vencimiento IS NULL OR d.fecha_vencimiento >= CURDATE())
+        UNION ALL
+        -- Bloque personal
+        SELECT 'personal', d.id_doc, d.ruta_archivo, d.nombre_archivo, d.tipo_contenido, d.tamano_bytes,
+               r.nombre, TRIM(CONCAT(u.nombre, ' ', u.apellido))
+        FROM   ssoma_celda_matriz_requisito cr
+        JOIN   ssoma_requisito r ON r.id_requisito = cr.id_requisito AND r.tipo = 'personal' AND r.estado = 'activo' AND r.eliminado_en IS NULL
+        JOIN   ssoma_doc_tecnico d ON d.id_requisito = r.id_requisito
+        JOIN   usuario u ON u.id_usuario = d.id_tecnico
+        WHERE  cr.id_celda = IFNULL(v_id_celda, 0)
+          AND  (d.fecha_vencimiento IS NULL OR d.fecha_vencimiento >= CURDATE())
+          AND  ((v_id_pre IS NOT NULL AND EXISTS (SELECT 1 FROM os_preasignacion_tecnico pt
+                                                  WHERE pt.id_preasignacion = v_id_pre AND pt.id_usuario = d.id_tecnico AND pt.eliminado_en IS NULL))
+             OR (v_id_pre IS NULL AND EXISTS (SELECT 1 FROM os_personal pp
+                                              WHERE pp.id_os = p_id_os AND pp.id_usuario = d.id_tecnico AND pp.eliminado_en IS NULL)))
+    ) x
+    ORDER BY FIELD(x.tipo, 'proyecto', 'personal'), x.tecnico, x.requisito;
 END$$
 
 DELIMITER ;
