@@ -7,6 +7,7 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 /// <summary>HU-07 — Validaciones de forma; las de negocio (estado, totales, equipos) están en el SP.</summary>
 public class GuardarPropuestaCasoDeUso(IPropuestasRepositorio repositorio, INotificadorTiempoReal notificador)
 {
+    public const int MaxDescripcionItem = 2000;
     private static readonly string[] SeccionesItem   = ["principal", "opcional"];
     private static readonly string[] SeccionesTexto  = ["detalle", "recomendaciones", "suministros_cliente", "condiciones"];
     private static readonly string[] TiposTexto      = ["titulo", "vineta"];
@@ -63,6 +64,9 @@ public class GuardarPropuestaCasoDeUso(IPropuestasRepositorio repositorio, INoti
             if (i.EsEspaciado) continue;
             if (string.IsNullOrWhiteSpace(i.Descripcion))
                 return "Todos los ítems deben tener descripción.";
+            // propuesta_item.descripcion es VARCHAR(2000) (migración 155): más largo, MySQL la dejaba vacía sin avisar
+            if (i.Descripcion.Length > MaxDescripcionItem)
+                return $"La descripción de un ítem puede tener hasta {MaxDescripcionItem} caracteres.";
             if (i.Cantidad <= 0 || i.Frecuencia <= 0)
                 return $"La cantidad y la frecuencia deben ser mayores a cero ('{i.Descripcion}').";
             if (i.PrecioUnitario < 0 || i.Descuento < 0)
