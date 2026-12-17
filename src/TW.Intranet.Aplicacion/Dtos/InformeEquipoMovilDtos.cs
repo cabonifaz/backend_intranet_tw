@@ -24,7 +24,14 @@ public record PasoChecklistMovilDto(string Codigo, string Titulo, int Orden, boo
 
 /// <summary>Pestaña Detalle Serv.: tipo de equipo, celdas (mV), pruebas por sumatoria y por comparación, anillos de fijación y checklist. Detalle nulo = aún no guardado.</summary>
 public record DetalleServicioInformeMovilDto(
-    string? TipoEquipo, IReadOnlyList<decimal> Celdas, decimal? SumatoriaHasta, decimal? ComparacionHasta, bool? AnillosFijacion, bool Guardado, IReadOnlyList<PasoChecklistMovilDto> Checklist);
+    string? TipoEquipo, IReadOnlyList<decimal> Celdas, decimal? SumatoriaHasta, decimal? ComparacionHasta, bool? AnillosFijacion, bool Guardado, IReadOnlyList<PasoChecklistMovilDto> Checklist,
+    FormatoEquipoInformeMovilDto? Formato = null);
+
+/// <summary>Lo propio del tipo de equipo en el informe de mantenimiento (Laboratorio, Plataforma, Camiones…). Se guarda dentro de detalle_servicio; los números van como se digitaron.</summary>
+public record FormatoEquipoInformeMovilDto(
+    string? Tipo, string? FormaPlato, string? TipoCeldas, string? TipoBalanza, string? SistemaLimitacion,
+    bool? BurbujaNivelacion, bool? AccesoriosCompletos, string? AccesoriosFaltantes,
+    string? MontacargasHasta, string? CargaRodanteHasta, bool? RevisionBotones, bool? PernosCompletos, string? PernosFaltantes);
 
 public record RecomendacionInformeMovilDto(long IdRecomendacion, string Codigo, string Titulo, string? Descripcion, string Prioridad, string? Plazo);
 
@@ -67,7 +74,8 @@ public record CabeceraInformeMovilDto(
 public record DatosGuardarInformeMovilDto(string? ResponsableNombre, string? ResponsableCargo, string? ResponsableTelefono);
 
 public record DetalleGuardarInformeMovilDto(
-    string? TipoEquipo, List<decimal>? Celdas, decimal? SumatoriaHasta, decimal? ComparacionHasta, bool? AnillosFijacion, List<string>? Checks);
+    string? TipoEquipo, List<decimal>? Celdas, decimal? SumatoriaHasta, decimal? ComparacionHasta, bool? AnillosFijacion, List<string>? Checks,
+    FormatoEquipoInformeMovilDto? Formato = null);
 
 public record RecomendacionGuardarInformeMovilDto(string? Titulo, string? Descripcion, string? Prioridad);
 
