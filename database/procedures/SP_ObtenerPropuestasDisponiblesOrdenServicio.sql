@@ -4,7 +4,9 @@
 --   Una propuesta sin equipos cotizados (solo servicios) aparece mientras no tenga ninguna OS/OM activa.
 -- Visibilidad: el comercial ve las propuestas de las que es responsable; quien tiene os_aprobar_edicion (Jefe Comercial)
 -- o propuesta_seguimiento_todas ve todas.
--- p_busqueda: N° de propuesta, N° de RQ, cliente o RUC. p_tipo: vacío, OS u OM (lo define el área del RQ).
+-- p_busqueda: N° de propuesta, N° de RQ, cliente o RUC. p_tipo: vacío, OS u OM.
+-- #4483 (14/12/2026): una fila por propuesta y tipo de orden que genera (FN_TiposOrdenPropuesta): una propuesta de Metrología
+--   con suministros mixtos aparece en OM y en OS. Los pendientes y las órdenes activas se cuentan por tipo.
 -- Resultados: 1 mensaje, 2 filas, 3 total.
 DROP PROCEDURE IF EXISTS SP_ObtenerPropuestasDisponiblesOrdenServicio;
 
@@ -53,7 +55,7 @@ proc: BEGIN
                     (SELECT GROUP_CONCAT(DISTINCT ts.String1 ORDER BY ts.String1 SEPARATOR ', ')
                      FROM propuesta_item i JOIN tabla_maestra ts ON ts.IdMaestro = 3 AND ts.IdEmpresa = 1 AND ts.Num1 = i.id_tipo_servicio
                      WHERE i.id_propuesta = p.id_propuesta AND i.eliminado_en IS NULL))         AS tipo_servicio,
-           IF(IFNULL(a.String1, '') LIKE '%metrolog%', 'OM', 'OS')                    AS tipo,
+           tt.tipo                                                                    AS tipo,
            p.id_cliente,
            c.razon_social,
            c.ruc,
@@ -76,15 +78,18 @@ proc: BEGIN
             WHERE pe.id_propuesta = p.id_propuesta AND pe.id_equipo IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM os_equipo oe
                               JOIN orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
+                                                    AND os.tipo = tt.tipo
                               JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta AND po.numero_base = p.numero_base
                               WHERE oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL)) AS equipos_pendientes,
            (SELECT COUNT(*) FROM orden_servicio os
             JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta AND po.numero_base = p.numero_base
-            WHERE os.eliminado_en IS NULL AND os.estado <> 'anulada')                 AS os_activas,
+            WHERE os.eliminado_en IS NULL AND os.estado <> 'anulada' AND os.tipo = tt.tipo) AS os_activas,
            (SELECT COUNT(*) FROM propuesta_item i WHERE i.id_propuesta = p.id_propuesta AND i.seccion = 'principal'
               AND IFNULL(i.es_espaciado, 0) = 0 AND i.eliminado_en IS NULL)          AS conceptos_cotizados,
            p.fecha_creacion
     FROM propuesta_comercial p
+    JOIN (SELECT _utf8mb4'OM' COLLATE utf8mb4_0900_ai_ci AS tipo UNION ALL SELECT _utf8mb4'OS' COLLATE utf8mb4_0900_ai_ci) tt
+                                 ON FIND_IN_SET(tt.tipo, FN_TiposOrdenPropuesta(p.id_propuesta)) > 0
     JOIN cliente c               ON c.id_cliente = p.id_cliente
     LEFT JOIN sede_cliente sc    ON sc.id_sede = p.id_sede
     LEFT JOIN requerimiento r    ON r.id_requerimiento = p.id_requerimiento

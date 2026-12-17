@@ -47,6 +47,7 @@ public class ProgramacionOperativaController(
     ObtenerConflictoProgramacionCasoDeUso       obtenerConflicto,
     ResolverConflictoProgramacionCasoDeUso      resolverConflicto,
     ObtenerProgramacionesTecnicoDiaCasoDeUso    obtenerTecnicoDia,
+    PreAsignarOsCasoDeUso                       preAsignar,
     ILogger<ProgramacionOperativaController>    logger) : ControllerBase
 {
     private long IdUsuarioActual =>
@@ -159,6 +160,18 @@ public class ProgramacionOperativaController(
     [HttpPost("masiva")]
     public async Task<IActionResult> ProgramarMasivo([FromBody] ProgramarMasivoDto dto, CancellationToken ct = default)
         => Responder(await programarMasivo.EjecutarAsync(dto, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// Flujo 14/12/2026 — Paso 1: pre-asigna técnicos tentativos y fecha tentativa (un día; franja HH:mm opcional) a una o varias
+    /// órdenes EMITIDAS que aún no están en SSOMA (sub-estado pendiente_preasignacion) y las envía a SSOMA. Varias órdenes =
+    /// pre-asignación masiva: hasta 20, del mismo cliente, con los mismos técnicos y fecha. Todo o nada (400 si una no cumple).
+    /// Body: { idsOs: [..], fechaTentativa, horaInicio?, horaFin?, idTecnicoPrincipal, idsTecnicosApoyo?, observaciones? }
+    /// </summary>
+    [RequierePermiso("prog_gestionar")]
+    [RequestSizeLimit(16 * 1024)]
+    [HttpPost("preasignar")]
+    public async Task<IActionResult> PreAsignar([FromBody] PreAsignarOsDto dto, CancellationToken ct = default)
+        => Responder(await preAsignar.EjecutarAsync(dto, IdUsuarioActual, ct));
 
     /// <summary>
     /// "Derivar al área SSOMA" desde el bloque de validación SSOMA: notifica a SSOMA qué técnicos no cumplen los requisitos

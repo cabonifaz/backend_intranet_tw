@@ -2,9 +2,9 @@
 -- SP_IniciarSsomaOs  (M10 SSOMA · motor de validación · USO DEL SISTEMA)
 -- Lo llama el back justo después de emitir o re-emitir una OS/OM (SP_GuardarOrdenServicio). No valida permiso: la acción ya
 -- la autorizó la emisión.
---   · OS emitida sin registro SSOMA → la registra en pendiente_ssoma (evento os_recibida) y la evalúa (puede quedar habilitada_ssoma).
+--   · Sin registro SSOMA → no se registra: desde el flujo del 14/12/2026 la OS entra a SSOMA cuando Operaciones la
+--     pre-asigna (SP_PreAsignarOs), con los técnicos tentativos.
 --   · Con registro → solo la re-evalúa (re-emisión).
---   · OS ya programada o en curso sin registro → no se registra (opción A del 02/12/2026).
 -- Resultados: 1 mensaje · 2 (id_os, registrada, estado_anterior, estado_nuevo, alerta).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_IniciarSsomaOs;
@@ -36,17 +36,14 @@ proc: BEGIN
 
     START TRANSACTION;
 
+    -- Flujo 14/12/2026: la OS entra a SSOMA cuando Operaciones la pre-asigna (SP_PreAsignarOs), no al emitirse.
     IF NOT EXISTS (SELECT 1 FROM ssoma_validacion_os WHERE id_os = p_id_os) THEN
-        IF v_estado_os <> 'emitida' THEN
-            ROLLBACK;
-            SELECT 2 AS IdTipoMensaje, 'La orden no está pendiente de programar: no entra a la validación SSOMA.' AS Mensaje;
-            SELECT p_id_os AS id_os, 0 AS registrada, NULL AS estado_anterior, NULL AS estado_nuevo, 0 AS alerta;
-            LEAVE proc;
-        END IF;
-        INSERT INTO ssoma_validacion_os (id_os, estado_ssoma) VALUES (p_id_os, 'pendiente_ssoma');
-        INSERT INTO ssoma_evento (id_os, tipo, id_usuario, payload)
-        VALUES (p_id_os, 'os_recibida', NULLIF(p_id_usuario, 0), JSON_OBJECT('origen', 'emision'));
-        SET v_registrada = 1;
+        ROLLBACK;
+        SELECT 2 AS IdTipoMensaje,
+               IF(v_estado_os = 'emitida', 'La orden queda pendiente de la pre-asignación de Operaciones antes de pasar a SSOMA.',
+                  'La orden no está pendiente de programar: no entra a la validación SSOMA.') AS Mensaje;
+        SELECT p_id_os AS id_os, 0 AS registrada, NULL AS estado_anterior, NULL AS estado_nuevo, 0 AS alerta;
+        LEAVE proc;
     END IF;
 
     CALL SP_EvaluarSsomaOsInterno(p_id_os, 'emision', p_id_usuario, v_ant, v_nue, v_alerta);

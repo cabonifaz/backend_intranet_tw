@@ -52,8 +52,16 @@ public class OrdenParaProgramarDto
     public string?   MotivoNoProgramable       { get; init; }
     /// <summary>M10 SSOMA: estado SSOMA de la orden (null = sin registro, orden anterior al nuevo M10).</summary>
     public string?   EstadoSsoma               { get; init; }
+    // Programación parcial (reunión 14/12/2026, parámetro PROGRAMACION_PARCIAL): con true, una OS programada con equipos
+    // pendientes se puede volver a programar (solo con esos equipos).
+    public bool      ProgramacionParcialHabilitada { get; init; }
+    public int       EquiposPendientesProgramar    { get; init; }
+    /// <summary>Programaciones activas de la OS.</summary>
+    public int       NumeroProgramaciones          { get; init; }
 }
 
+/// <summary>Equipo de la OS. PendienteProgramar = true: no está en ninguna programación activa (seleccionable); si no,
+/// IdProgramacionEquipo / CodigoProgramacionEquipo dicen cuál lo cubre.</summary>
 public record EquipoProgramacionDto(
     long    IdOsEquipo,
     long    IdEquipo,
@@ -63,7 +71,10 @@ public record EquipoProgramacionDto(
     string? NumeroSerie,
     string? Ubicacion,
     string? AlcanceMaximo,
-    int     Orden);
+    int     Orden,
+    bool    PendienteProgramar = true,
+    long?   IdProgramacionEquipo = null,
+    string? CodigoProgramacionEquipo = null);
 
 /// <summary>
 /// Requisito SSOMA del cliente / sede / tipo de servicio. AplicaA: ambos, tecnico u otro valor del catálogo 48.

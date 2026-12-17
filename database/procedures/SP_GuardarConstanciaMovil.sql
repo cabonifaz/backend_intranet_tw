@@ -1,6 +1,6 @@
 -- ============================================================
 -- SP_GuardarConstanciaMovil  (App Mobile HU-17 — firma del cliente, formato físico y "Generar constancia")
--- Una fila por OS (os_constancia). El estado de los informes lo arma SP_ArmarFirmasOsMovil (una sola vez). Se necesita al menos un informe completo.
+-- Una fila por OS o por visita (os_constancia). El estado de los informes lo arma SP_ArmarFirmasOsMovil (una sola vez). Se necesita al menos un informe completo.
 --   p_accion = firma   : firma del cliente por dispositivo (p_trazos ≤ 30 000 caracteres + p_hash SHA-256) y p_nombre (quien firmó, 3 a 150).
 --              fisico  : foto del formato en papel (p_ruta_foto, guardada por el caso de uso) y p_nombre (quien firmó). Es OPCIONAL: se suma a la firma del cliente.
 --              generar : "Generar constancia": exige la firma del cliente; deja la constancia generada (una sola vez).
@@ -8,7 +8,9 @@
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) generada, listo (todos los informes completos y los responsables resueltos),
 --   cierre_listo (listo + firmada + generada y sin cerrar: el caso de uso genera el PDF y registra el cierre), ruta_foto_anterior.
 -- La firma del cliente cubre también los informes (SP_CubrirFirmasConConstancia); por dispositivo exige que estén generados los de todos los equipos.
--- Requiere la migración 105 y la de la HU-15.
+-- p_id_programacion (programación parcial): obligatoria si la OS va por visitas: una constancia por visita (os_constancia.id_programacion),
+--   que cubre solo los informes de esa visita. NULL en una OS por OS = como siempre.
+-- Requiere la migración 105, la de la HU-15 y la 153.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarConstanciaMovil;
 
@@ -21,9 +23,12 @@ CREATE PROCEDURE SP_GuardarConstanciaMovil(
     IN p_trazos     MEDIUMTEXT   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_hash       VARCHAR(64)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_nombre     VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_ruta_foto  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_ruta_foto  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog   BIGINT DEFAULT NULL;
+    DECLARE v_msg_v  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_msg    VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_num    VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
@@ -59,11 +64,16 @@ proc: BEGIN
     IF v_msg IS NOT NULL THEN
         SELECT 1 AS IdTipoMensaje, v_msg AS Mensaje; LEAVE proc;
     END IF;
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 1, 1, v_prog, v_msg_v);
+    IF v_msg_v IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_msg_v AS Mensaje; LEAVE proc;
+    END IF;
 
     START TRANSACTION;
     SELECT os.id_os INTO v_lock FROM orden_servicio os WHERE os.id_os = p_id_os FOR UPDATE;
 
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
     IF v_comp = 0 THEN
@@ -74,8 +84,9 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, CONCAT('La firma del cliente vale para todos los informes: primero genera los que faltan (', v_inf - v_comp, ').') AS Mensaje; LEAVE proc;
     END IF;
 
-    INSERT IGNORE INTO os_constancia (id_os, creado_por) VALUES (p_id_os, p_id_usuario);
-    SELECT k.firmado_en, k.generada_en, k.cerrada_en, k.ruta_foto INTO v_firmada, v_gen, v_cierre, v_foto_ant FROM os_constancia k WHERE k.id_os = p_id_os FOR UPDATE;
+    INSERT IGNORE INTO os_constancia (id_os, id_programacion, creado_por) VALUES (p_id_os, v_prog, p_id_usuario);
+    SELECT k.firmado_en, k.generada_en, k.cerrada_en, k.ruta_foto INTO v_firmada, v_gen, v_cierre, v_foto_ant
+    FROM   os_constancia k WHERE k.id_os = p_id_os AND k.clave_visita = IFNULL(v_prog, 0) FOR UPDATE;
     IF v_cierre IS NOT NULL THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'El servicio ya está cerrado: la constancia no se puede cambiar.' AS Mensaje; LEAVE proc;
@@ -83,21 +94,23 @@ proc: BEGIN
 
     IF p_accion = 'firma' THEN
         UPDATE os_constancia SET modo = 'dispositivo', firmante_nombre = p_nombre, trazos = p_trazos, hash_firma = p_hash, firmado_en = v_ahora, firmado_por = p_id_usuario,
-               modificado_por = p_id_usuario WHERE id_os = p_id_os;
+               modificado_por = p_id_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
         SET v_firmada = v_ahora, v_texto = CONCAT('Firma del cliente (', p_nombre, ') por dispositivo.');
     ELSEIF p_accion = 'fisico' THEN
         UPDATE os_constancia SET ruta_foto = p_ruta_foto, firmante_nombre = p_nombre, firmado_en = IFNULL(firmado_en, v_ahora), firmado_por = IFNULL(firmado_por, p_id_usuario),
-               modo = IF(trazos IS NULL, 'fisico', modo), modificado_por = p_id_usuario WHERE id_os = p_id_os;
+               modo = IF(trazos IS NULL, 'fisico', modo), modificado_por = p_id_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
         SET v_firmada = IFNULL(v_firmada, v_ahora), v_texto = CONCAT('Formato físico de la constancia firmado por ', p_nombre, '.');
     ELSE
         -- Sin firma todavía solo se genera si el cliente ya tiene su link o QR vigente; el servicio no se cierra hasta que firme
         IF v_firmada IS NULL AND (v_comp < v_inf OR NOT EXISTS (SELECT 1 FROM os_firma_enlace e
-                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND e.usado_en IS NULL AND e.vence_en > v_ahora)) THEN
+                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND (e.id_programacion <=> v_prog)
+                                    AND e.usado_en IS NULL AND e.vence_en > v_ahora)) THEN
             ROLLBACK;
             SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia o debes enviarle el link o QR.' AS Mensaje; LEAVE proc;
         END IF;
         IF v_gen IS NULL THEN
-            UPDATE os_constancia SET generada_en = v_ahora, generada_por = p_id_usuario, modificado_por = p_id_usuario WHERE id_os = p_id_os;
+            UPDATE os_constancia SET generada_en = v_ahora, generada_por = p_id_usuario, modificado_por = p_id_usuario
+            WHERE  id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
             SET v_gen = v_ahora;
         END IF;
         SET v_texto = 'Constancia de servicio generada.';
@@ -105,11 +118,11 @@ proc: BEGIN
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('os_constancia', p_id_os, CONCAT('constancia_', p_accion), NULL, p_accion, LEFT(CONCAT(v_texto, ' ', v_num), 900), p_id_usuario, NOW(),
-            JSON_OBJECT('id_os', p_id_os, 'hash', p_hash, 'firmante', p_nombre));
+            JSON_OBJECT('id_os', p_id_os, 'id_programacion', v_prog, 'hash', p_hash, 'firmante', p_nombre));
 
-    -- Una sola firma del cliente cubre los informes pendientes
-    CALL SP_CubrirFirmasConConstancia(p_id_os);
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    -- Una sola firma del cliente cubre los informes pendientes (de la visita)
+    CALL SP_CubrirFirmasConConstancia(p_id_os, v_prog);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
 

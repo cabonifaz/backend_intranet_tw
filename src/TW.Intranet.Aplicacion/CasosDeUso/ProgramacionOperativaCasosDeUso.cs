@@ -14,7 +14,8 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 internal static class EntradaProgramacion
 {
     internal static readonly string[] SubEstados =
-        ["", "todos", "pendiente_programar", "pendiente_conf_cliente", "pendiente_reprogramacion", "pendiente_ssoma"];
+        ["", "todos", "pendiente_preasignacion", "pendiente_ssoma", "observada_programacion", "pendiente_programar",
+         "pendiente_parcial", "pendiente_conf_cliente", "pendiente_reprogramacion"];
 
     internal static readonly string[] Rangos =
         ["", "todos", "hoy", "esta_semana", "proxima_semana", "personalizado"];
@@ -29,7 +30,7 @@ internal static class EntradaProgramacion
     {
         var subEstado = f.SubEstado?.Trim().ToLowerInvariant() ?? "";
         if (!SubEstados.Contains(subEstado))
-            return (null, "Sub-estado no válido. Use todos, pendiente_programar, pendiente_conf_cliente, pendiente_reprogramacion o pendiente_ssoma.");
+            return (null, "Sub-estado no válido. Use todos, pendiente_preasignacion, pendiente_ssoma, observada_programacion, pendiente_programar, pendiente_parcial, pendiente_conf_cliente o pendiente_reprogramacion.");
 
         var rango = f.Rango?.Trim().ToLowerInvariant() ?? "";
         if (!Rangos.Contains(rango))

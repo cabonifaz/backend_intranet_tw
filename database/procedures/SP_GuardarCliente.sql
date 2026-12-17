@@ -78,7 +78,7 @@ BEGIN
             ssoma_examen_medico, ssoma_notas, id_categoria,
             estado, SoftDelete, UsuCre, FchCre
         ) VALUES (
-            p_tipo_documento, p_ruc, p_tipo_cliente, p_razon_social, p_nombre_comercial,
+            p_tipo_documento, p_ruc, NULLIF(TRIM(p_tipo_cliente), ''), p_razon_social, p_nombre_comercial,
             p_condicion_fiscal, p_condicion_contribuyente, p_condicion_pago,
             p_linea_credito_usd, p_telefono_central, p_domicilio_fiscal,
             p_es_vip, p_regla_vip, p_descuento_vip_pct, p_patron_masas_asignado,
@@ -100,7 +100,7 @@ BEGIN
         UPDATE cliente SET
             tipo_documento          = p_tipo_documento,
             ruc                     = p_ruc,
-            tipo_cliente            = p_tipo_cliente,
+            tipo_cliente            = COALESCE(NULLIF(TRIM(p_tipo_cliente), ''), tipo_cliente),  -- opcional desde 14/12: sin valor se conserva
             razon_social            = p_razon_social,
             nombre_comercial        = p_nombre_comercial,
             condicion_fiscal        = p_condicion_fiscal,

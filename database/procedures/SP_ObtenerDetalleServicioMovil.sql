@@ -25,17 +25,25 @@
 --  11. Conceptos del servicio
 --  12. Respuestas del cliente registradas (la más reciente primero)
 -- SSOMA actual: SP_EvaluarSsomaProgramacion (la misma regla del buscador y de Programar, con la fecha del servicio).
--- Sin funciones almacenadas (exigen SUPER). Las tablas temporales se borran al terminar.
+-- Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). Horario, fecha, estado
+--   (programacion.estado_campo), programación (8), equipo de trabajo (9) y equipos (10) son los de esa visita. El detalle (2) trae
+--   id_programacion. Sin visitas: la programación vigente = la última no cancelada, como antes.
+-- Las tablas temporales se borran al terminar.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerDetalleServicioMovil;
 
 DELIMITER $$
 
 CREATE PROCEDURE SP_ObtenerDetalleServicioMovil(
-    IN p_id_usuario BIGINT,
-    IN p_id_os      BIGINT
+    IN p_id_usuario      BIGINT,
+    IN p_id_os           BIGINT,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog_msg      VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_visita        BIGINT       DEFAULT NULL;
+    DECLARE v_hora_ini      TIME         DEFAULT NULL;
+    DECLARE v_hora_fin      TIME         DEFAULT NULL;
     DECLARE v_id_expediente BIGINT;
     DECLARE v_id_cliente    BIGINT;
     DECLARE v_id_sede       BIGINT;
@@ -97,19 +105,34 @@ proc: BEGIN
              c.id_contacto
     LIMIT 1;
 
-    -- Programación vigente de la OS (una sola activa a la vez; la regla la valida SP_CrearProgramacion).
-    SELECT pr.id_programacion INTO v_id_prog
-    FROM   programacion pr
-    WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
-    ORDER BY pr.id_programacion DESC
-    LIMIT 1;
+    -- Visita (programación parcial) o, sin visitas, la programación vigente de la OS (la última no cancelada).
+    SET v_visita = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_visita, v_prog_msg);
+    IF v_prog_msg IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_prog_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+    IF v_visita IS NOT NULL THEN
+        SET v_id_prog = v_visita;
+        SELECT pr.fecha_ejecucion, pr.hora_inicio, pr.hora_fin_estimada,
+               CASE WHEN v_estado_os IN ('bloqueada', 'pausada') AND pr.estado_campo = 'en_ejecucion' THEN v_estado_os ELSE pr.estado_campo END
+          INTO v_fecha, v_hora_ini, v_hora_fin, v_estado_os
+        FROM programacion pr WHERE pr.id_programacion = v_visita;
+    ELSE
+        SELECT pr.id_programacion INTO v_id_prog
+        FROM   programacion pr
+        WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+        ORDER BY pr.id_programacion DESC
+        LIMIT 1;
+    END IF;
 
     SELECT COUNT(*) INTO v_n_eq_prog
     FROM   programacion_equipo pe
     WHERE  pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
 
-    -- El SSOMA solo aplica mientras la orden sigue programada y su fecha es de hoy en adelante (como en la intranet).
-    SET v_aplica = IF(v_estado_os IN ('programada', 'reprogramada') AND v_fecha IS NOT NULL AND v_fecha >= CURDATE(), 1, 0);
+    -- El SSOMA solo aplica mientras la orden sigue programada y su fecha es de hoy en adelante (como en la intranet). Fecha de Lima.
+    SET v_aplica = IF(v_estado_os IN ('programada', 'reprogramada') AND v_fecha IS NOT NULL
+                      AND v_fecha >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR), 1, 0);
 
     -- ── Equipo de trabajo y su situación SSOMA de hoy ─────────────────────────
     DROP TEMPORARY TABLE IF EXISTS tmp_mov_tec;
@@ -147,12 +170,12 @@ proc: BEGIN
            (SELECT t.String1 FROM tabla_maestra t
             WHERE  t.Descripcion = 'TIPO_SERVICIO' AND t.IdEmpresa = 1 AND t.Num1 = os.id_tipo_servicio
             ORDER BY t.IdMaestro DESC LIMIT 1)                              AS tipo_servicio,
-           os.fecha_ejecucion,
-           TIME_FORMAT(os.hora_inicio, '%H:%i')                             AS hora_inicio,
-           TIME_FORMAT(os.hora_fin_estimada, '%H:%i')                       AS hora_fin,
-           IF(os.hora_inicio IS NOT NULL AND os.hora_fin_estimada > os.hora_inicio,
-              ROUND(TIME_TO_SEC(TIMEDIFF(os.hora_fin_estimada, os.hora_inicio)) / 3600, 2), NULL) AS duracion_horas,
-           os.estado                                                        AS estado_os,
+           v_fecha                                                          AS fecha_ejecucion,
+           TIME_FORMAT(IFNULL(v_hora_ini, os.hora_inicio), '%H:%i')         AS hora_inicio,
+           TIME_FORMAT(IFNULL(v_hora_fin, os.hora_fin_estimada), '%H:%i')   AS hora_fin,
+           IF(IFNULL(v_hora_ini, os.hora_inicio) IS NOT NULL AND IFNULL(v_hora_fin, os.hora_fin_estimada) > IFNULL(v_hora_ini, os.hora_inicio),
+              ROUND(TIME_TO_SEC(TIMEDIFF(IFNULL(v_hora_fin, os.hora_fin_estimada), IFNULL(v_hora_ini, os.hora_inicio))) / 3600, 2), NULL) AS duracion_horas,
+           v_estado_os                                                      AS estado_os,
            s.nombre                                                         AS sede,
            NULLIF(CONCAT_WS(', ', NULLIF(s.direccion_exacta, ''), NULLIF(s.distrito, ''), NULLIF(s.provincia, '')), '') AS direccion,
            ct.nombres                                                       AS contacto_nombre,
@@ -171,12 +194,17 @@ proc: BEGIN
            -- Objetivos = equipos de la OS que se confirmaron en la programación (si no hay selección, todos los de la OS)
            (SELECT COUNT(*) FROM os_equipo oe
             WHERE  oe.id_os = os.id_os AND oe.eliminado_en IS NULL
-              AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id))   AS objetivos_total,
-           os.notas_operativas
+              AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)
+              AND  (v_visita IS NULL OR v_n_eq_prog = 0
+                    OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = oe.id_equipo
+                                 AND pe.eliminado_en IS NULL)))                           AS objetivos_total,
+           os.notas_operativas,
+           v_visita                                                         AS id_programacion
     FROM   orden_servicio os
     LEFT JOIN cliente            cl ON cl.id_cliente       = os.id_cliente
     LEFT JOIN sede_cliente       s  ON s.id_sede           = os.id_sede
-    LEFT JOIN usuario            tp ON tp.id_usuario       = os.id_tecnico_principal
+    LEFT JOIN programacion       pv ON pv.id_programacion  = v_visita
+    LEFT JOIN usuario            tp ON tp.id_usuario       = IFNULL(pv.id_tecnico_principal, os.id_tecnico_principal)
     LEFT JOIN expediente_digital ed ON ed.id_expediente    = os.id_expediente
     LEFT JOIN requerimiento      rq ON rq.id_requerimiento = ed.id_requerimiento
     LEFT JOIN contacto_cliente   ct ON ct.id_contacto      = v_id_contacto
@@ -329,6 +357,9 @@ proc: BEGIN
     JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL
       AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)
+      AND  (v_visita IS NULL OR v_n_eq_prog = 0
+            OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = oe.id_equipo
+                         AND pe.eliminado_en IS NULL))
     ORDER BY ec.codigo_tw, ec.id_equipo;
 
     -- 11. Conceptos del servicio

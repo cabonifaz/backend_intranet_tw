@@ -90,7 +90,7 @@ public class OrdenesServicioController(
     [HttpGet("preparar")]
     [HttpGet("preparar-nueva")]
     public async Task<IActionResult> Preparar([FromQuery] long idPropuesta, CancellationToken ct = default)
-        => Responder(await preparar.EjecutarAsync(idPropuesta, null, IdUsuarioActual, ct));
+        => Responder(await preparar.EjecutarAsync(idPropuesta, null, IdUsuarioActual, ct, Tipo));
 
     /// <summary>Ficha de edición: borrador, o emitida con la edición aprobada por el Jefe Comercial (modo edicion_aprobada),
     /// o editada directamente por un supervisor / administrador (modo edicion_directa).</summary>
@@ -104,7 +104,10 @@ public class OrdenesServicioController(
     [RequierePermiso("os_guardar")]
     [HttpPost]
     public async Task<IActionResult> Crear([FromBody] GuardarOrdenServicioDto? datos, CancellationToken ct = default)
-        => Responder(await guardar.EjecutarAsync(0, datos, IdUsuarioActual, ct));
+    {
+        if (datos is not null) datos.Tipo = Tipo;   // #4483: esta bandeja emite OS (una propuesta de Metrología puede generar OM y OS)
+        return Responder(await guardar.EjecutarAsync(0, datos, IdUsuarioActual, ct));
+    }
 
     /// <summary>Guarda el borrador / lo emite, o guarda la edición autorizada (re-emite y notifica a Operaciones).</summary>
     [RequierePermiso("os_guardar")]

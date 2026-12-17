@@ -6,7 +6,7 @@ public record ClienteListaItemDto(
     string  Codigo,
     string  RazonSocial,
     string? NombreComercial,
-    string  TipoCliente,
+    string? TipoCliente,
     string  CondicionFiscal,
     string  CondicionContribuyente,
     bool    EsVip,

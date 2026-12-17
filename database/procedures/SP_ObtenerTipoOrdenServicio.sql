@@ -3,8 +3,9 @@
 -- Devuelve si una orden, una propuesta o una solicitud de edición corresponde a una OS o a una OM. Lo usan los controladores
 -- /api/crm/ordenes-metrologia y /api/crm/ordenes-servicio para que cada bandeja solo opere sus propias órdenes. Solo lectura.
 --   Prioridad: p_id_solicitud → la orden de la solicitud; p_id_os → la orden; p_id_propuesta → el tipo que tendría la orden
---   (lo define el área del RQ de la propuesta, la misma regla de SP_GuardarOrdenServicio).
--- Resultados: 1 mensaje; 2 { tipo ('OS'|'OM'), id_os (NULL si se consultó una propuesta) }.
+--   (#4483: FN_TiposOrdenPropuesta, la misma regla de SP_GuardarOrdenServicio; una propuesta de Metrología con suministros
+--   mixtos genera las dos y devuelve 'OM,OS').
+-- Resultados: 1 mensaje; 2 { tipo ('OS'|'OM'|'OM,OS'), id_os (NULL si se consultó una propuesta) }.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerTipoOrdenServicio;
 
@@ -15,7 +16,7 @@ CREATE PROCEDURE SP_ObtenerTipoOrdenServicio(
     IN p_id_solicitud BIGINT
 )
 proc: BEGIN
-    DECLARE v_tipo  VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_tipo  VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_id_os BIGINT DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -44,12 +45,7 @@ proc: BEGIN
             LEAVE proc;
         END IF;
     ELSEIF IFNULL(p_id_propuesta, 0) > 0 THEN
-        SELECT IF(IFNULL(a.String1, '') LIKE '%metrolog%', 'OM', 'OS') INTO v_tipo
-        FROM propuesta_comercial p
-        LEFT JOIN requerimiento r ON r.id_requerimiento = p.id_requerimiento
-        LEFT JOIN tabla_maestra a ON a.IdMaestro = 64 AND a.IdEmpresa = 1 AND a.Num1 = r.id_area
-        WHERE p.id_propuesta = p_id_propuesta
-        LIMIT 1;
+        SET v_tipo = FN_TiposOrdenPropuesta(p_id_propuesta);
         IF v_tipo IS NULL THEN
             SELECT 1 AS IdTipoMensaje, 'La propuesta no existe.' AS Mensaje;
             LEAVE proc;

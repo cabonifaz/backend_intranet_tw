@@ -21,8 +21,14 @@
 --                             servicio, o bloqueo SSOMA abierto en el expediente (ssoma_motivo dice cuál).
 --                             También la emitida que M10 todavía no deja programar (FN_SsomaPermiteProgramar = 0: falta la
 --                             aceptación del cliente), para que no aparezca como lista para programar (11/12/2026)
+--   pendiente_preasignacion   (flujo 14/12/2026) emitida que todavía no está en SSOMA: Operaciones debe pre-asignar técnicos y
+--                             fecha tentativa (paso 1). Incluye las que SSOMA devolvió (motivo_devolucion_ssoma).
+--                             Va antes de pendiente_ssoma.
 --   pendiente_programar       OS/OM emitida que todavía no tiene programación y que SSOMA deja programar
+--   observada_programacion    (flujo 14/12/2026) programada, el cliente observó la fecha (pidió reprogramar) y aún no se corrige
 --   pendiente_conf_cliente    programada internamente, falta la confirmación del cliente
+--   (programación parcial: equipos_pendientes_programar > 0 con n_programaciones > 0 = "Pendiente parcial"; no es un
+--    sub-estado propio, la lista de Pendientes la incluye si el parámetro PROGRAMACION_PARCIAL = 1)
 --   programado                programada y confirmada por el cliente (lista para ejecutar)
 --   en_curso                  en ruta, en ejecución, pausada o bloqueada
 --   finalizado                finalizada (solo dentro de la ventana p_desde / p_hasta)
@@ -107,6 +113,39 @@ BEGIN
             WHERE rp.id_os = os.id_os AND rp.estado = 'pendiente' AND rp.eliminado_en IS NULL) AS id_reprogramacion_pendiente,
            -- Estado SSOMA de la OS en M10 (ssoma_validacion_os; NULL = sin registro)
            (SELECT MAX(sv.estado_ssoma) FROM ssoma_validacion_os sv WHERE sv.id_os = os.id_os)  AS estado_ssoma_os,
+           -- Flujo 14/12/2026: pre-asignación vigente (paso 1) y, si SSOMA la devolvió, el motivo de la última devolución
+           (SELECT MAX(pa.id_preasignacion) FROM os_preasignacion pa
+            WHERE pa.id_os = os.id_os AND pa.estado = 'vigente' AND pa.eliminado_en IS NULL)        AS id_preasignacion,
+           (SELECT pa.fecha_tentativa FROM os_preasignacion pa
+            WHERE pa.id_os = os.id_os AND pa.estado = 'vigente' AND pa.eliminado_en IS NULL
+            ORDER BY pa.id_preasignacion DESC LIMIT 1)                                     AS fecha_tentativa,
+           (SELECT GROUP_CONCAT(TRIM(CONCAT(ux.nombre, ' ', ux.apellido)) ORDER BY (pt.rol = 'principal') DESC, ux.nombre SEPARATOR ', ')
+            FROM os_preasignacion pa
+            JOIN os_preasignacion_tecnico pt ON pt.id_preasignacion = pa.id_preasignacion AND pt.eliminado_en IS NULL
+            JOIN usuario ux ON ux.id_usuario = pt.id_usuario
+            WHERE pa.id_os = os.id_os AND pa.estado = 'vigente' AND pa.eliminado_en IS NULL)       AS tecnicos_tentativos,
+           (SELECT pa.motivo_devolucion FROM os_preasignacion pa
+            WHERE pa.id_os = os.id_os AND pa.estado = 'devuelta' AND pa.eliminado_en IS NULL
+              AND NOT EXISTS (SELECT 1 FROM os_preasignacion pv WHERE pv.id_os = os.id_os AND pv.estado = 'vigente'
+                                AND pv.eliminado_en IS NULL)
+            ORDER BY pa.id_preasignacion DESC LIMIT 1)                                     AS motivo_devolucion_ssoma,
+           -- Programación parcial (14/12/2026): equipos de la OS que no están en ninguna programación activa
+           (SELECT COUNT(*) FROM os_equipo oe
+            WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL
+              AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                              JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = os.id_os
+                                                  AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+                              WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)) AS equipos_pendientes_programar,
+           (SELECT COUNT(*) FROM programacion px
+            WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL)   AS n_programaciones,
+           -- El cliente observó la fecha (pidió reprogramar) y todavía no se corrigió: la respuesta es posterior al último cambio
+           (SELECT IF(COUNT(*) > 0, 1, 0)
+            FROM programacion pr
+            JOIN programacion_confirmacion pc ON pc.id = (SELECT MAX(pc2.id) FROM programacion_confirmacion pc2
+                                                          WHERE pc2.id_programacion = pr.id_programacion AND pc2.eliminado_en IS NULL)
+            WHERE pr.id_os = os.id_os AND pr.estado = 'pendiente_confirmacion' AND pr.eliminado_en IS NULL
+              AND pc.resultado = 'pidio_reprogramar'
+              AND pc.fecha_registro >= IFNULL(pr.modificado_en, pr.creado_en))              AS observada_cliente,
            -- Motivo SSOMA (NULL = nada bloquea). Emitida: la regla madre de M10 (FN_SsomaPermiteProgramar, la misma que
            -- valida SP_CrearProgramacion). Programada: personal, documentos y bloqueos del expediente.
            CASE
@@ -190,8 +229,12 @@ BEGIN
                WHEN t.id_reprogramacion_pendiente IS NOT NULL
                     AND t.estado IN ('programada', 'reprogramada')
                     AND t.confirmacion_cliente = 0                               THEN 'pendiente_reprogramacion'
+               -- Flujo 14/12/2026: emitida que no está en SSOMA = falta la pre-asignación de Operaciones (paso 1)
+               WHEN t.estado = 'emitida' AND t.estado_ssoma_os IS NULL           THEN 'pendiente_preasignacion'
                WHEN t.ssoma_motivo IS NOT NULL                                   THEN 'pendiente_ssoma'
                WHEN t.estado = 'emitida'                                         THEN 'pendiente_programar'
+               WHEN t.estado IN ('programada', 'reprogramada')
+                    AND t.confirmacion_cliente = 0 AND t.observada_cliente = 1   THEN 'observada_programacion'
                WHEN t.estado IN ('programada', 'reprogramada')
                     AND t.confirmacion_cliente = 0                               THEN 'pendiente_conf_cliente'
                WHEN t.estado IN ('programada', 'reprogramada')                   THEN 'programado'

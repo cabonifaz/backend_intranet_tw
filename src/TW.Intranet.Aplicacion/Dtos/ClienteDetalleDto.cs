@@ -4,7 +4,7 @@ public record ClienteDetalleDto(
     long     IdCliente,
     string   TipoDocumento,
     string   Ruc,
-    string   TipoCliente,
+    string?  TipoCliente,
     string   RazonSocial,
     string?  NombreComercial,
     string   CondicionFiscal,

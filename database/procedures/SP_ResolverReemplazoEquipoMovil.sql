@@ -5,6 +5,7 @@
 --   Si ya tenía trabajo (iniciado, ingreso, fotos, ensayos…) EMPIEZA DE CERO: lo del equipo anterior se da de baja (soft delete) y el objetivo pasa a una fila
 --   nueva "por iniciar", para que nada guardado sin señal en el teléfono con el id anterior caiga en el equipo nuevo.
 --   Rechazar exige un motivo. Se notifica a los técnicos de la OS y queda en la auditoría.
+--   Programación parcial: las programaciones activas de la OS que tenían el equipo anterior pasan a tener el nuevo (programacion_equipo).
 -- Resultados: 1 mensaje.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ResolverReemplazoEquipoMovil;
@@ -175,6 +176,16 @@ proc: BEGIN
             UPDATE os_equipo SET id_equipo = v_id_nuevo, ingresado_en_campo = 1 WHERE id = v_id_obj;
             SET v_id_dest = v_id_obj;
         END IF;
+
+        -- Programación parcial: las visitas (activas) que tenían el equipo reemplazado pasan a tener el nuevo
+        UPDATE programacion_equipo pe
+        JOIN   programacion pr ON pr.id_programacion = pe.id_programacion AND pr.id_os = v_id_os
+                              AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+        SET    pe.id_equipo = v_id_nuevo, pe.modificado_por = p_id_jefe
+        WHERE  pe.id_equipo = v_id_ant AND pe.eliminado_en IS NULL
+          AND  NOT EXISTS (SELECT 1 FROM (SELECT px.id_programacion FROM programacion_equipo px
+                                          WHERE px.id_equipo = v_id_nuevo AND px.eliminado_en IS NULL) y
+                           WHERE y.id_programacion = pe.id_programacion);
     END IF;
 
     UPDATE reemplazo_equipo_os

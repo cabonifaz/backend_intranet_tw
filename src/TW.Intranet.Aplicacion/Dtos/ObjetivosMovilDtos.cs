@@ -54,7 +54,8 @@ public record ResumenObjetivosMovilDto(
     DateTime? LlegadaEn,
     int?      TrasladoMin,
     int       EnPlantaMin,
-    int       EstimadoMin);
+    int       EstimadoMin,
+    long?     IdProgramacion = null);   // visita de los objetivos (programación parcial); null = la OS completa
 
 /// <summary>Contadores de TODOS los objetivos (aunque la lista esté filtrada por una búsqueda).</summary>
 public record ContadoresObjetivosMovilDto(int Completados, int Pendientes, int Observados, int Total);

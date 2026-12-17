@@ -5,7 +5,8 @@
 -- SP_CrearProgramacion por cada OS: si una falla, solo falla esa.
 -- p_ids_os: JSON [ids de orden_servicio].
 -- Resultados: 1 mensaje · 2 una fila por OS (id_os, numero, tipo, estado, id_cliente, razon_social, id_sede, sede,
---   ids_equipos = JSON con los equipos vigentes de la OS, que se usan cuando el front no manda equipos para esa OS).
+--   ids_equipos = JSON con los equipos vigentes de la OS que aún no están en otra programación activa, que se usan cuando el
+--   front no manda equipos para esa OS).
 DROP PROCEDURE IF EXISTS SP_ValidarLoteProgramacionMasiva;
 
 DELIMITER $$
@@ -79,8 +80,13 @@ proc: BEGIN
     SELECT 2 AS IdTipoMensaje, 'Lote válido.' AS Mensaje;
 
     SELECT os.id_os, os.numero, os.tipo, os.estado, os.id_cliente, c.razon_social, os.id_sede, sc.nombre AS sede,
+           -- Programación parcial (14/12/2026): solo los equipos que no están en otra programación activa de la OS
            IFNULL((SELECT JSON_ARRAYAGG(oe.id_equipo) FROM os_equipo oe
-                   WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL), JSON_ARRAY()) AS ids_equipos
+                   WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                                     JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = os.id_os
+                                                         AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+                                     WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)), JSON_ARRAY()) AS ids_equipos
     FROM   tmp_prg_lote l
     JOIN   orden_servicio os ON os.id_os = l.id_os
     LEFT JOIN cliente c       ON c.id_cliente = os.id_cliente

@@ -38,8 +38,8 @@ public class DemorasMovilController(
     /// los tipos del catálogo y las demoras ya registradas. La OS debe ser del técnico del token.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> Obtener(long idOs, CancellationToken ct)
-        => Responder(await obtener.EjecutarAsync(IdUsuarioActual, idOs, ct));
+    public async Task<IActionResult> Obtener(long idOs, [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Responder(await obtener.EjecutarAsync(IdUsuarioActual, idOs, ct, idProgramacion));
 
     /// <summary>
     /// Registra una demora. GPS y hora se capturan solos (la hora la pone el servidor); la foto es opcional y solo JPEG de la cámara.
@@ -49,14 +49,14 @@ public class DemorasMovilController(
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(TamanoMaximoPeticion)]
     [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoPeticion)]
-    public async Task<IActionResult> Registrar(long idOs, [FromForm] RegistrarDemoraFormulario f, CancellationToken ct)
+    public async Task<IActionResult> Registrar(long idOs, [FromForm] RegistrarDemoraFormulario f, [FromQuery] long? idProgramacion, CancellationToken ct)
     {
         var dto = new NuevaDemoraMovilDto(
             f.Tipo, f.IdMotivo, f.DuracionMinutos, f.Descripcion,
             Decimal(f.Latitud), Decimal(f.Longitud), Decimal(f.PrecisionMetros), FechaUtc(f.CapturadoEn));
 
         await using var contenido = f.Foto?.OpenReadStream();
-        return Responder(await registrar.EjecutarAsync(IdUsuarioActual, idOs, dto, contenido, f.Foto?.Length ?? 0, ct));
+        return Responder(await registrar.EjecutarAsync(IdUsuarioActual, idOs, dto, contenido, f.Foto?.Length ?? 0, ct, idProgramacion));
     }
 
     /// <summary>ISO 8601 con zona ("2026-11-06T17:43:10.000Z") → UTC; sin zona se toma como UTC. Texto inválido = null (vale la hora del servidor).</summary>

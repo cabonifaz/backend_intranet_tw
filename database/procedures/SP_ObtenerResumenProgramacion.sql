@@ -91,7 +91,11 @@ proc: BEGIN
         IFNULL(SUM(b.sub_estado = 'pendiente_reprogramacion'), 0)                        AS pendientes_reprogramacion,
         IFNULL(SUM(b.sub_estado = 'pendiente_ssoma'), 0)                                 AS pendientes_ssoma,
         IFNULL(SUM(b.sub_estado IN ('pendiente_programar', 'pendiente_conf_cliente',
-                                    'pendiente_reprogramacion', 'pendiente_ssoma')), 0)  AS total_pendientes,
+                                    'pendiente_reprogramacion', 'pendiente_ssoma',
+                                    'pendiente_preasignacion', 'observada_programacion')), 0) AS total_pendientes,
+        -- Flujo 14/12/2026: Operaciones pre-asigna antes de SSOMA
+        IFNULL(SUM(b.sub_estado = 'pendiente_preasignacion'), 0)                         AS pendientes_preasignacion,
+        IFNULL(SUM(b.sub_estado = 'observada_programacion'), 0)                          AS observadas_programacion,
         IFNULL(SUM(b.sub_estado = 'programado'), 0)                                      AS programados,
         IFNULL(SUM(b.sub_estado = 'programado'
                    AND b.fecha_ejecucion BETWEEN v_inicio_hoy AND DATE_ADD(v_inicio_hoy, INTERVAL 6 DAY)), 0) AS programados_semana,

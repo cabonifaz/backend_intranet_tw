@@ -8,12 +8,13 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 public class PresalidaMovilRepositorio(CadenaConexionBd conexion)
     : RepositorioSpBase(conexion), IPresalidaMovilRepositorio
 {
-    public Task<RespuestaDto<DetalleServicioMovilDto>> ObtenerDetalleAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<DetalleServicioMovilDto>> ObtenerDetalleAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<DetalleServicioMovilDto>("SP_ObtenerDetalleServicioMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {
@@ -43,7 +44,8 @@ public class PresalidaMovilRepositorio(CadenaConexionBd conexion)
                     Booleano(r, "cliente_confirmado"),
                     Texto(r, "estado_ssoma") ?? "pendiente",
                     Entero(r, "objetivos_total"),
-                    Texto(r, "notas_operativas"));
+                    Texto(r, "notas_operativas"),
+                    EnteroLargoNulo(r, "id_programacion"));
 
                 var alertas = new List<AlertaServicioMovilDto>();
                 await r.NextResultAsync(ct);
@@ -114,12 +116,13 @@ public class PresalidaMovilRepositorio(CadenaConexionBd conexion)
                         programacion, equipoTrabajo, equipos, conceptos, respuestas));
             }, ct);
 
-    public Task<RespuestaDto<HechosChecklistSalidaDto>> ObtenerHechosChecklistAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<HechosChecklistSalidaDto>> ObtenerHechosChecklistAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<HechosChecklistSalidaDto>("SP_ObtenerChecklistSalidaMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {
@@ -160,14 +163,15 @@ public class PresalidaMovilRepositorio(CadenaConexionBd conexion)
                     Texto(r, "salida_mensaje")));
             }, ct);
 
-    public Task<RespuestaDto<bool>> MarcarItemAsync(long idUsuario, long idOs, string codigo, bool confirmado, CancellationToken ct) =>
+    public Task<RespuestaDto<bool>> MarcarItemAsync(long idUsuario, long idOs, string codigo, bool confirmado, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync("SP_MarcarChecklistSalidaMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
-                p.AddWithValue("p_codigo",     codigo);
-                p.AddWithValue("p_confirmado", Bit(confirmado));
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_codigo",          codigo);
+                p.AddWithValue("p_confirmado",      Bit(confirmado));
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)), ct);
 
@@ -182,13 +186,14 @@ public class PresalidaMovilRepositorio(CadenaConexionBd conexion)
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)), ct);
 
-    public Task<RespuestaDto<bool>> IniciarTrasladoAsync(long idUsuario, long idOs, bool conVistoBueno, CancellationToken ct) =>
+    public Task<RespuestaDto<bool>> IniciarTrasladoAsync(long idUsuario, long idOs, bool conVistoBueno, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync("SP_IniciarTrasladoMovil",
             p =>
             {
                 p.AddWithValue("p_id_usuario",      idUsuario);
                 p.AddWithValue("p_id_os",           idOs);
                 p.AddWithValue("p_con_visto_bueno", Bit(conVistoBueno));
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)), ct);
 }

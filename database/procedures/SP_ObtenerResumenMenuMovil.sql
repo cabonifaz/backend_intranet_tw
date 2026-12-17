@@ -59,14 +59,14 @@ proc: BEGIN
         FROM   orden_servicio os
         WHERE  os.eliminado_en IS NULL
           AND  os.estado IN ('programada', 'en_ruta', 'en_ejecucion', 'pausada', 'reprogramada', 'bloqueada')
-          AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.cerrada_en IS NOT NULL)
-          AND  (os.fecha_ejecucion >= CURDATE() OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada'))
+          AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.clave_visita = 0 AND k.cerrada_en IS NOT NULL)
+          AND  (os.fecha_ejecucion >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR) OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada'))
           AND  (os.id_tecnico_principal = p_id_usuario
                 OR EXISTS (SELECT 1 FROM os_personal op
                            WHERE op.id_os = os.id_os AND op.id_usuario = p_id_usuario AND op.eliminado_en IS NULL))
     )
     SELECT COUNT(*)                                       AS servicios_asignados,
-           COALESCE(SUM(fecha_ejecucion = CURDATE()), 0)  AS servicios_hoy,
+           COALESCE(SUM(fecha_ejecucion = DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)), 0)  AS servicios_hoy,
            v_vi_saldo                                     AS viaticos_saldo,
            v_vi_activos                                   AS viaticos_activos,
            v_gs_monto                                     AS gastos_revision_monto,
@@ -92,8 +92,8 @@ proc: BEGIN
                               WHERE x.Descripcion = 'TIPO_SERVICIO' AND x.IdEmpresa = 1)
     WHERE  os.eliminado_en IS NULL
       AND  os.estado IN ('programada', 'en_ruta', 'en_ejecucion', 'pausada', 'reprogramada', 'bloqueada')
-      AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.cerrada_en IS NOT NULL)
-      AND  (os.fecha_ejecucion >= CURDATE() OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada'))
+      AND  NOT EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.clave_visita = 0 AND k.cerrada_en IS NOT NULL)
+      AND  (os.fecha_ejecucion >= DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR) OR os.estado IN ('en_ruta', 'en_ejecucion', 'pausada'))
       AND  (os.id_tecnico_principal = p_id_usuario
             OR EXISTS (SELECT 1 FROM os_personal op
                        WHERE op.id_os = os.id_os AND op.id_usuario = p_id_usuario AND op.eliminado_en IS NULL))

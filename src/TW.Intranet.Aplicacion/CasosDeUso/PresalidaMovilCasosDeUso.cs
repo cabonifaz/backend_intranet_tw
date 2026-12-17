@@ -1,4 +1,4 @@
-using TW.Intranet.Aplicacion.Dtos;
+﻿using TW.Intranet.Aplicacion.Dtos;
 using TW.Intranet.Aplicacion.Puertos;
 
 namespace TW.Intranet.Aplicacion.CasosDeUso;
@@ -151,24 +151,25 @@ public static class ReglasChecklistSalida
 /// <summary>Detalle de una OS del técnico que inició sesión (el id del técnico sale del token).</summary>
 public class ObtenerDetalleServicioMovilCasoDeUso(IPresalidaMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<DetalleServicioMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    /// <param name="idProgramacion">La visita (programación parcial); null = la del técnico de hoy o la OS completa.</param>
+    public Task<RespuestaDto<DetalleServicioMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return Task.FromResult(new RespuestaDto<DetalleServicioMovilDto>(1, "Servicio no encontrado o no asignado a tu usuario."));
 
-        return repositorio.ObtenerDetalleAsync(idUsuario, idOs, ct);
+        return repositorio.ObtenerDetalleAsync(idUsuario, idOs, ct, idProgramacion);
     }
 }
 
 /// <summary>Checklist de pre-salida con el estado de cada ítem y si se puede iniciar el traslado.</summary>
 public class ObtenerChecklistSalidaMovilCasoDeUso(IPresalidaMovilRepositorio repositorio)
 {
-    public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, "Servicio no encontrado o no asignado a tu usuario.");
 
-        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         if (hechos.IdTipoMensaje != 2 || hechos.Datos is null)
             return new(hechos.IdTipoMensaje, hechos.Mensaje);
 
@@ -180,7 +181,7 @@ public class ObtenerChecklistSalidaMovilCasoDeUso(IPresalidaMovilRepositorio rep
 public class MarcarItemChecklistSalidaMovilCasoDeUso(IPresalidaMovilRepositorio repositorio)
 {
     public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(
-        long idUsuario, long idOs, string? codigo, MarcarItemChecklistDto? dto, CancellationToken ct = default)
+        long idUsuario, long idOs, string? codigo, MarcarItemChecklistDto? dto, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, "Servicio no encontrado o no asignado a tu usuario.");
@@ -192,7 +193,7 @@ public class MarcarItemChecklistSalidaMovilCasoDeUso(IPresalidaMovilRepositorio 
         if (dto is null)
             return new(1, "Indica si el ítem queda confirmado.");
 
-        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         if (hechos.IdTipoMensaje != 2 || hechos.Datos is null)
             return new(hechos.IdTipoMensaje, hechos.Mensaje);
 
@@ -202,11 +203,11 @@ public class MarcarItemChecklistSalidaMovilCasoDeUso(IPresalidaMovilRepositorio 
         if (codigoNormalizado == "pesas_patron" && !ReglasChecklistSalida.RequierePesasPatron(hechos.Datos.IdTipoServicio))
             return new(1, "Este tipo de servicio no usa pesas patrón.");
 
-        var r = await repositorio.MarcarItemAsync(idUsuario, idOs, codigoNormalizado, dto.Confirmado, ct);
+        var r = await repositorio.MarcarItemAsync(idUsuario, idOs, codigoNormalizado, dto.Confirmado, ct, idProgramacion);
         if (r.IdTipoMensaje != 2)
             return new(r.IdTipoMensaje, r.Mensaje);
 
-        var actualizados = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var actualizados = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         return actualizados.IdTipoMensaje == 2 && actualizados.Datos is not null
             ? new(2, r.Mensaje, ReglasChecklistSalida.Evaluar(actualizados.Datos))
             : new(actualizados.IdTipoMensaje, actualizados.Mensaje);
@@ -222,7 +223,7 @@ public class SolicitarAutorizacionSalidaMovilCasoDeUso(IPresalidaMovilRepositori
     public const int MaxMotivo = 300;
 
     public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(
-        long idUsuario, long idOs, SolicitarAutorizacionSalidaDto? dto, CancellationToken ct = default)
+        long idUsuario, long idOs, SolicitarAutorizacionSalidaDto? dto, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, "Servicio no encontrado o no asignado a tu usuario.");
@@ -231,7 +232,7 @@ public class SolicitarAutorizacionSalidaMovilCasoDeUso(IPresalidaMovilRepositori
         if (motivo is { Length: > MaxMotivo })
             return new(1, $"El motivo puede tener hasta {MaxMotivo} caracteres.");
 
-        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         if (hechos.IdTipoMensaje != 2 || hechos.Datos is null)
             return new(hechos.IdTipoMensaje, hechos.Mensaje);
 
@@ -254,7 +255,7 @@ public class SolicitarAutorizacionSalidaMovilCasoDeUso(IPresalidaMovilRepositori
         if (r.IdTipoMensaje != 2)
             return new(r.IdTipoMensaje, r.Mensaje);
 
-        var actualizados = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var actualizados = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         return actualizados.IdTipoMensaje == 2 && actualizados.Datos is not null
             ? new(2, r.Mensaje, ReglasChecklistSalida.Evaluar(actualizados.Datos))
             : new(actualizados.IdTipoMensaje, actualizados.Mensaje);
@@ -273,12 +274,13 @@ public class SolicitarAutorizacionSalidaMovilCasoDeUso(IPresalidaMovilRepositori
 /// </summary>
 public class IniciarTrasladoMovilCasoDeUso(IPresalidaMovilRepositorio repositorio)
 {
-    public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    /// <param name="idProgramacion">La visita (programación parcial); null = la del técnico de hoy o la OS completa.</param>
+    public async Task<RespuestaDto<ChecklistSalidaMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, "Servicio no encontrado o no asignado a tu usuario.");
 
-        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var hechos = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         if (hechos.IdTipoMensaje != 2 || hechos.Datos is null)
             return new(hechos.IdTipoMensaje, hechos.Mensaje);
 
@@ -297,11 +299,11 @@ public class IniciarTrasladoMovilCasoDeUso(IPresalidaMovilRepositorio repositori
             return new(1, mensaje, checklist);
         }
 
-        var r = await repositorio.IniciarTrasladoAsync(idUsuario, idOs, checklist.SaleConVistoBueno, ct);
+        var r = await repositorio.IniciarTrasladoAsync(idUsuario, idOs, checklist.SaleConVistoBueno, ct, idProgramacion);
         if (r.IdTipoMensaje != 2)
             return new(r.IdTipoMensaje, r.Mensaje);
 
-        var actualizados = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct);
+        var actualizados = await repositorio.ObtenerHechosChecklistAsync(idUsuario, idOs, ct, idProgramacion);
         return actualizados.IdTipoMensaje == 2 && actualizados.Datos is not null
             ? new(2, r.Mensaje, ReglasChecklistSalida.Evaluar(actualizados.Datos))
             : new(2, r.Mensaje);

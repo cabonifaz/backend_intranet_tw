@@ -460,7 +460,7 @@ proc: BEGIN
             fila               FOR ORDINALITY,
             seccion            VARCHAR(20)   PATH '$.seccion',
             id_catalogo_item   BIGINT        PATH '$.id_catalogo_item',
-            descripcion        VARCHAR(300)  PATH '$.descripcion',
+            descripcion        VARCHAR(2000) PATH '$.descripcion',   -- migración 155 (antes 300: con 2 procedimientos quedaba vacía)
             alcance            VARCHAR(100)  PATH '$.alcance',
             puntos_calibracion VARCHAR(100)  PATH '$.puntos_calibracion',
             cantidad           DECIMAL(10,2) PATH '$.cantidad',

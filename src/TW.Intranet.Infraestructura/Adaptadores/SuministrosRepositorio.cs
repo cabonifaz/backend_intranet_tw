@@ -15,10 +15,12 @@ public class SuministrosRepositorio(CadenaConexionBd conexion)
 
     public Task<RespuestaDto<SuministrosPaginadoDto>> ObtenerSuministrosAsync(
         string? busqueda, string? clase, string? tipo, string? estado, bool soloEnPropuestas, bool excluirServicios,
-        int pagina, int porPagina, CancellationToken ct)
+        int pagina, int porPagina, CancellationToken ct, int? idArea = null, long? idRequerimiento = null)
         => EjecutarAsync("SP_ObtenerSuministros",
             p =>
             {
+                p.AddWithValue("p_id_area",            Valor(idArea));
+                p.AddWithValue("p_id_requerimiento",   Valor(idRequerimiento));
                 p.AddWithValue("p_busqueda",           Valor(busqueda));
                 p.AddWithValue("p_clase",              Valor(clase));
                 p.AddWithValue("p_tipo",               Valor(tipo));

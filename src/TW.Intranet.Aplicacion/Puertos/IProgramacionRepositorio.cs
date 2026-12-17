@@ -16,4 +16,7 @@ public interface IProgramacionRepositorio
     Task<RespuestaDto<IReadOnlyList<OrdenLoteProgramacionDto>>> ValidarLoteMasivoAsync(IReadOnlyList<long> idsOs, long idUsuario, CancellationToken ct);
 
     Task<RespuestaDto<DerivacionSsomaDto>> DerivarSsomaAsync(NuevaDerivacionSsoma derivacion, long idUsuario, CancellationToken ct);
+
+    /// <summary>Flujo 14/12/2026 — paso 1: pre-asigna técnicos y fecha tentativa a una o varias OS/OM y las envía a SSOMA.</summary>
+    Task<RespuestaDto<IReadOnlyList<PreasignacionOsDto>>> PreAsignarAsync(NuevaPreasignacion preasignacion, long idUsuario, CancellationToken ct);
 }

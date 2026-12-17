@@ -49,7 +49,7 @@ public class MaestrosRepositorio(CadenaConexionBd conexion) : IMaestrosRepositor
                     Codigo:                 reader.GetString("codigo"),
                     RazonSocial:            reader.GetString("razon_social"),
                     NombreComercial:        reader.IsDBNull(reader.GetOrdinal("nombre_comercial")) ? null : reader.GetString("nombre_comercial"),
-                    TipoCliente:            reader.GetString("tipo_cliente"),
+                    TipoCliente:            reader.IsDBNull(reader.GetOrdinal("tipo_cliente")) ? null : reader.GetString("tipo_cliente"),
                     CondicionFiscal:        reader.GetString("condicion_fiscal"),
                     CondicionContribuyente: reader.GetString("condicion_contribuyente"),
                     EsVip:                  reader.GetBoolean("es_vip"),
@@ -114,7 +114,7 @@ public class MaestrosRepositorio(CadenaConexionBd conexion) : IMaestrosRepositor
                 IdCliente:              reader.GetInt64("id_cliente"),
                 TipoDocumento:          reader.GetString("tipo_documento"),
                 Ruc:                    reader.GetString("ruc"),
-                TipoCliente:            reader.GetString("tipo_cliente"),
+                TipoCliente:            nullable("tipo_cliente")       ? null : reader.GetString("tipo_cliente"),
                 RazonSocial:            reader.GetString("razon_social"),
                 NombreComercial:        nullable("nombre_comercial")   ? null : reader.GetString("nombre_comercial"),
                 CondicionFiscal:        reader.GetString("condicion_fiscal"),
@@ -165,7 +165,7 @@ public class MaestrosRepositorio(CadenaConexionBd conexion) : IMaestrosRepositor
             cmd.Parameters.AddWithValue("p_id_cliente",              dto.IdCliente);
             cmd.Parameters.AddWithValue("p_tipo_documento",          dto.TipoDocumento);
             cmd.Parameters.AddWithValue("p_ruc",                     dto.Ruc);
-            cmd.Parameters.AddWithValue("p_tipo_cliente",            dto.TipoCliente);
+            cmd.Parameters.AddWithValue("p_tipo_cliente",            string.IsNullOrWhiteSpace(dto.TipoCliente) ? DBNull.Value : dto.TipoCliente);
             cmd.Parameters.AddWithValue("p_razon_social",            dto.RazonSocial);
             cmd.Parameters.AddWithValue("p_nombre_comercial",        dto.NombreComercial ?? (object)DBNull.Value);
             cmd.Parameters.AddWithValue("p_condicion_fiscal",        dto.CondicionFiscal);

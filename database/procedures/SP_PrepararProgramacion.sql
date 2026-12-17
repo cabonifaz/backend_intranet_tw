@@ -6,6 +6,8 @@
 --   4 requisitos SSOMA del cliente / sede / tipo de servicio con el documento del técnico que lo acredita
 --     (se verifican contra cada técnico en SP_BuscarTecnicosProgramacion y SP_CrearProgramacion),
 --   5 conceptos del servicio (os_concepto).
+-- Programación parcial (14/12/2026, parámetro PROGRAMACION_PARCIAL = 1): una OS emitida o programada con equipos pendientes se
+--   puede programar otra vez; cada equipo indica si ya está en una programación activa (pendiente_programar = 0).
 DROP PROCEDURE IF EXISTS SP_PrepararProgramacion;
 
 DELIMITER $$
@@ -18,6 +20,10 @@ proc: BEGIN
     DECLARE v_id_cliente BIGINT DEFAULT NULL;
     DECLARE v_id_sede    BIGINT DEFAULT NULL;
     DECLARE v_tipo_serv  INT    DEFAULT NULL;
+    DECLARE v_param      DECIMAL(18,6) DEFAULT 0;
+    DECLARE v_parcial    TINYINT DEFAULT 0;
+    DECLARE v_pend       INT    DEFAULT 0;
+    DECLARE v_n_eq       INT    DEFAULT 0;
 
     IF FN_PermisoAccion(p_id_usuario, 'prog_gestionar') = 0 THEN
         SELECT 1 AS IdTipoMensaje, 'No tienes permiso para programar servicios.' AS Mensaje;
@@ -32,6 +38,18 @@ proc: BEGIN
     SELECT id_cliente, id_sede, id_tipo_servicio INTO v_id_cliente, v_id_sede, v_tipo_serv
     FROM orden_servicio
     WHERE id_os = p_id_os AND eliminado_en IS NULL;
+
+    -- Programación parcial (14/12/2026), parámetro PROGRAMACION_PARCIAL: equipos de la OS sin programación activa
+    CALL SP_LeerParametroProgramacion('PROGRAMACION_PARCIAL', 0, v_param);
+    SET v_parcial = IF(v_param = 1, 1, 0);
+    SELECT COUNT(*) INTO v_n_eq FROM os_equipo WHERE id_os = p_id_os AND eliminado_en IS NULL;
+    SELECT COUNT(*) INTO v_pend
+    FROM os_equipo oe
+    WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
+      AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                      JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = p_id_os
+                                          AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+                      WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL);
 
     -- 1. Header
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
@@ -52,8 +70,15 @@ proc: BEGIN
            (SELECT COUNT(*) FROM os_concepto oc WHERE oc.id_os = os.id_os AND oc.eliminado_en IS NULL) AS n_conceptos,
            pr.id_programacion                                           AS id_programacion_activa,
            pr.codigo                                                    AS codigo_programacion_activa,
-           IF(os.estado = 'emitida' AND pr.id_programacion IS NULL AND FN_SsomaPermiteProgramar(os.id_os) = 1, 1, 0) AS puede_programar,
-           CASE WHEN os.estado <> 'emitida'
+           IF(FN_SsomaPermiteProgramar(os.id_os) = 1
+              AND ((os.estado = 'emitida' AND pr.id_programacion IS NULL)
+                   OR (v_parcial = 1 AND v_n_eq > 0 AND v_pend > 0 AND os.estado IN ('emitida', 'programada', 'reprogramada'))), 1, 0) AS puede_programar,
+           CASE WHEN v_parcial = 1 AND v_n_eq > 0 AND v_pend > 0 AND os.estado IN ('emitida', 'programada', 'reprogramada')
+                     AND FN_SsomaPermiteProgramar(os.id_os) = 1
+                    THEN NULL
+                WHEN v_parcial = 1 AND v_n_eq > 0 AND v_pend = 0 AND pr.id_programacion IS NOT NULL
+                    THEN 'Todos los equipos de la orden ya están programados.'
+                WHEN os.estado <> 'emitida'
                     THEN CONCAT('La orden está ', os.estado, ': solo se programa una orden emitida.')
                 WHEN pr.id_programacion IS NOT NULL
                     THEN CONCAT('La orden ya tiene la programación activa ', pr.codigo, '.')
@@ -61,7 +86,12 @@ proc: BEGIN
                     THEN CONCAT('La orden aún no tiene la aceptación del cliente en SSOMA (estado SSOMA: ',
                                 REPLACE(vs.estado_ssoma, '_', ' '), ').')
            END                                                          AS motivo_no_programable,
-           vs.estado_ssoma                                              AS estado_ssoma
+           vs.estado_ssoma                                              AS estado_ssoma,
+           -- Programación parcial
+           v_parcial                                                    AS programacion_parcial_habilitada,
+           v_pend                                                       AS equipos_pendientes_programar,
+           (SELECT COUNT(*) FROM programacion x WHERE x.id_os = os.id_os AND x.estado <> 'cancelada'
+              AND x.eliminado_en IS NULL)                               AS n_programaciones
     FROM orden_servicio os
     LEFT JOIN cliente c             ON c.id_cliente = os.id_cliente
     LEFT JOIN sede_cliente sc       ON sc.id_sede = os.id_sede
@@ -76,11 +106,19 @@ proc: BEGIN
     WHERE os.id_os = p_id_os;
 
     -- 3. Equipos a intervenir (heredados de la OS)
+    -- Programación parcial: id/código de la programación activa que ya lo cubre (NULL = pendiente por programar, seleccionable)
     SELECT oe.id AS id_os_equipo, ec.id_equipo, ec.codigo_tw, ec.marca, ec.modelo, ec.num_serie,
            ec.ubicacion_especifica, ec.alcance_maximo,
-           IFNULL(oe.orden, oe.id) AS orden
+           IFNULL(oe.orden, oe.id) AS orden,
+           px.id_programacion AS id_programacion_equipo, px.codigo AS codigo_programacion_equipo,
+           IF(px.id_programacion IS NULL, 1, 0) AS pendiente_programar
     FROM os_equipo oe
     JOIN equipo_cliente ec ON ec.id_equipo = oe.id_equipo
+    LEFT JOIN programacion px ON px.id_programacion = (SELECT MAX(pe.id_programacion) FROM programacion_equipo pe
+                                                       JOIN programacion py ON py.id_programacion = pe.id_programacion
+                                                                           AND py.id_os = p_id_os AND py.estado <> 'cancelada'
+                                                                           AND py.eliminado_en IS NULL
+                                                       WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)
     WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
     ORDER BY IFNULL(oe.orden, oe.id);
 

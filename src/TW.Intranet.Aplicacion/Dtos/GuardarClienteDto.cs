@@ -6,7 +6,9 @@ public record GuardarClienteDto(
     long     IdCliente,
     [Required]                                   string   TipoDocumento,
     [Required][StringLength(11, MinimumLength = 11)] string   Ruc,
-    [Required]                                   string   TipoCliente,
+    // Segmento / Industria (catálogo 58): opcional desde la reunión con el cliente del 14/12 (no lo usan). Si no llega,
+    // se conserva el valor que ya tenía el cliente.
+    [StringLength(50)]                           string?  TipoCliente,
     [Required][StringLength(300)]                string   RazonSocial,
     [StringLength(300)]                          string?  NombreComercial,
     [Required]                                   string   CondicionFiscal,

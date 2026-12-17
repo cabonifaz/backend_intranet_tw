@@ -8,6 +8,7 @@
 --     CONSTANCIA_ENVIO_CORREO = 1: el caso de uso envía la constancia al correo del contacto al cerrar el servicio).
 --   Equipo: marca, modelo, serie, capacidad, d y e (división mínima y de verificación), ubicación, procedencia (variables ambientales HU-09) y el certificado
 --     del informe (informe_tecnico.numero_certificado, HU-14).
+-- p_id_programacion: visita (programación parcial); obligatoria si la OS va por visitas: constancia, equipos y enlace de esa visita.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerConstanciaMovil;
 
@@ -15,9 +16,12 @@ DELIMITER $$
 
 CREATE PROCEDURE SP_ObtenerConstanciaMovil(
     IN p_id_usuario BIGINT,
-    IN p_id_os      BIGINT
+    IN p_id_os      BIGINT,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_prog  BIGINT DEFAULT NULL;
+    DECLARE v_msg_v VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_msg   VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_num   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
@@ -38,7 +42,14 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 1, 1, v_prog, v_msg_v);
+    IF v_msg_v IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_msg_v AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
 
     -- Capacidad, d y e de los equipos de la constancia, siempre en kg
     CALL SP_PrepararPesosEquipos();
@@ -47,7 +58,8 @@ proc: BEGIN
 
     -- El cliente tiene un link o QR de conformidad que todavía sirve
     SET v_enlace = IF(EXISTS (SELECT 1 FROM os_firma_enlace e
-                              WHERE e.id_os = p_id_os AND e.clave IS NULL AND e.usado_en IS NULL AND e.vence_en > UTC_TIMESTAMP()), 1, 0);
+                              WHERE e.id_os = p_id_os AND e.clave IS NULL AND (e.id_programacion <=> v_prog)
+                                AND e.usado_en IS NULL AND e.vence_en > UTC_TIMESTAMP()), 1, 0);
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
@@ -61,12 +73,12 @@ proc: BEGIN
            IF(k.firmado_en IS NULL, 0, 1) AS firmada, CONVERT_TZ(k.generada_en, '+00:00', '-05:00') AS generada_en, CONVERT_TZ(k.cerrada_en, '+00:00', '-05:00') AS cerrada_en,
            IFNULL(k.envio_estado, 'en_espera') AS envio_estado, k.envio_destino AS envio_destino, CONVERT_TZ(k.envio_en, '+00:00', '-05:00') AS envio_en, k.envio_detalle AS envio_detalle,
            IF(v_comp > 0 AND k.cerrada_en IS NULL AND (k.firmado_en IS NOT NULL OR (v_enlace = 1 AND v_comp >= v_inf)), 1, 0) AS puede_generar,
-           v_enlace AS enlace_enviado,
+           v_enlace AS enlace_enviado, v_prog AS id_programacion,
            IF(IFNULL((SELECT MAX(m.Num2) FROM tabla_maestra m WHERE m.Descripcion = 'PARAMETRO_PROGRAMACION' AND m.String2 = 'CONSTANCIA_ENVIO_CORREO' AND m.eliminado_en IS NULL), 0) = 1, 1, 0) AS envio_activo
     FROM   orden_servicio os
     LEFT JOIN cliente c ON c.id_cliente = os.id_cliente
     LEFT JOIN contacto_cliente cc ON cc.id_contacto = os.id_contacto AND cc.SoftDelete = 0
-    LEFT JOIN os_constancia k ON k.id_os = os.id_os
+    LEFT JOIN os_constancia k ON k.id_os = os.id_os AND k.clave_visita = IFNULL(v_prog, 0)
     WHERE  os.id_os = p_id_os;
 
     SELECT e.equipo AS equipo, ec.marca AS marca, ec.modelo AS modelo, NULLIF(TRIM(ec.num_serie), '') AS serie, p.capacidad AS capacidad,

@@ -38,7 +38,8 @@ public record ServicioDetalleMovilDto(
     bool    ClienteConfirmado,
     string  EstadoSsoma,
     int     ObjetivosTotal,
-    string? NotasOperativas);
+    string? NotasOperativas,
+    long?   IdProgramacion = null);   // visita mostrada (programación parcial); null = la OS completa
 
 public record AlertaServicioMovilDto(long IdAlerta, string? Tipo, string Descripcion, string? Prioridad, string? Equipo, DateTime? FechaGeneracion);
 

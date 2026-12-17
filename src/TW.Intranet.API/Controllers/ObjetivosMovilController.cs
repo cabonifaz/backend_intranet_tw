@@ -36,16 +36,18 @@ public class ObjetivosMovilController(
     /// <summary>
     /// Objetivos de la OS del técnico (el usuario sale del token): resumen y tiempos, contadores, equipos numerados con su estado y lo que se puede hacer
     /// con cada uno. ?buscar= filtra la lista por N/S, código, COD TW, marca, modelo, ubicación o tipo (los contadores no cambian).
-    /// Sin llegada registrada (Hard Stop) responde 400 con el motivo.
+    /// Sin llegada registrada (Hard Stop) responde 400 con el motivo. ?idProgramacion= la visita (programación parcial): sus equipos, su salida y su llegada;
+    /// sin valor, la del técnico de hoy.
     /// </summary>
     [HttpGet("objetivos")]
-    public async Task<IActionResult> Obtener(long idOs, [FromQuery] string? buscar, CancellationToken ct, [FromQuery] bool previo = false)
-        => Responder(await obtener.EjecutarAsync(IdUsuarioActual, idOs, buscar, ct, previo));
+    public async Task<IActionResult> Obtener(long idOs, [FromQuery] string? buscar, CancellationToken ct, [FromQuery] bool previo = false,
+                                             [FromQuery] long? idProgramacion = null)
+        => Responder(await obtener.EjecutarAsync(IdUsuarioActual, idOs, buscar, ct, previo, idProgramacion));
 
     /// <summary>Equipo de la OS que corresponde a lo escaneado (N/S, código del cliente o COD TW). Si no es de la OS responde 400.</summary>
     [HttpGet("equipos/qr")]
-    public async Task<IActionResult> BuscarQr(long idOs, [FromQuery] string? codigo, CancellationToken ct)
-        => Responder(await buscarQr.EjecutarAsync(IdUsuarioActual, idOs, codigo, ct));
+    public async Task<IActionResult> BuscarQr(long idOs, [FromQuery] string? codigo, [FromQuery] long? idProgramacion, CancellationToken ct)
+        => Responder(await buscarQr.EjecutarAsync(IdUsuarioActual, idOs, codigo, ct, idProgramacion));
 
     /// <summary>Historial de informes del equipo (de esta orden y de las anteriores): resumen, sin precios.</summary>
     [HttpGet("equipos/{idOsEquipo:long}/historial")]
@@ -83,10 +85,10 @@ public class ObjetivosMovilController(
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(TamanoMaximoPeticion)]
     [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoPeticion)]
-    public async Task<IActionResult> RegistrarNuevo(long idOs, [FromForm] RegistrarEquipoNuevoFormulario f, CancellationToken ct)
+    public async Task<IActionResult> RegistrarNuevo(long idOs, [FromForm] RegistrarEquipoNuevoFormulario f, [FromQuery] long? idProgramacion, CancellationToken ct)
     {
         var dto = new NuevoEquipoMovilDto(f.NumeroSerie, f.Codigo, f.Marca, f.Modelo, f.IdSuministro, f.Ubicacion);
         await using var contenido = f.Foto?.OpenReadStream();
-        return Responder(await registrarNuevo.EjecutarAsync(IdUsuarioActual, idOs, dto, contenido, f.Foto?.Length ?? 0, ct));
+        return Responder(await registrarNuevo.EjecutarAsync(IdUsuarioActual, idOs, dto, contenido, f.Foto?.Length ?? 0, ct, idProgramacion));
     }
 }

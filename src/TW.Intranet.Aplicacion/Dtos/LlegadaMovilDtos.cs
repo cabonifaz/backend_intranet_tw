@@ -23,7 +23,8 @@ public record LlegadaMovilDto(
     /// <summary>HU-20: punto de salida del viaje (coordenada del evento «Salida»), para dibujar la ruta prevista hasta la planta. Null si la app no la envió.</summary>
     PuntoGpsLlegadaDto? Origen = null,
     /// <summary>HU-06: la solicitud de llegada forzada de esta OS (pendiente | aprobada | rechazada). Null = no hay una vigente.</summary>
-    LlegadaForzadaEstadoDto? Forzada = null);
+    LlegadaForzadaEstadoDto? Forzada = null,
+    long? IdProgramacion = null);   // visita a la que se refiere la llegada (programación parcial); null = la OS completa
 
 /// <summary>
 /// Lo que la app envía para validar o registrar la llegada. CapturadoEn = hora (ISO 8601, UTC) en que el técnico confirmó en el teléfono:

@@ -8,12 +8,12 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 /// <summary>Contexto de la pantalla "Registrar demora": qué tipos se pueden registrar, las horas y las demoras ya hechas.</summary>
 public class ObtenerDemorasMovilCasoDeUso(IDemorasMovilRepositorio repositorio)
 {
-    public Task<RespuestaDto<ContextoDemorasMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default)
+    public Task<RespuestaDto<ContextoDemorasMovilDto>> EjecutarAsync(long idUsuario, long idOs, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return Task.FromResult(new RespuestaDto<ContextoDemorasMovilDto>(1, "Servicio no encontrado o no asignado a tu usuario."));
 
-        return repositorio.ObtenerAsync(idUsuario, idOs, ct);
+        return repositorio.ObtenerAsync(idUsuario, idOs, ct, idProgramacion);
     }
 }
 
@@ -55,7 +55,7 @@ public class RegistrarDemoraMovilCasoDeUso(IDemorasMovilRepositorio repositorio,
     public static bool EsJpeg(ReadOnlySpan<byte> inicio) => inicio.Length >= 3 && inicio[0] == 0xFF && inicio[1] == 0xD8 && inicio[2] == 0xFF;
 
     public async Task<RespuestaDto<ResultadoDemoraMovilDto>> EjecutarAsync(
-        long idUsuario, long idOs, NuevaDemoraMovilDto? demora, Stream? foto, long tamanoFoto, CancellationToken ct = default)
+        long idUsuario, long idOs, NuevaDemoraMovilDto? demora, Stream? foto, long tamanoFoto, CancellationToken ct = default, long? idProgramacion = null)
     {
         if (idUsuario <= 0 || idOs <= 0)
             return new(1, "Servicio no encontrado o no asignado a tu usuario.");
@@ -89,7 +89,7 @@ public class RegistrarDemoraMovilCasoDeUso(IDemorasMovilRepositorio repositorio,
             await almacen.GuardarAsync(ruta, buffer, ct);
         }
 
-        var r = await repositorio.RegistrarAsync(idUsuario, idOs, limpia.Tipo!, limpia, ruta, ct);
+        var r = await repositorio.RegistrarAsync(idUsuario, idOs, limpia.Tipo!, limpia, ruta, ct, idProgramacion);
 
         // Si no se registró, o el envío ya estaba registrado (reintento de la app) y no usó la foto, no dejar archivos huérfanos
         if (ruta is not null && (r.IdTipoMensaje != 2 || r.Datos?.Repetida == true))

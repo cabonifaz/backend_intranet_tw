@@ -6,6 +6,7 @@
 --   p_tamano 1..500; 0 = sin paginar, para exportar).
 -- KPIs: sobre todas las OS de la bandeja (sin filtros). Acción ssoma_os_ver.
 --   habilitadas_hoy (07/12/2026): OS que HOY pasaron a habilitada_ssoma o habilitada_con_excepcion (evento con estadoNuevo).
+-- Filas · fecha_tentativa y tecnicos_tentativos (14/12/2026): la pre-asignación de Operaciones que SSOMA valida.
 -- Filas · requisitos_faltantes (07/12/2026): requisitos de la celda sin cumplir, contados uno a uno con las mismas reglas
 --   del detalle de la ficha (SP_ObtenerFichaSsomaOs, columna cumple). Sin matriz configurada = 0 (lo marca sin_matriz).
 -- Resultados: 1 mensaje · 2 KPIs · 3 total filtrado · 4 filas.
@@ -108,8 +109,15 @@ proc: BEGIN
                        ELSE NOT EXISTS (
                                 SELECT 1 FROM ssoma_doc_tw tw
                                 WHERE  tw.id_requisito = r.id_requisito AND (tw.fecha_vencimiento IS NULL OR tw.fecha_vencimiento >= CURDATE()))
-                   END) AS requisitos_faltantes
+                   END) AS requisitos_faltantes,
+           -- Flujo 14/12/2026: técnicos tentativos y fecha tentativa que pre-asignó Operaciones (los que SSOMA habilita)
+           pa.fecha_tentativa,
+           (SELECT GROUP_CONCAT(TRIM(CONCAT(ux.nombre, ' ', ux.apellido)) ORDER BY (pt.rol = 'principal') DESC, ux.nombre SEPARATOR ', ')
+            FROM os_preasignacion_tecnico pt JOIN usuario ux ON ux.id_usuario = pt.id_usuario
+            WHERE pt.id_preasignacion = pa.id_preasignacion AND pt.eliminado_en IS NULL) AS tecnicos_tentativos
     FROM   ssoma_validacion_os v
+    LEFT JOIN os_preasignacion pa ON pa.id_preasignacion = (SELECT MAX(p2.id_preasignacion) FROM os_preasignacion p2
+                                                            WHERE p2.id_os = v.id_os AND p2.estado = 'vigente' AND p2.eliminado_en IS NULL)
     JOIN   orden_servicio os ON os.id_os = v.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
     JOIN   cliente c ON c.id_cliente = os.id_cliente
     LEFT JOIN tabla_maestra ts ON ts.Descripcion = 'TIPO_SERVICIO' AND ts.IdEmpresa = 1 AND ts.Num1 = os.id_tipo_servicio

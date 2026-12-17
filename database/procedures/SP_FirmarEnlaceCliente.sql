@@ -2,8 +2,10 @@
 -- SP_FirmarEnlaceCliente  (página pública de firma)
 -- Enlace de un responsable (clave): firma solo sus informes. Enlace de conformidad: el cliente firma desde el enlace: queda firmada y generada la constancia, la firma cubre los informes, el enlace deja de servir y se avisa a los técnicos
 --   del servicio. Después el caso de uso genera el PDF y cierra el servicio (igual que desde la app).
--- Resultados: 1 mensaje · 2 (solo éxito) id_os, id_usuario (técnico del enlace).
--- Requiere las migraciones 105 y 144.
+-- Programación parcial: si el enlace es de una visita (os_firma_enlace.id_programacion) la firma va a la constancia de ESA visita, cubre solo
+--   sus informes y deja sin uso solo los enlaces de esa visita. El caso de uso cierra esa visita (id_programacion en el resultado).
+-- Resultados: 1 mensaje · 2 (solo éxito) id_os, id_usuario (técnico del enlace), id_programacion (NULL = por OS).
+-- Requiere las migraciones 105, 144 y 153.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_FirmarEnlaceCliente;
 
@@ -24,6 +26,7 @@ proc: BEGIN
     DECLARE v_cargo VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_tel VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_lock BIGINT DEFAULT NULL;
+    DECLARE v_prog BIGINT DEFAULT NULL;
     DECLARE v_num VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_ahora DATETIME DEFAULT UTC_TIMESTAMP();
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
@@ -47,12 +50,12 @@ proc: BEGIN
     START TRANSACTION;
     -- Primero se bloquea la orden y recién entonces se valida el enlace: dos envíos a la vez no firman dos veces
     SELECT os.id_os, os.numero INTO v_lock, v_num FROM os_firma_enlace e JOIN orden_servicio os ON os.id_os = e.id_os WHERE e.token = p_token LIMIT 1 FOR UPDATE;
-    CALL SP_ValidarEnlaceFirma(p_token, p_id_os, v_usuario, v_clave);
+    CALL SP_ValidarEnlaceFirma(p_token, p_id_os, v_usuario, v_clave, v_prog);
     IF p_id_os IS NULL THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'Este enlace ya no está disponible.' AS Mensaje; LEAVE proc;
     END IF;
-    CALL SP_ArmarFirmasOsMovil(p_id_os, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
     SELECT r.nombre, r.cargo, r.telefono INTO v_responsable, v_cargo, v_tel FROM tmp_fm_resp r WHERE r.clave = v_clave;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
@@ -81,7 +84,7 @@ proc: BEGIN
                 v_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'clave', v_clave, 'hash', p_hash, 'firmante', p_nombre, 'ip', p_ip));
         COMMIT;
         SELECT 2 AS IdTipoMensaje, 'Firma registrada. ¡Gracias!' AS Mensaje;
-        SELECT p_id_os AS id_os, v_usuario AS id_usuario;
+        SELECT p_id_os AS id_os, v_usuario AS id_usuario, v_prog AS id_programacion;
         LEAVE proc;
     END IF;
 
@@ -90,11 +93,12 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Los informes del servicio se están actualizando. Vuelve a intentarlo más tarde.' AS Mensaje; LEAVE proc;
     END IF;
 
-    INSERT IGNORE INTO os_constancia (id_os, creado_por) VALUES (p_id_os, v_usuario);
+    INSERT IGNORE INTO os_constancia (id_os, id_programacion, creado_por) VALUES (p_id_os, v_prog, v_usuario);
     UPDATE os_constancia SET modo = 'dispositivo', firmante_nombre = p_nombre, trazos = p_trazos, hash_firma = p_hash, firmado_en = v_ahora, firmado_por = v_usuario,
-           generada_en = v_ahora, generada_por = v_usuario, modificado_por = v_usuario WHERE id_os = p_id_os;
-    CALL SP_CubrirFirmasConConstancia(p_id_os);
-    UPDATE os_firma_enlace SET usado_en = v_ahora, usado_ip = p_ip WHERE id_os = p_id_os AND usado_en IS NULL;
+           generada_en = v_ahora, generada_por = v_usuario, modificado_por = v_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
+    CALL SP_CubrirFirmasConConstancia(p_id_os, v_prog);
+    -- Dejan de servir los enlaces de esa visita (los de otras visitas siguen)
+    UPDATE os_firma_enlace SET usado_en = v_ahora, usado_ip = p_ip WHERE id_os = p_id_os AND (id_programacion <=> v_prog) AND usado_en IS NULL;
 
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
     SELECT u.id_usuario, 5, LEFT(CONCAT('El cliente firmó la conformidad: ', v_num), 150),
@@ -108,11 +112,11 @@ proc: BEGIN
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('os_constancia', p_id_os, 'constancia_firma_enlace', 'pendiente', 'firma', LEFT(CONCAT('Firma del cliente (', p_nombre, ') desde el enlace · ', v_num), 900),
-            v_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'hash', p_hash, 'firmante', p_nombre, 'ip', p_ip));
+            v_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'id_programacion', v_prog, 'hash', p_hash, 'firmante', p_nombre, 'ip', p_ip));
     COMMIT;
 
     SELECT 2 AS IdTipoMensaje, 'Firma registrada. ¡Gracias!' AS Mensaje;
-    SELECT p_id_os AS id_os, v_usuario AS id_usuario;
+    SELECT p_id_os AS id_os, v_usuario AS id_usuario, v_prog AS id_programacion;
 END$$
 
 DELIMITER ;

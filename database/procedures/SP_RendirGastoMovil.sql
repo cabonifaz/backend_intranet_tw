@@ -279,7 +279,7 @@ proc: BEGIN
     END IF;
 
     SET v_final   = IF(v_origen = 'reembolso' AND (v_estado_os = 'finalizada'
-                       OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = v_id_os AND k.cerrada_en IS NOT NULL)), 1, 0);
+                       OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = v_id_os AND k.clave_visita = 0 AND k.cerrada_en IS NOT NULL)), 1, 0);
     SET v_cerrada = IF(EXISTS (SELECT 1 FROM programacion_rendicion WHERE id_programacion = v_prog AND eliminado_en IS NULL), 1, 0);
     IF v_es_nuevo = 1 THEN
         SET v_fuera = IF(v_origen = 'reembolso', 1, 0);

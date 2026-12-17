@@ -12,14 +12,16 @@ public class ObjetivosMovilRepositorio(CadenaConexionBd conexion)
     /// <summary>Cambios que se muestran por equipo en "Ver detalles" (los más recientes).</summary>
     private const int CambiosPorEquipo = 5;
 
-    public Task<RespuestaDto<ObjetivosMovilDto>> ObtenerAsync(long idUsuario, long idOs, string buscar, CancellationToken ct, bool previo = false) =>
+    public Task<RespuestaDto<ObjetivosMovilDto>> ObtenerAsync(long idUsuario, long idOs, string buscar, CancellationToken ct, bool previo = false,
+                                                             long? idProgramacion = null) =>
         EjecutarAsync<ObjetivosMovilDto>("SP_ObtenerObjetivosMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
-                p.AddWithValue("p_buscar",     Valor(buscar));
-                p.AddWithValue("p_previo",     Bit(previo));
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_buscar",          Valor(buscar));
+                p.AddWithValue("p_previo",          Bit(previo));
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {
@@ -38,7 +40,8 @@ public class ObjetivosMovilRepositorio(CadenaConexionBd conexion)
                     FechaHora(r, "llegada_en"),
                     EnteroNulo(r, "traslado_min"),
                     Entero(r, "en_planta_min"),
-                    Entero(r, "estimado_min"));
+                    Entero(r, "estimado_min"),
+                    EnteroLargoNulo(r, "id_programacion"));
 
                 // 3. Contadores
                 await r.NextResultAsync(ct);
@@ -69,13 +72,14 @@ public class ObjetivosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<ObjetivosMovilDto>(2, mensaje, new ObjetivosMovilDto(resumen, contadores, conCambios));
             }, ct);
 
-    public Task<RespuestaDto<ObjetivoEquipoMovilDto>> BuscarPorQrAsync(long idUsuario, long idOs, string codigo, CancellationToken ct) =>
+    public Task<RespuestaDto<ObjetivoEquipoMovilDto>> BuscarPorQrAsync(long idUsuario, long idOs, string codigo, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ObjetivoEquipoMovilDto>("SP_BuscarEquipoQrMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
-                p.AddWithValue("p_codigo",     Valor(codigo));
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_codigo",          Valor(codigo));
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {
@@ -132,10 +136,11 @@ public class ObjetivosMovilRepositorio(CadenaConexionBd conexion)
             }, ct);
 
     public Task<RespuestaDto<ResultadoEquipoNuevoMovilDto>> RegistrarEquipoNuevoAsync(
-        long idUsuario, long idOs, NuevoEquipoMovilDto e, string rutaFoto, CancellationToken ct) =>
+        long idUsuario, long idOs, NuevoEquipoMovilDto e, string rutaFoto, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ResultadoEquipoNuevoMovilDto>("SP_RegistrarEquipoNuevoMovil",
             p =>
             {
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
                 p.AddWithValue("p_id_usuario",     idUsuario);
                 p.AddWithValue("p_id_os",          idOs);
                 p.AddWithValue("p_num_serie",      Valor(e.NumeroSerie));

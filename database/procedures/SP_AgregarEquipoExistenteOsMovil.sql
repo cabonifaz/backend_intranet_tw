@@ -17,6 +17,8 @@
 --     al aprobarse empieza de cero con el equipo nuevo. Sin indicar (ingreso de equipos): solo el primero SIN INICIAR (pendiente y sin ingreso), para no descartar
 --     trabajo sin que el técnico lo elija. Si no hay ninguno se agrega como objetivo nuevo.
 --     Un equipo que está en OTRA orden también se puede agregar: solo se evita repetirlo en la misma OS.
+--   - Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). El Hard Stop y los objetivos son los
+--     de esa visita y el equipo agregado queda también en programacion_equipo de la visita (si la visita eligió equipos), para que la visita lo cuente.
 -- Resultados: 1 mensaje; 2 (id_os_equipo, id_equipo, codigo_tw, marca, modelo, num_serie, codigo_cliente, ubicacion, reemplaza_id_os_equipo, reemplaza_codigo_tw, reemplaza_nombre).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_AgregarEquipoExistenteOsMovil;
@@ -28,9 +30,12 @@ CREATE PROCEDURE SP_AgregarEquipoExistenteOsMovil(
     IN p_id_os      BIGINT,
     IN p_codigo     VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_solo_verificar TINYINT,
-    IN p_id_os_equipo_objetivo BIGINT
+    IN p_id_os_equipo_objetivo BIGINT,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_visita      BIGINT DEFAULT NULL;
+    DECLARE v_visita_msg  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_codigo      VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_clave       VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_estado_os   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -104,7 +109,17 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    SET v_visita = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_visita, v_visita_msg);
+    IF v_visita_msg IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, v_visita_msg AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    SET @tw_prog_movil = v_visita;
     CALL SP_EvaluarCampoMovil(p_id_os, v_estado_os, v_salida_utc, v_llegada_utc, v_habilitado, v_motivo_no);
+    SET @tw_prog_movil = NULL;
     IF v_habilitado = 0 THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, v_motivo_no AS Mensaje;
@@ -178,10 +193,14 @@ proc: BEGIN
     FROM   equipo_cliente ec WHERE ec.id_equipo = v_id_equipo;
 
     -- Objetivo cuyo equipo ocupará el escaneado: el indicado por la app o, sin indicar, el primero sin iniciar (mismas reglas de visibilidad que SP_ArmarObjetivosMovil)
-    SELECT pr.id_programacion INTO v_id_prog
-    FROM   programacion pr
-    WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
-    ORDER BY pr.id_programacion DESC LIMIT 1;
+    IF v_visita IS NOT NULL THEN
+        SET v_id_prog = v_visita;
+    ELSE
+        SELECT pr.id_programacion INTO v_id_prog
+        FROM   programacion pr
+        WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+        ORDER BY pr.id_programacion DESC LIMIT 1;
+    END IF;
     SELECT COUNT(*) INTO v_n_prog FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
 
     -- Con objetivo elegido, el escaneado no puede ser su equipo actual ni el de otro objetivo de la lista
@@ -304,6 +323,11 @@ proc: BEGIN
     SELECT oe.id INTO v_id_oe FROM os_equipo oe WHERE oe.id_os = p_id_os AND oe.id_equipo = v_id_equipo AND oe.eliminado_en IS NULL LIMIT 1;
     IF v_id_oe IS NOT NULL THEN
         UPDATE os_equipo SET ingresado_en_campo = 1 WHERE id = v_id_oe;
+        -- Por visitas: el equipo queda en la visita (si la visita eligió equipos)
+        IF v_visita IS NOT NULL AND v_n_prog > 0
+           AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = v_id_equipo AND pe.eliminado_en IS NULL) THEN
+            INSERT INTO programacion_equipo (id_programacion, id_equipo, creado_por) VALUES (v_visita, v_id_equipo, p_id_usuario);
+        END IF;
         INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
         VALUES ('os_equipo', v_id_oe, 'agregar_equipo_existente', NULL, 'por iniciar',
                 LEFT(CONCAT('Equipo ', v_codigo_tw, ' agregado desde campo (QR) a ', v_numero_os), 300),
@@ -325,6 +349,11 @@ proc: BEGIN
     INSERT INTO os_equipo (id_os, id_equipo, id_tipo_intervencion, orden, ingresado_en_campo, estado_ejecucion, creado_por)
     VALUES (p_id_os, v_id_equipo, v_tipo_interv, v_orden, 1, 'pendiente', p_id_usuario);
     SET v_id_oe = LAST_INSERT_ID();
+
+    -- Por visitas: el equipo queda en la visita (si la visita eligió equipos)
+    IF v_visita IS NOT NULL AND v_n_prog > 0 THEN
+        INSERT INTO programacion_equipo (id_programacion, id_equipo, creado_por) VALUES (v_visita, v_id_equipo, p_id_usuario);
+    END IF;
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('os_equipo', v_id_oe, 'agregar_equipo_existente', NULL, 'por iniciar',

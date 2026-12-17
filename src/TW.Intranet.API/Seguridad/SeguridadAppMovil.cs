@@ -58,6 +58,7 @@ public static class SeguridadAppMovil
                 contexto.HttpContext.Response.Headers.RetryAfter = "60";
                 await contexto.HttpContext.Response.WriteAsJsonAsync(
                     new RespuestaDto<object>(1, contexto.HttpContext.Request.Path.StartsWithSegments("/firma")
+                                                || contexto.HttpContext.Request.Path.StartsWithSegments("/descargas")
                         ? "Demasiados intentos. Espera un minuto y vuelve a intentarlo."
                         : "Demasiados intentos de ingreso desde esta red. Espera un minuto y vuelve a intentarlo."), ct);
             };

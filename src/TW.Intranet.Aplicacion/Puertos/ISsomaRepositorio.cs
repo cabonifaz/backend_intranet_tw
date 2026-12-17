@@ -41,6 +41,9 @@ public interface ISsomaRepositorio
 
     // Motor de validación (alcance: os · celda · cliente · requisito · todas)
     Task<RespuestaDto<CambioEstadoSsomaDto>> IniciarValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
+
+    /// <summary>Flujo 14/12/2026: SSOMA devuelve la OS a Operaciones para reasignar técnicos (vuelve al paso 1).</summary>
+    Task<RespuestaDto<DevolucionOperacionesSsomaDto>> DevolverOperacionesAsync(long idOs, string motivo, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<RevalidacionSsomaDto>> RevalidarAsync(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<ValidacionSsomaOsDto>> ObtenerValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct);
 
@@ -58,8 +61,12 @@ public interface ISsomaRepositorio
     Task<RespuestaDto<IReadOnlyList<MotivoExcepcionSsomaDto>>> ListarMotivosExcepcionAsync(long idUsuario, CancellationToken ct);
     Task<RespuestaDto<ExcepcionAutorizadaDto>> AutorizarExcepcionAsync(long idOs, string? motivo, string? sustento, string? requisitosJson, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<PreparacionEnvioSsomaDto>> PrepararEnvioClienteAsync(long idOs, string docsJson, long idUsuario, CancellationToken ct);
+    /// <param name="docsJson">[idDocProyecto] del bloque proyecto · <paramref name="docsEnviadosJson"/>: lo que viaja en el link · token: null si no hubo documentos.</param>
     Task<RespuestaDto<EnvioClienteRegistradoDto>> RegistrarEnvioClienteAsync(long idOs, string destinatariosJson, string docsJson, string? mensaje, string? idMensaje,
-                                                                            long idUsuario, CancellationToken ct);
+                                                                            string docsEnviadosJson, string? token, long idUsuario, CancellationToken ct);
+    // #4488 link de descarga: público por token y regeneración (no cuenta como reenvío)
+    Task<RespuestaDto<DescargaEnvioSsomaDto>> ObtenerDescargaEnvioAsync(string token, CancellationToken ct);
+    Task<RespuestaDto<RegeneracionEnlaceSsomaDto>> RegenerarEnlaceEnvioAsync(long idOs, long idEnvio, string token, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> RegistrarRespuestaClienteAsync(long idOs, string accion, DateOnly? fecha, string? texto, string? docsJson,
                                                                                     long idUsuario, CancellationToken ct);
     Task<RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>> ListarEnviosClienteAsync(long idOs, long idUsuario, CancellationToken ct);

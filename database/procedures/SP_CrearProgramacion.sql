@@ -3,8 +3,12 @@
 -- personal (os_personal). Así la bandeja HU-35, el expediente y la agenda de la app móvil la leen de la OS.
 -- Acceso: prog_gestionar (módulo operaciones).
 --   p_id_tecnico_principal: obligatorio. p_ids_apoyo: JSON [ids] de técnicos de apoyo (opcional, hasta 9).
---   p_ids_equipos: JSON [ids de equipo] confirmados para esta programación; deben ser equipos de la OS. Si la OS tiene
---     equipos, hay que confirmar al menos uno.
+--   p_ids_equipos: JSON [ids de equipo] confirmados para esta programación; deben ser equipos de la OS. Vacío o NULL = todos
+--     los equipos pendientes por programar (los que no están en otra programación activa de la OS).
+-- Programación parcial (reunión con el cliente 14/12/2026), solo con el parámetro PROGRAMACION_PARCIAL = 1: una OS programada
+--   con equipos pendientes se puede volver a programar con otros equipos (cada equipo en una sola programación activa). La OS
+--   conserva la cabecera de su primera programación y su personal suma a los nuevos técnicos. Con el parámetro en 0 (defecto)
+--   todo sigue como antes: una sola programación activa por OS.
 -- Reglas (cada falla devuelve tipo 1 y no guarda nada):
 --   · la OS existe y está EMITIDA, y no tiene otra programación activa (se serializa bloqueando la fila de la OS)
 --   · fecha de hoy en adelante, hora fin posterior a la hora de inicio
@@ -20,6 +24,8 @@
 --     La evaluación se hace antes de abrir la transacción (solo lee y usa tablas temporales).
 --   Sin funciones almacenadas: crearlas exige el privilegio SUPER cuando el registro binario está activo.
 --   · la OC no es una validación: se puede programar con o sin OC
+--   · flujo 14/12/2026 (Operaciones antes de SSOMA): si la OS tiene pre-asignación vigente, todos los técnicos deben ser de
+--     los pre-asignados (los que SSOMA habilitó y el cliente aceptó); la fecha exacta sí puede ser otra que la tentativa
 -- Resultados: 1 mensaje, 2 programación creada, 3 advertencias (texto).
 DROP PROCEDURE IF EXISTS SP_CrearProgramacion;
 
@@ -52,6 +58,10 @@ proc: BEGIN
     DECLARE v_ids_bloqueo JSON;
     DECLARE v_i          INT          DEFAULT 0;
     DECLARE v_bloqueado  BIGINT       DEFAULT NULL;
+    DECLARE v_id_pre     BIGINT       DEFAULT NULL;
+    DECLARE v_param      DECIMAL(18,6) DEFAULT 0;
+    DECLARE v_parcial    TINYINT      DEFAULT 0;
+    DECLARE v_otras      INT          DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -100,6 +110,10 @@ proc: BEGIN
     END IF;
 
     SET v_obs = NULLIF(TRIM(IFNULL(p_observaciones, '')), '');
+
+    -- Programación parcial (reunión con el cliente 14/12/2026), detrás del parámetro PROGRAMACION_PARCIAL (1 = activa)
+    CALL SP_LeerParametroProgramacion('PROGRAMACION_PARCIAL', 0, v_param);
+    SET v_parcial = IF(v_param = 1, 1, 0);
 
     -- ── Técnicos y equipos recibidos (sin repetidos) ─────────────────────
     DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
@@ -219,13 +233,15 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    IF v_estado <> 'emitida' THEN
+    IF v_estado <> 'emitida' AND NOT (v_parcial = 1 AND v_estado IN ('programada', 'reprogramada')) THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
         DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
         CALL SP_LimpiarSsomaProgramacion();
-        SELECT 1 AS IdTipoMensaje, CONCAT('La orden ', v_numero, ' está ', v_estado, ': solo se programa una orden emitida.') AS Mensaje;
+        SELECT 1 AS IdTipoMensaje, CONCAT('La orden ', v_numero, ' está ', v_estado,
+                                          IF(v_parcial = 1, ': solo se programa una orden emitida o con equipos pendientes por programar.',
+                                             ': solo se programa una orden emitida.')) AS Mensaje;
         LEAVE proc;
     END IF;
 
@@ -243,12 +259,40 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Flujo 14/12/2026 (paso 2 de M8): con pre-asignación, solo los técnicos tentativos que SSOMA habilitó y el cliente aceptó.
+    -- Cambiar técnicos exige que SSOMA devuelva la OS a Operaciones y se pre-asigne de nuevo.
+    SELECT MAX(id_preasignacion) INTO v_id_pre
+    FROM os_preasignacion WHERE id_os = p_id_os AND estado = 'vigente' AND eliminado_en IS NULL;
+    IF v_id_pre IS NOT NULL THEN
+        SET v_texto = NULL;
+        SELECT GROUP_CONCAT(TRIM(CONCAT(u.nombre, ' ', u.apellido)) ORDER BY u.nombre SEPARATOR ', ') INTO v_texto
+        FROM tmp_prg_tec t
+        JOIN usuario u ON u.id_usuario = t.id_usuario
+        WHERE NOT EXISTS (SELECT 1 FROM os_preasignacion_tecnico pt
+                          WHERE pt.id_preasignacion = v_id_pre AND pt.id_usuario = t.id_usuario AND pt.eliminado_en IS NULL);
+        IF v_texto IS NOT NULL THEN
+            ROLLBACK;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+            CALL SP_LimpiarSsomaProgramacion();
+            SELECT 1 AS IdTipoMensaje,
+                   CONCAT('Solo se programa con los técnicos pre-asignados que SSOMA habilitó. No fueron pre-asignados: ', v_texto,
+                          '. Para cambiarlos, SSOMA debe devolver la orden a Operaciones.') AS Mensaje;
+            LEAVE proc;
+        END IF;
+    END IF;
+
     SET v_codigo = NULL;
     SELECT codigo INTO v_codigo
     FROM programacion
     WHERE id_os = p_id_os AND estado <> 'cancelada' AND eliminado_en IS NULL
     LIMIT 1;
-    IF v_codigo IS NOT NULL THEN
+    SELECT COUNT(*) INTO v_otras FROM programacion WHERE id_os = p_id_os AND estado <> 'cancelada' AND eliminado_en IS NULL;
+    -- Con programación parcial una OS admite varias programaciones activas (con equipos distintos; se valida abajo).
+    -- Una OS sin equipos sigue con una sola.
+    IF v_codigo IS NOT NULL
+       AND (v_parcial = 0 OR NOT EXISTS (SELECT 1 FROM os_equipo WHERE id_os = p_id_os AND eliminado_en IS NULL)) THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
@@ -275,14 +319,45 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- Un equipo solo puede estar en una programación activa de la OS (programación parcial)
+    SET v_texto = NULL;
+    SELECT CONCAT('El equipo ', IFNULL(ec.codigo_tw, q.id_equipo), ' ya está en la programación ', pr.codigo, '.')
+    INTO   v_texto
+    FROM   tmp_prg_eq q
+    JOIN   programacion_equipo pe ON pe.id_equipo = q.id_equipo AND pe.eliminado_en IS NULL
+    JOIN   programacion pr        ON pr.id_programacion = pe.id_programacion AND pr.id_os = p_id_os
+                                 AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+    LEFT JOIN equipo_cliente ec   ON ec.id_equipo = q.id_equipo
+    LIMIT 1;
+    IF v_texto IS NOT NULL THEN
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+        DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+        DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+        CALL SP_LimpiarSsomaProgramacion();
+        SELECT 1 AS IdTipoMensaje, v_texto AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    -- Sin equipos elegidos = todos los pendientes por programar (los que no están en otra programación activa)
     SELECT COUNT(*) INTO v_n FROM tmp_prg_eq;
+    IF v_n = 0 THEN
+        INSERT IGNORE INTO tmp_prg_eq (id_equipo)
+        SELECT oe.id_equipo FROM os_equipo oe
+        WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
+          AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                          JOIN programacion pr ON pr.id_programacion = pe.id_programacion AND pr.id_os = p_id_os
+                                              AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
+                          WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL);
+        SELECT COUNT(*) INTO v_n FROM tmp_prg_eq;
+    END IF;
     IF v_n_eq_os > 0 AND v_n = 0 THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
         DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
         CALL SP_LimpiarSsomaProgramacion();
-        SELECT 1 AS IdTipoMensaje, 'Confirma al menos un equipo a intervenir.' AS Mensaje;
+        SELECT 1 AS IdTipoMensaje, 'Todos los equipos de la orden ya están programados.' AS Mensaje;
         LEAVE proc;
     END IF;
 
@@ -360,34 +435,43 @@ proc: BEGIN
     SELECT v_id, q.id_equipo, p_id_usuario FROM tmp_prg_eq q;
 
     -- ── Reflejo en la OS (la leen la bandeja HU-35, el expediente y la app móvil) ──
-    UPDATE orden_servicio
-    SET    estado                     = 'programada',
-           id_tecnico_principal       = p_id_tecnico_principal,
-           fecha_ejecucion            = p_fecha,
-           hora_inicio                = p_hora_inicio,
-           hora_fin_estimada          = p_hora_fin,
-           confirmacion_cliente       = 0,
-           id_canal_confirmacion      = NULL,
-           id_contacto_confirma       = NULL,
-           fecha_confirmacion_cliente = NULL,
-           modificado_por             = p_id_usuario
-    WHERE  id_os = p_id_os;
+    IF v_otras = 0 THEN
+        UPDATE orden_servicio
+        SET    estado                     = 'programada',
+               id_tecnico_principal       = p_id_tecnico_principal,
+               fecha_ejecucion            = p_fecha,
+               hora_inicio                = p_hora_inicio,
+               hora_fin_estimada          = p_hora_fin,
+               confirmacion_cliente       = 0,
+               id_canal_confirmacion      = NULL,
+               id_contacto_confirma       = NULL,
+               fecha_confirmacion_cliente = NULL,
+               modificado_por             = p_id_usuario
+        WHERE  id_os = p_id_os;
 
-    -- Personal de la OS: se reemplaza por el de esta programación. Sin evidencia negativa de SSOMA queda habilitado.
-    UPDATE os_personal
-    SET    eliminado_en = NOW(), eliminado_por = p_id_usuario
-    WHERE  id_os = p_id_os AND eliminado_en IS NULL;
+        -- Personal de la OS: se reemplaza por el de esta programación. Sin evidencia negativa de SSOMA queda habilitado.
+        UPDATE os_personal
+        SET    eliminado_en = NOW(), eliminado_por = p_id_usuario
+        WHERE  id_os = p_id_os AND eliminado_en IS NULL;
 
-    INSERT INTO os_personal (id_os, id_usuario, rol_en_servicio, estado_ssoma, creado_por)
-    SELECT p_id_os, t.id_usuario, IF(t.rol = 'principal', 'Técnico principal', 'Técnico de apoyo'), 'habilitado', p_id_usuario
-    FROM tmp_prg_tec t;
+        INSERT INTO os_personal (id_os, id_usuario, rol_en_servicio, estado_ssoma, creado_por)
+        SELECT p_id_os, t.id_usuario, IF(t.rol = 'principal', 'Técnico principal', 'Técnico de apoyo'), 'habilitado', p_id_usuario
+        FROM tmp_prg_tec t;
+    ELSE
+        -- Programación parcial: la OS ya está programada y conserva su cabecera (la de su programación más próxima);
+        -- el personal de la OS suma a los técnicos de esta programación que aún no estaban.
+        INSERT INTO os_personal (id_os, id_usuario, rol_en_servicio, estado_ssoma, creado_por)
+        SELECT p_id_os, t.id_usuario, 'Técnico de apoyo', 'habilitado', p_id_usuario
+        FROM tmp_prg_tec t
+        WHERE NOT EXISTS (SELECT 1 FROM os_personal pp WHERE pp.id_os = p_id_os AND pp.id_usuario = t.id_usuario AND pp.eliminado_en IS NULL);
+    END IF;
 
     -- ── Auditoría y aviso a los técnicos ─────────────────────────────────
     SELECT razon_social INTO v_cliente FROM cliente WHERE id_cliente = v_id_cliente;
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion,
                                   id_usuario, registrado_en, metadata)
-    VALUES ('orden_servicio', p_id_os, 'programar_os', 'emitida', 'programada',
+    VALUES ('orden_servicio', p_id_os, 'programar_os', v_estado, IF(v_otras = 0, 'programada', v_estado),
             CONCAT(v_tipo, ' ', v_numero, ' programada (', v_codigo, ') el ', DATE_FORMAT(p_fecha, '%d/%m/%Y'), ' de ',
                    TIME_FORMAT(p_hora_inicio, '%H:%i'), ' a ', TIME_FORMAT(p_hora_fin, '%H:%i'), '. Pendiente de confirmación del cliente.'),
             p_id_usuario, NOW(),

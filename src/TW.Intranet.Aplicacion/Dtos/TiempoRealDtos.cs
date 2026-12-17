@@ -45,6 +45,12 @@ public static class EventosTiempoReal
     // #4348 (11/12/2026) Mód 7 Expedientes Digitales → permiso_expediente_bandeja + expediente_{idExpediente}
     public const string ExpedienteDocumentoAgregado  = "expediente.documento_agregado";
     public const string ExpedienteDocumentoEliminado = "expediente.documento_eliminado";
+
+    // M17 Emisión de Certificados (16/12/2026) → om_{idOm} (detalle) + permiso_emision_certificados (bandeja: om.avance)
+    public const string CertificadoSubido            = "certificado.subido";
+    public const string CertificadoEnviado           = "certificado.enviado";
+    public const string EquipoFinalizado             = "equipo.finalizado";
+    public const string OmAvance                     = "om.avance";
 }
 
 /// <summary>
@@ -57,7 +63,7 @@ public static class GruposTiempoReal
     /// <summary>Acciones (tabla_maestra 88) que dan un grupo permiso_{accion}: las bandejas que se refrescan con eventos de dominio.</summary>
     public static readonly IReadOnlyList<string> AccionesConGrupo =
         ["oc_bandeja", "propuesta_vb_bandeja", "os_bandeja", "os_bandeja_operaciones", "precot_ver", "ssoma_os_ver", "ssoma_catalogo_ver",
-         "rt_bandeja", "prog_bandeja", "rq_ver", "expediente_bandeja"];
+         "rt_bandeja", "prog_bandeja", "rq_ver", "expediente_bandeja", "emision_certificados"];
 
     /// <summary>Entidades a las que el front se puede suscribir y las acciones que permiten verlas (basta una).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> EntidadesSuscribibles = new Dictionary<string, string[]>
@@ -69,6 +75,7 @@ public static class GruposTiempoReal
         ["programacion"] = ["prog_bandeja"],
         ["rq"]           = ["rq_ver"],
         ["expediente"]   = ["expediente_bandeja"],
+        ["om"]           = ["emision_certificados"],   // M17: detalle de la OM en Emisión de Certificados
     };
 
     public static string Usuario(long idUsuario)            => $"user_{idUsuario}";

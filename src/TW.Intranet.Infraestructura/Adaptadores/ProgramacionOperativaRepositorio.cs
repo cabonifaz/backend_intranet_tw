@@ -38,7 +38,9 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
                         Entero(r, "pendientes_reprogramacion"), Entero(r, "pendientes_ssoma"),
                         Entero(r, "total_pendientes"), Entero(r, "programados"), Entero(r, "programados_semana"),
                         Entero(r, "con_conflicto"), Entero(r, "tecnicos_disponibles"), Entero(r, "plantilla_tecnicos"),
-                        Entero(r, "finalizados_hoy"));
+                        Entero(r, "finalizados_hoy"),
+                        TieneColumna(r, "pendientes_preasignacion") ? Entero(r, "pendientes_preasignacion") : 0,
+                        TieneColumna(r, "observadas_programacion") ? Entero(r, "observadas_programacion") : 0);
                 }
 
                 // 3. Calendario
@@ -172,7 +174,10 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         ConteoSubEstadosDto? conteo = null;
         if (conConteo && await r.NextResultAsync(ct) && await r.ReadAsync(ct))
             conteo = new ConteoSubEstadosDto(Entero(r, "pendiente_programar"), Entero(r, "pendiente_conf_cliente"),
-                                             Entero(r, "pendiente_reprogramacion"), Entero(r, "pendiente_ssoma"));
+                                             Entero(r, "pendiente_reprogramacion"), Entero(r, "pendiente_ssoma"),
+                                             TieneColumna(r, "pendiente_preasignacion") ? Entero(r, "pendiente_preasignacion") : 0,
+                                             TieneColumna(r, "observada_programacion") ? Entero(r, "observada_programacion") : 0,
+                                             TieneColumna(r, "pendiente_parcial") ? Entero(r, "pendiente_parcial") : 0);
 
         return new RespuestaDto<ListaProgramacionDto>(2, mensaje,
             new ListaProgramacionDto(items, total, exportar ? 1 : f.Pagina, exportar ? total : f.PorPagina,
@@ -210,6 +215,16 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         SsomaMotivo                  = Texto(r, "ssoma_motivo"),
         // Solo la lista de Pendientes la trae (y solo con el SP del 11/12/2026): se lee si existe
         EstadoSsoma                  = TieneColumna(r, "estado_ssoma") ? Texto(r, "estado_ssoma") : null,
+        // Flujo 14/12/2026: solo la lista de Pendientes los trae
+        IdPreasignacion              = TieneColumna(r, "id_preasignacion") ? EnteroLargoNulo(r, "id_preasignacion") : null,
+        FechaTentativa               = TieneColumna(r, "fecha_tentativa") ? Fecha(r, "fecha_tentativa") : null,
+        TecnicosTentativos           = TieneColumna(r, "tecnicos_tentativos") ? Texto(r, "tecnicos_tentativos") : null,
+        MotivoDevolucionSsoma        = TieneColumna(r, "motivo_devolucion_ssoma") ? Texto(r, "motivo_devolucion_ssoma") : null,
+        PuedePreasignar              = TieneColumna(r, "puede_preasignar") && Booleano(r, "puede_preasignar"),
+        EquiposPendientesProgramar   = TieneColumna(r, "equipos_pendientes_programar") ? Entero(r, "equipos_pendientes_programar") : 0,
+        NumeroProgramaciones         = TieneColumna(r, "n_programaciones") ? Entero(r, "n_programaciones") : 0,
+        PendienteParcial             = TieneColumna(r, "pendiente_parcial") && Booleano(r, "pendiente_parcial"),
+        ProgramacionParcialHabilitada = TieneColumna(r, "programacion_parcial_habilitada") && Booleano(r, "programacion_parcial_habilitada"),
         IdProgramacion              = EnteroLargoNulo(r, "id_programacion"),
         CodigoProgramacion           = Texto(r, "codigo_programacion"),
         FechaEjecucion               = Fecha(r, "fecha_ejecucion"),

@@ -3,6 +3,7 @@
 -- Filtros: p_busqueda (código TW, marca, modelo, N° serie, código del cliente o ubicación), p_clasificacion
 -- (equipo | instrumento | pesa), p_ubicacion (ubicación exacta, de la lista que devuelve el mismo SP).
 -- p_id_propuesta (opcional): marca de_la_propuesta = 1 en los equipos cotizados en esa propuesta y los lista primero.
+-- Cada equipo trae id_sede (regla 14/12/2026: una OS/OM es de un solo local; el modal filtra y valida por sede).
 -- Resultados: 1 mensaje, 2 equipos, 3 total, 4 ubicaciones (filtro), 5 clasificaciones (filtro).
 DROP PROCEDURE IF EXISTS SP_BuscarEquiposClienteOrdenServicio;
 
@@ -39,7 +40,7 @@ proc: BEGIN
     CREATE TEMPORARY TABLE tmp_os_buscar_eq AS
     SELECT ec.id_equipo, ec.codigo_tw, ec.num_serie, ec.codigo_cliente, ec.clasificacion,
            COALESCE(tc.String1, ec.clasificacion) AS clasificacion_label,
-           ec.marca, ec.modelo, ec.alcance_maximo, ec.ubicacion_especifica, sc.nombre AS sede,
+           ec.marca, ec.modelo, ec.alcance_maximo, ec.ubicacion_especifica, ec.id_sede, sc.nombre AS sede,
            ec.division_minima, ec.division_verif, ec.clase_exactitud, ec.escala_graduacion, ec.puntos_calibracion, ec.valor_nominal,
            (SELECT CONCAT(o2.numero, '|', o2.estado) FROM os_equipo e2
             JOIN orden_servicio o2 ON o2.id_os = e2.id_os AND o2.eliminado_en IS NULL

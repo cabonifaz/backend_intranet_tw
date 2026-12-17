@@ -476,6 +476,36 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     : new RespuestaDto<RutaDocSsomaDto>(1, "Homologación no encontrada.");
             }, ct);
 
+    /// <summary>Columna opcional (SPs que la agregaron después, p. ej. la pre-asignación del flujo 14/12/2026).</summary>
+    private static bool Tiene(MySqlDataReader r, string col)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+            if (string.Equals(r.GetName(i), col, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static string? TextoSi(MySqlDataReader r, string col) => Tiene(r, col) ? Texto(r, col) : null;
+
+    /// <summary>docs_enviados del envío (#4488) sin la ruta interna del almacenamiento.</summary>
+    private static IReadOnlyList<DocEnviadoSsomaDto>? DocsEnviados(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+            static string? S(System.Text.Json.JsonElement e, string p) =>
+                e.TryGetProperty(p, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+            static long N(System.Text.Json.JsonElement e, string p) =>
+                e.TryGetProperty(p, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+            return doc.RootElement.EnumerateArray()
+                .Where(e => e.ValueKind == System.Text.Json.JsonValueKind.Object)
+                .Select(e => new DocEnviadoSsomaDto(S(e, "tipo") ?? "proyecto", N(e, "id"), S(e, "requisito"), S(e, "tecnico"), S(e, "nombre"), N(e, "tamano")))
+                .ToList();
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
     // ══════════════════════ Motor de validación ══════════════════════
 
     public Task<RespuestaDto<CambioEstadoSsomaDto>> IniciarValidacionOsAsync(long idOs, long idUsuario, CancellationToken ct) =>
@@ -492,6 +522,23 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     ? new RespuestaDto<CambioEstadoSsomaDto>(2, mensaje, new CambioEstadoSsomaDto(EnteroLargo(r, "id_os"), null, null,
                         Texto(r, "estado_anterior"), Texto(r, "estado_nuevo"), Booleano(r, "alerta")))
                     : new RespuestaDto<CambioEstadoSsomaDto>(2, mensaje);
+            }, ct);
+
+    public Task<RespuestaDto<DevolucionOperacionesSsomaDto>> DevolverOperacionesAsync(long idOs, string motivo, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<DevolucionOperacionesSsomaDto>("SP_DevolverPreasignacionSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_motivo",     motivo);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<DevolucionOperacionesSsomaDto>(2, mensaje,
+                        new DevolucionOperacionesSsomaDto(EnteroLargo(r, "id_os"), Texto(r, "numero"), Texto(r, "motivo")))
+                    : new RespuestaDto<DevolucionOperacionesSsomaDto>(2, mensaje);
             }, ct);
 
     public Task<RespuestaDto<RevalidacionSsomaDto>> RevalidarAsync(string alcance, long? id, long? id2, string causa, long idUsuario, CancellationToken ct) =>
@@ -574,7 +621,9 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                         Texto(r, "estado_ssoma") ?? "", Booleano(r, "sin_matriz"), Booleano(r, "personal_ok"), Booleano(r, "proyecto_ok"),
                         Booleano(r, "empresa_ok"), Entero(r, "n_tecnicos_habilitados"), Booleano(r, "con_homologacion"),
                         EnteroLargoNulo(r, "id_usuario_asignado"), Texto(r, "usuario_asignado"), FechaHora(r, "estado_desde"),
-                        Entero(r, "dias_en_estado"), Entero(r, "requisitos_faltantes")));
+                        Entero(r, "dias_en_estado"), Entero(r, "requisitos_faltantes"),
+                        Tiene(r, "fecha_tentativa") ? Fecha(r, "fecha_tentativa") : null,
+                        Tiene(r, "tecnicos_tentativos") ? Texto(r, "tecnicos_tentativos") : null));
                 return new RespuestaDto<BandejaSsomaDto>(2, mensaje, new BandejaSsomaDto(k, total, f.Pagina, f.Tamano, filas));
             }, ct);
 
@@ -596,7 +645,11 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     Booleano(r, "sin_matriz"), Booleano(r, "personal_ok"), Booleano(r, "proyecto_ok"), Booleano(r, "empresa_ok"),
                     Entero(r, "n_tecnicos_habilitados"), EnteroLargoNulo(r, "id_homologacion"), Fecha(r, "homologacion_vence"),
                     Texto(r, "homologacion_archivo"), EnteroLargoNulo(r, "id_usuario_asignado"), Texto(r, "usuario_asignado"),
-                    FechaHora(r, "validado_en"), FechaHora(r, "estado_desde"));
+                    FechaHora(r, "validado_en"), FechaHora(r, "estado_desde"),
+                    Tiene(r, "id_preasignacion") ? EnteroLargoNulo(r, "id_preasignacion") : null,
+                    Tiene(r, "fecha_tentativa") ? Fecha(r, "fecha_tentativa") : null,
+                    TextoSi(r, "hora_inicio_tentativa"), TextoSi(r, "hora_fin_tentativa"),
+                    TextoSi(r, "observaciones_preasignacion"), TextoSi(r, "preasignado_por"));
 
                 await r.NextResultAsync(ct);
                 var reqs = new List<RequisitoFichaSsomaDto>();
@@ -609,7 +662,12 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 await r.NextResultAsync(ct);
                 var tecnicos = new List<TecnicoHabilitadoSsomaDto>();
                 while (await r.ReadAsync(ct))
-                    tecnicos.Add(new TecnicoHabilitadoSsomaDto(EnteroLargo(r, "id_tecnico"), Texto(r, "nombre") ?? "", Texto(r, "cargo"), Texto(r, "area")));
+                    tecnicos.Add(new TecnicoHabilitadoSsomaDto(EnteroLargo(r, "id_tecnico"), Texto(r, "nombre") ?? "", Texto(r, "cargo"), Texto(r, "area"),
+                        TextoSi(r, "rol"), Tiene(r, "tentativo") && Booleano(r, "tentativo"), !Tiene(r, "cumple") || Booleano(r, "cumple"),
+                        TextoSi(r, "motivo")));
+                var tentativos = tecnicos.Where(t => t.Tentativo)
+                    .Select(t => new TecnicoTentativoSsomaDto(t.IdTecnico, t.Nombre, t.Cargo, t.Rol, t.Cumple, t.Cumple ? null : t.Motivo))
+                    .ToList();
 
                 await r.NextResultAsync(ct);
                 var historial = new List<EventoSsomaDto>();
@@ -627,7 +685,7 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                     envio = new EnvioActivoSsomaDto(EnteroLargo(r, "id_envio"), FechaHora(r, "fecha_envio") ?? DateTime.MinValue,
                         Arreglo(Texto(r, "destinatarios")), Arreglo(Texto(r, "docs_adjuntos")), Texto(r, "estado_previo"), Texto(r, "enviado_por"));
 
-                return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial, excepcion, envio));
+                return new RespuestaDto<FichaSsomaOsDto>(2, mensaje, new FichaSsomaOsDto(cab, reqs, tecnicos, historial, excepcion, envio, tentativos));
             }, ct);
 
     public Task<RespuestaDto<DocProyectoGuardadoDto>> GuardarDocProyectoAsync(long idOs, long idRequisito, string? ruta, string? nombreArchivo, string? tipoContenido,
@@ -754,13 +812,15 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 await r.NextResultAsync(ct);
                 var docs = new List<DocAdjuntoEnvioSsomaDto>();
                 while (await r.ReadAsync(ct))
-                    docs.Add(new DocAdjuntoEnvioSsomaDto(EnteroLargo(r, "id_doc_proyecto"), Texto(r, "ruta_archivo") ?? "", Texto(r, "nombre_archivo") ?? "documento",
-                        Texto(r, "tipo_contenido"), EnteroLargo(r, "tamano_bytes"), Texto(r, "requisito")));
+                    docs.Add(new DocAdjuntoEnvioSsomaDto(Texto(r, "tipo") ?? "proyecto", EnteroLargo(r, "id_doc"), Texto(r, "ruta_archivo") ?? "",
+                        Texto(r, "nombre_archivo") ?? "documento", Texto(r, "tipo_contenido"), EnteroLargo(r, "tamano_bytes"), Texto(r, "requisito"),
+                        Texto(r, "tecnico")));
                 return new RespuestaDto<PreparacionEnvioSsomaDto>(2, mensaje, new PreparacionEnvioSsomaDto(numero, tipo, razon, usuario, correo, docs));
             }, ct);
 
     public Task<RespuestaDto<EnvioClienteRegistradoDto>> RegistrarEnvioClienteAsync(long idOs, string destinatariosJson, string docsJson, string? mensajeCorreo,
-                                                                                   string? idMensaje, long idUsuario, CancellationToken ct) =>
+                                                                                   string? idMensaje, string docsEnviadosJson, string? token, long idUsuario,
+                                                                                   CancellationToken ct) =>
         EjecutarAsync<EnvioClienteRegistradoDto>("SP_RegistrarEnvioClienteSsoma",
             p =>
             {
@@ -770,13 +830,51 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 p.AddWithValue("p_docs",          docsJson);
                 p.AddWithValue("p_mensaje",       Valor(mensajeCorreo));
                 p.AddWithValue("p_id_mensaje",    Valor(idMensaje));
+                p.AddWithValue("p_docs_enviados", docsEnviadosJson);
+                p.AddWithValue("p_token",         Valor(token));
             },
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);
                 return await r.ReadAsync(ct)
-                    ? new RespuestaDto<EnvioClienteRegistradoDto>(2, mensaje, new EnvioClienteRegistradoDto(EnteroLargo(r, "id_envio"), Texto(r, "estado_ssoma") ?? ""))
+                    ? new RespuestaDto<EnvioClienteRegistradoDto>(2, mensaje, new EnvioClienteRegistradoDto(EnteroLargo(r, "id_envio"), Texto(r, "estado_ssoma") ?? "",
+                        null, Tiene(r, "enlace_vence_en") ? FechaHora(r, "enlace_vence_en") : null))
                     : new RespuestaDto<EnvioClienteRegistradoDto>(2, mensaje);
+            }, ct);
+
+    public Task<RespuestaDto<DescargaEnvioSsomaDto>> ObtenerDescargaEnvioAsync(string token, CancellationToken ct) =>
+        EjecutarAsync<DescargaEnvioSsomaDto>("SP_ObtenerDescargaEnvioSsoma",
+            p => p.AddWithValue("p_token", token),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<DescargaEnvioSsomaDto>(1, "Este enlace ya no está disponible.");
+                string? numero = Texto(r, "numero"), razon = Texto(r, "razon_social");
+                await r.NextResultAsync(ct);
+                var archivos = new List<ArchivoEnvioSsomaDto>();
+                while (await r.ReadAsync(ct))
+                    archivos.Add(new ArchivoEnvioSsomaDto(Texto(r, "tipo") ?? "proyecto", Texto(r, "requisito"), Texto(r, "tecnico"),
+                        Texto(r, "nombre") ?? "documento", Texto(r, "ruta") ?? ""));
+                return new RespuestaDto<DescargaEnvioSsomaDto>(2, mensaje, new DescargaEnvioSsomaDto(numero, razon, archivos));
+            }, ct);
+
+    public Task<RespuestaDto<RegeneracionEnlaceSsomaDto>> RegenerarEnlaceEnvioAsync(long idOs, long idEnvio, string token, long idUsuario, CancellationToken ct) =>
+        EjecutarAsync<RegeneracionEnlaceSsomaDto>("SP_RegenerarEnlaceEnvioSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_id_envio",   idEnvio);
+                p.AddWithValue("p_token",      token);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct)
+                    ? new RespuestaDto<RegeneracionEnlaceSsomaDto>(2, mensaje, new RegeneracionEnlaceSsomaDto(EnteroLargo(r, "id_envio"),
+                        Texto(r, "destinatarios"), Texto(r, "numero"), Texto(r, "tipo"), Texto(r, "razon_social"), Texto(r, "usuario"),
+                        Texto(r, "correo_usuario"), FechaHora(r, "enlace_vence_en"), Entero(r, "n_documentos")))
+                    : new RespuestaDto<RegeneracionEnlaceSsomaDto>(3, "El procedimiento no devolvió el envío.");
             }, ct);
 
     public Task<RespuestaDto<RespuestaClienteSsomaRegistradaDto>> RegistrarRespuestaClienteAsync(long idOs, string accion, DateOnly? fecha, string? texto, string? docsJson,
@@ -816,7 +914,15 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                         Arreglo(Texto(r, "destinatarios")), Arreglo(Texto(r, "docs_adjuntos")), Texto(r, "mensaje"), Texto(r, "estado_previo"),
                         Texto(r, "estado_respuesta") ?? "", Fecha(r, "fecha_respuesta"), Texto(r, "nota_respuesta"), Texto(r, "motivo_cancelacion"),
                         FechaHora(r, "respondido_en"), Texto(r, "enviado_por"), Texto(r, "respondido_por"), Texto(r, "docs_observados"),
-                        Texto(r, "comentario_observacion")));
+                        Texto(r, "comentario_observacion"),
+                        TextoSi(r, "modo_envio") ?? "adjuntos", null,
+                        Tiene(r, "enlace_vence_en") ? FechaHora(r, "enlace_vence_en") : null,
+                        Tiene(r, "enlace_vencido") && Booleano(r, "enlace_vencido"),
+                        Tiene(r, "enlace_regenerado_en") ? FechaHora(r, "enlace_regenerado_en") : null,
+                        Tiene(r, "descargas") ? Entero(r, "descargas") : 0,
+                        Tiene(r, "ultima_descarga_en") ? FechaHora(r, "ultima_descarga_en") : null,
+                        DocsEnviados(TextoSi(r, "docs_enviados")),
+                        TextoSi(r, "token_enlace")));
                 return new RespuestaDto<IReadOnlyList<EnvioClienteSsomaDto>>(2, mensaje, lista);
             }, ct);
 

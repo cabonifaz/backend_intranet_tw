@@ -6,7 +6,7 @@ public interface ISuministrosRepositorio
 {
     Task<RespuestaDto<SuministrosPaginadoDto>> ObtenerSuministrosAsync(
         string? busqueda, string? clase, string? tipo, string? estado, bool soloEnPropuestas, bool excluirServicios,
-        int pagina, int porPagina, CancellationToken ct);
+        int pagina, int porPagina, CancellationToken ct, int? idArea = null, long? idRequerimiento = null);
 
     Task<RespuestaDto<SuministroDetalleDto>> ObtenerSuministroPorIdAsync(
         long idSuministro, CancellationToken ct);

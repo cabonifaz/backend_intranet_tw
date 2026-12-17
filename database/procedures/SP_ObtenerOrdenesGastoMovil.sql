@@ -28,7 +28,7 @@ proc: BEGIN
     FROM (
         SELECT os.id_os, os.numero AS numero_os, os.tipo, os.estado AS estado_os, os.fecha_ejecucion,
                COALESCE(NULLIF(c.nombre_comercial, ''), c.razon_social) AS cliente,
-               IF(os.estado = 'finalizada' OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.cerrada_en IS NOT NULL), 1, 0) AS finalizada,
+               IF(os.estado = 'finalizada' OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.clave_visita = 0 AND k.cerrada_en IS NOT NULL), 1, 0) AS finalizada,
                IF(EXISTS (SELECT 1 FROM programacion_rendicion r WHERE r.id_programacion = p.id_programacion AND r.eliminado_en IS NULL), 1, 0) AS rendicion_cerrada,
                p.estado AS estado_prog
         FROM orden_servicio os

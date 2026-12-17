@@ -10,6 +10,12 @@
 -- Resultados: 1 mensaje, 2 ficha (cliente, propuesta origen, documento, certificado), 3 contactos del cliente,
 --             4 conceptos (con alcance y si son de la propuesta), 5 equipos (con los conceptos que aplican: ids de
 --             suministro y de os_concepto, si están en otra OS activa y si son de la propuesta).
+-- Regla 14/12 (OS/OM por local): cada equipo trae su id_sede; el back los agrupa en equiposPorLocal y SP_GuardarOrdenServicio
+-- exige que todos los equipos de una orden sean del mismo local.
+-- #4483 (14/12/2026) OS y OM en paralelo: p_tipo (OS|OM, lo fija la bandeja) elige qué orden nueva se prepara entre las que
+--   genera la propuesta (FN_TiposOrdenPropuesta); sin tipo, la primera. Los equipos pendientes se cuentan por tipo (el mismo
+--   equipo puede ir en la OM y en la OS) y la OS de una propuesta de Metrología solo sugiere los suministros mixtos.
+--   La ficha trae tipos_orden ('OS' | 'OM' | 'OM,OS').
 DROP PROCEDURE IF EXISTS SP_PrepararOrdenServicio;
 
 DELIMITER $$
@@ -17,7 +23,8 @@ DELIMITER $$
 CREATE PROCEDURE SP_PrepararOrdenServicio(
     IN p_id_usuario   BIGINT,
     IN p_id_propuesta BIGINT,
-    IN p_id_os        BIGINT
+    IN p_id_os        BIGINT,
+    IN p_tipo         VARCHAR(5) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
 )
 proc: BEGIN
     DECLARE v_id_os        BIGINT DEFAULT NULL;
@@ -40,6 +47,9 @@ proc: BEGIN
     DECLARE v_eq_usados    INT DEFAULT 0;
     DECLARE v_eq_libres    INT DEFAULT 0;
     DECLARE v_eq_actuales  INT DEFAULT 0;
+    DECLARE v_tipos        VARCHAR(10)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_tipo_ped     VARCHAR(5)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_metro        TINYINT DEFAULT 0;
 
     IF FN_PermisoAccion(p_id_usuario, 'os_guardar') = 0 THEN
         SELECT 1 AS IdTipoMensaje, 'No tienes permiso para crear o editar órdenes de servicio.' AS Mensaje;
@@ -91,11 +101,22 @@ proc: BEGIN
             LEAVE proc;
         END IF;
 
-        -- Varias OS/OM por propuesta: mientras queden equipos cotizados sin OS/OM activa
+        -- #4483: tipo de la orden nueva entre los que genera la propuesta
+        SET v_tipos    = FN_TiposOrdenPropuesta(v_id_prop);
+        SET v_tipo_ped = UPPER(NULLIF(TRIM(p_tipo), ''));
+        IF v_tipo_ped IN ('OS', 'OM') AND FIND_IN_SET(v_tipo_ped, v_tipos) = 0 THEN
+            SELECT 1 AS IdTipoMensaje,
+                   CONCAT('Esta propuesta no genera una ', IF(v_tipo_ped = 'OM', 'orden de metrología', 'orden de servicio'),
+                          IF(v_tipo_ped = 'OS', ': en una propuesta de Metrología la OS solo se emite si tiene suministros que aplican a servicio y a metrología.', '.')) AS Mensaje;
+            LEAVE proc;
+        END IF;
+        SET v_tipo = IF(v_tipo_ped IN ('OS', 'OM'), v_tipo_ped, SUBSTRING_INDEX(v_tipos, ',', 1));
+
+        -- Varias OS/OM por propuesta: mientras queden equipos cotizados sin orden activa del mismo tipo
         SELECT numero_base INTO v_num_prop FROM propuesta_comercial WHERE id_propuesta = v_id_prop;
         SELECT COUNT(*) INTO v_os_activas
         FROM orden_servicio os JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta AND po.numero_base = v_num_prop
-        WHERE os.eliminado_en IS NULL AND os.estado <> 'anulada';
+        WHERE os.eliminado_en IS NULL AND os.estado <> 'anulada' AND os.tipo = v_tipo;
         SELECT COUNT(DISTINCT pe.id_equipo) INTO v_eq_cotizados
         FROM propuesta_equipo pe WHERE pe.id_propuesta = v_id_prop AND pe.id_equipo IS NOT NULL;
         SELECT COUNT(DISTINCT pe.id_equipo) INTO v_eq_pend
@@ -103,28 +124,26 @@ proc: BEGIN
         WHERE pe.id_propuesta = v_id_prop AND pe.id_equipo IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM os_equipo oe
                           JOIN orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
+                                                AND os.tipo = v_tipo
                           JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta AND po.numero_base = v_num_prop
                           WHERE oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL);
         IF (v_eq_cotizados > 0 AND v_eq_pend = 0) OR (v_eq_cotizados = 0 AND v_os_activas > 0) THEN
             SELECT 1 AS IdTipoMensaje,
                    IF(v_eq_cotizados > 0,
-                      'Todos los equipos de la propuesta ya están en órdenes de servicio activas.',
-                      'La propuesta ya tiene una orden de servicio activa.') AS Mensaje;
+                      CONCAT('Todos los equipos de la propuesta ya están en ', IF(v_tipo = 'OM', 'órdenes de metrología', 'órdenes de servicio'), ' activas.'),
+                      CONCAT('La propuesta ya tiene una ', IF(v_tipo = 'OM', 'orden de metrología', 'orden de servicio'), ' activa.')) AS Mensaje;
             LEAVE proc;
         END IF;
 
         SET v_modo = 'nueva';
-        SELECT IF(IFNULL(a.String1, '') LIKE '%metrolog%', 'OM', 'OS') INTO v_tipo
-        FROM propuesta_comercial p
-        LEFT JOIN requerimiento r  ON r.id_requerimiento = p.id_requerimiento
-        LEFT JOIN tabla_maestra a  ON a.IdMaestro = 64 AND a.IdEmpresa = 1 AND a.Num1 = r.id_area
-        WHERE p.id_propuesta = v_id_prop;
 
         SELECT CONCAT(v_tipo, '-', LPAD(IFNULL(MAX(CAST(SUBSTRING(numero, 4) AS UNSIGNED)), 0) + 1, 6, '0')) INTO v_numero
         FROM orden_servicio WHERE numero REGEXP CONCAT('^', v_tipo, '-[0-9]+$');
     END IF;
 
     SELECT id_cliente INTO v_id_cliente FROM propuesta_comercial WHERE id_propuesta = v_id_prop;
+    SET v_tipos = IFNULL(v_tipos, FN_TiposOrdenPropuesta(v_id_prop));
+    SET v_metro = IF(FIND_IN_SET('OM', IFNULL(v_tipos, '')) > 0, 1, 0);
 
     -- #4484 Reemplazo 1↔1: total de equipos cotizados y cuántos admite esta orden (total − los de las otras OS/OM activas
     -- de la propuesta). Mismo cálculo que valida SP_GuardarOrdenServicio. total 0 = la propuesta no cotizó equipos (sin tope).
@@ -133,6 +152,7 @@ proc: BEGIN
     SELECT COUNT(DISTINCT oe.id_equipo) INTO v_eq_usados
     FROM   os_equipo oe
     JOIN   orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada' AND os.id_os <> IFNULL(v_id_os, 0)
+                            AND os.tipo = v_tipo
     JOIN   propuesta_comercial po ON po.id_propuesta = os.id_propuesta
     JOIN   propuesta_comercial pa ON pa.id_propuesta = v_id_prop AND pa.numero_base = po.numero_base
     WHERE  oe.eliminado_en IS NULL;
@@ -144,7 +164,7 @@ proc: BEGIN
     WHERE  pe.id_propuesta = v_id_prop AND pe.id_equipo IS NOT NULL
       AND  NOT EXISTS (SELECT 1 FROM os_equipo oe
                        JOIN orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
-                                             AND os.id_os <> IFNULL(v_id_os, 0)
+                                             AND os.id_os <> IFNULL(v_id_os, 0) AND os.tipo = v_tipo
                        JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta
                        JOIN propuesta_comercial pa ON pa.id_propuesta = v_id_prop AND pa.numero_base = po.numero_base
                        WHERE oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL);
@@ -172,7 +192,8 @@ proc: BEGIN
         (SELECT s.fecha_resolucion FROM os_solicitud s WHERE s.id_solicitud = v_id_sol) AS fecha_aprobacion_edicion,
         -- 1. Cliente
         p.id_cliente, c.razon_social, c.ruc,
-        p.id_sede, sc.nombre                                                   AS sede,
+        COALESCE(os.id_sede, p.id_sede)                                        AS id_sede,
+        sc.nombre                                                              AS sede,
         COALESCE(NULLIF(sc.direccion_exacta, ''), NULLIF(c.direccion_fiscal, ''), c.domicilio_fiscal) AS direccion_operaciones,
         COALESCE(os.id_contacto, p.id_contacto)                                AS id_contacto,
         os.id_tipo_servicio                                                    AS id_tipo_servicio_os,
@@ -212,6 +233,7 @@ proc: BEGIN
         v_eq_pend                                                              AS equipos_pendientes,
         v_eq_total                                                             AS total_equipos_cotizados,
         IF(v_eq_total = 0, NULL, GREATEST(v_eq_total - v_eq_usados, v_eq_libres, v_eq_actuales)) AS equipos_maximos,
+        v_tipos                                                                AS tipos_orden,
         -- 3. Documento
         IFNULL(os.fecha_emision, NOW())                                        AS fecha_emision,
         p.id_requerimiento, r.numero AS numero_rq,
@@ -231,7 +253,7 @@ proc: BEGIN
     FROM propuesta_comercial p
     JOIN cliente c                ON c.id_cliente = p.id_cliente
     LEFT JOIN orden_servicio os   ON os.id_os = v_id_os
-    LEFT JOIN sede_cliente sc     ON sc.id_sede = p.id_sede
+    LEFT JOIN sede_cliente sc     ON sc.id_sede = COALESCE(os.id_sede, p.id_sede)
     LEFT JOIN contacto_cliente ct ON ct.id_contacto = COALESCE(os.id_contacto, p.id_contacto)
     LEFT JOIN usuario ur          ON ur.id_usuario = COALESCE(os.id_responsable_comercial, p.id_responsable, p.id_creador)
     LEFT JOIN usuario uc          ON uc.id_usuario = COALESCE(p.id_responsable, p.id_creador)
@@ -262,7 +284,9 @@ proc: BEGIN
                (CASE i.seccion WHEN 'principal' THEN 0 ELSE 100000 END) + IFNULL(i.orden, 0), i.id_item, 1
         FROM propuesta_item i
         JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio' AND s.eliminado_en IS NULL
-        WHERE i.id_propuesta = v_id_prop AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0;
+        WHERE i.id_propuesta = v_id_prop AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
+          -- #4483: la OS paralela de una propuesta de Metrología solo sugiere los suministros mixtos
+          AND (v_tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1));
     END IF;
 
     SELECT t.id_os_concepto, t.id_item, t.id_suministro, t.codigo, t.descripcion, t.alcance, t.sugerido,
@@ -292,7 +316,7 @@ proc: BEGIN
                0, oe.estado_ejecucion
         FROM os_equipo oe WHERE oe.id_os = v_id_os AND oe.eliminado_en IS NULL;
     ELSE
-        -- Solo los equipos cotizados que aún no están en una OS/OM activa de la propuesta (de cualquier versión)
+        -- Solo los equipos cotizados que aún no están en una orden activa del mismo tipo de la propuesta (de cualquier versión)
         INSERT INTO tmp_os_eqs
         SELECT pe.id_equipo, MIN(IFNULL(pe.orden, pe.id)), NULL, NULL, 1, 'pendiente'
         FROM propuesta_equipo pe
@@ -300,6 +324,7 @@ proc: BEGIN
         WHERE pe.id_propuesta = v_id_prop AND pe.id_equipo IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM os_equipo oe
                           JOIN orden_servicio os ON os.id_os = oe.id_os AND os.eliminado_en IS NULL AND os.estado <> 'anulada'
+                                                AND os.tipo = v_tipo
                           JOIN propuesta_comercial po ON po.id_propuesta = os.id_propuesta AND po.numero_base = v_num_prop
                           WHERE oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL)
         GROUP BY pe.id_equipo;
@@ -307,7 +332,7 @@ proc: BEGIN
 
     SELECT ec.id_equipo, ec.codigo_tw, ec.num_serie, ec.codigo_cliente,
            ec.clasificacion, COALESCE(tc.String1, ec.clasificacion) AS clasificacion_label,
-           ec.marca, ec.modelo, ec.alcance_maximo, ec.ubicacion_especifica, sc.nombre AS sede,
+           ec.marca, ec.modelo, ec.alcance_maximo, ec.ubicacion_especifica, ec.id_sede, sc.nombre AS sede,
            ec.division_minima, ec.division_verif, ec.clase_exactitud, ec.escala_graduacion, ec.puntos_calibracion,
            ec.valor_nominal, ec.estado AS estado_equipo,
            t.conceptos, t.conceptos_os, t.sugerido, t.estado_ejecucion,
@@ -316,6 +341,7 @@ proc: BEGIN
             JOIN orden_servicio o2 ON o2.id_os = e2.id_os AND o2.eliminado_en IS NULL
             WHERE e2.id_equipo = ec.id_equipo AND e2.eliminado_en IS NULL AND o2.id_os <> IFNULL(v_id_os, 0)
               AND o2.estado NOT IN ('borrador', 'finalizada', 'anulada')
+              AND o2.tipo = v_tipo   -- #4483: estar en la OM no impide ir en la OS paralela
             ORDER BY o2.id_os DESC LIMIT 1)                               AS otra_os
     FROM tmp_os_eqs t
     JOIN equipo_cliente ec    ON ec.id_equipo = t.id_equipo

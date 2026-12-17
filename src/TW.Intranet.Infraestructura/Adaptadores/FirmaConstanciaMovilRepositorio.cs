@@ -9,6 +9,10 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
     : RepositorioSpBase(conexion), IFirmaConstanciaMovilRepositorio
 {
+    /// <summary>Visita (programación parcial): NULL = por OS.</summary>
+    private static void Visita(MySqlConnector.MySqlParameterCollection p, long? idProgramacion) =>
+        p.AddWithValue("p_id_programacion", idProgramacion is > 0 ? idProgramacion.Value : DBNull.Value);
+
     private static JsonElement? Json(string? texto)
     {
         if (string.IsNullOrWhiteSpace(texto)) return null;
@@ -16,9 +20,9 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
         catch (JsonException) { return null; }
     }
 
-    public Task<RespuestaDto<FirmasMovilDto>> ObtenerFirmasAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<FirmasMovilDto>> ObtenerFirmasAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<FirmasMovilDto>("SP_ObtenerFirmasMovil",
-            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); },
+            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); Visita(p, idProgramacion); },
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);
@@ -46,9 +50,9 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<FirmasMovilDto>(2, mensaje, new FirmasMovilDto(cab, informes, resp));
             }, ct);
 
-    public Task<RespuestaDto<ResumenFirmasMovilDto>> ObtenerResumenAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<ResumenFirmasMovilDto>> ObtenerResumenAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ResumenFirmasMovilDto>("SP_ResumenFirmasOsMovil",
-            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); },
+            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); Visita(p, idProgramacion); },
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);
@@ -57,9 +61,9 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                     Entero(r, "informes"), Entero(r, "completos"), Entero(r, "firmados"), Entero(r, "resueltos"), Entero(r, "responsables"), Booleano(r, "cerrado")));
             }, ct);
 
-    public Task<RespuestaDto<ComparablesFirmaMovilDto>> ObtenerComparablesAsync(long idUsuario, long idOs, string clave, CancellationToken ct) =>
+    public Task<RespuestaDto<ComparablesFirmaMovilDto>> ObtenerComparablesAsync(long idUsuario, long idOs, string clave, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ComparablesFirmaMovilDto>("SP_ObtenerFirmasComparablesMovil",
-            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); p.AddWithValue("p_clave", clave); },
+            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); p.AddWithValue("p_clave", clave); Visita(p, idProgramacion); },
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);
@@ -72,7 +76,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<ComparablesFirmaMovilDto>(2, mensaje, new ComparablesFirmaMovilDto(umbral, lista));
             }, ct);
 
-    public Task<RespuestaDto<RegistroFirmaMovilDto>> GuardarFirmaAsync(long idUsuario, long idOs, string clave, string modo, string? trazos, string? hash, string? nombre, string? rutaFoto, string? motivo, CancellationToken ct) =>
+    public Task<RespuestaDto<RegistroFirmaMovilDto>> GuardarFirmaAsync(long idUsuario, long idOs, string clave, string modo, string? trazos, string? hash, string? nombre, string? rutaFoto, string? motivo, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<RegistroFirmaMovilDto>("SP_GuardarFirmaResponsableMovil",
             p =>
             {
@@ -85,6 +89,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_nombre",     Valor(nombre));
                 p.AddWithValue("p_ruta_foto",  Valor(rutaFoto));
                 p.AddWithValue("p_motivo",     Valor(motivo));
+                Visita(p, idProgramacion);
             },
             async (r, mensaje) =>
             {
@@ -95,9 +100,9 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                     Texto(r, "ruta_foto_anterior")));
             }, ct);
 
-    public Task<RespuestaDto<ConstanciaMovilDto>> ObtenerConstanciaAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<ConstanciaMovilDto>> ObtenerConstanciaAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ConstanciaMovilDto>("SP_ObtenerConstanciaMovil",
-            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); },
+            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); Visita(p, idProgramacion); },
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);
@@ -122,7 +127,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<ConstanciaMovilDto>(2, mensaje, new ConstanciaMovilDto(cab, equipos, faltan));
             }, ct);
 
-    public Task<RespuestaDto<RegistroConstanciaMovilDto>> GuardarConstanciaAsync(long idUsuario, long idOs, string accion, string? trazos, string? hash, string? nombre, string? rutaFoto, CancellationToken ct) =>
+    public Task<RespuestaDto<RegistroConstanciaMovilDto>> GuardarConstanciaAsync(long idUsuario, long idOs, string accion, string? trazos, string? hash, string? nombre, string? rutaFoto, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<RegistroConstanciaMovilDto>("SP_GuardarConstanciaMovil",
             p =>
             {
@@ -133,6 +138,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_hash",       Valor(hash));
                 p.AddWithValue("p_nombre",     Valor(nombre));
                 p.AddWithValue("p_ruta_foto",  Valor(rutaFoto));
+                Visita(p, idProgramacion);
             },
             async (r, mensaje) =>
             {
@@ -142,7 +148,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                     Booleano(r, "generada"), Booleano(r, "listo"), Booleano(r, "cierre_listo"), Texto(r, "ruta_foto_anterior")));
             }, ct);
 
-    public Task<RespuestaDto<CierreConstanciaMovilDto>> RegistrarCierreAsync(long idUsuario, long idOs, string? rutaPdf, string envioEstado, string? envioDestino, string? envioDetalle, CancellationToken ct) =>
+    public Task<RespuestaDto<CierreConstanciaMovilDto>> RegistrarCierreAsync(long idUsuario, long idOs, string? rutaPdf, string envioEstado, string? envioDestino, string? envioDetalle, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<CierreConstanciaMovilDto>("SP_RegistrarCierreConstanciaMovil",
             p =>
             {
@@ -152,6 +158,7 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_envio_estado",  envioEstado);
                 p.AddWithValue("p_envio_destino", Valor(envioDestino));
                 p.AddWithValue("p_envio_detalle", Valor(envioDetalle));
+                Visita(p, idProgramacion);
             },
             async (r, mensaje) =>
             {
@@ -160,9 +167,9 @@ public class FirmaConstanciaMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<CierreConstanciaMovilDto>(2, mensaje, new CierreConstanciaMovilDto(Booleano(r, "cerrado"), FechaHora(r, "cerrada_en")));
             }, ct);
 
-    public Task<RespuestaDto<string>> ObtenerRutaArchivoAsync(long idUsuario, long idOs, string tipo, CancellationToken ct) =>
+    public Task<RespuestaDto<string>> ObtenerRutaArchivoAsync(long idUsuario, long idOs, string tipo, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<string>("SP_ObtenerArchivoConstanciaMovil",
-            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); p.AddWithValue("p_tipo", tipo); },
+            p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_os", idOs); p.AddWithValue("p_tipo", tipo); Visita(p, idProgramacion); },
             async (r, mensaje) =>
             {
                 await r.NextResultAsync(ct);

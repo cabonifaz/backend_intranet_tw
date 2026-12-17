@@ -15,6 +15,8 @@
 --   - Deja el registro en auditoria_evento (equipo_cliente y os_equipo).
 -- Resultados: 1 mensaje; 2 (id_os_equipo, id_equipo, codigo_tw, ya_existia, ya_registrado, foto_guardada, notificados).
 --   foto_guardada = 1 solo si el equipo se creó con esa foto (si no, el back borra el archivo).
+-- Programación parcial (FN_OsPorVisitas = 1): p_id_programacion = la visita (sin valor, la del técnico de hoy). El Hard Stop es el de esa visita y
+--   el equipo queda también en programacion_equipo de la visita (si la visita eligió equipos), para que la visita lo cuente.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_RegistrarEquipoNuevoMovil;
 
@@ -29,9 +31,12 @@ CREATE PROCEDURE SP_RegistrarEquipoNuevoMovil(
     IN p_modelo         VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_id_suministro  BIGINT,
     IN p_ubicacion      VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_foto_placa     VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_foto_placa     VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_id_programacion BIGINT
 )
 proc: BEGIN
+    DECLARE v_visita      BIGINT DEFAULT NULL;
+    DECLARE v_visita_msg  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_serie       VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_codigo_cli  VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_marca       VARCHAR(80)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -141,8 +146,18 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Servicio no encontrado o no asignado a tu usuario.' AS Mensaje; LEAVE proc;
     END IF;
 
+    -- Visita (programación parcial)
+    SET v_visita = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 0, 0, v_visita, v_visita_msg);
+    IF v_visita_msg IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, v_visita_msg AS Mensaje; LEAVE proc;
+    END IF;
+
     -- Hard Stop (HU-06): una sola vez, en SP_EvaluarCampoMovil
+    SET @tw_prog_movil = v_visita;
     CALL SP_EvaluarCampoMovil(p_id_os, v_estado_os, v_salida_utc, v_llegada_utc, v_habilitado, v_motivo_no);
+    SET @tw_prog_movil = NULL;
     IF v_habilitado = 0 THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, v_motivo_no AS Mensaje; LEAVE proc;
@@ -206,6 +221,13 @@ proc: BEGIN
         INSERT INTO os_equipo (id_os, id_equipo, id_tipo_intervencion, orden, ingresado_en_campo, estado_ejecucion, creado_por)
         VALUES (p_id_os, v_id_equipo, v_tipo_interv, v_orden, 1, 'pendiente', p_id_usuario);
         SET v_id_oe = LAST_INSERT_ID();
+
+        -- Por visitas: el equipo queda en la visita (si la visita eligió equipos)
+        IF v_visita IS NOT NULL
+           AND EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.eliminado_en IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = v_id_equipo AND pe.eliminado_en IS NULL) THEN
+            INSERT INTO programacion_equipo (id_programacion, id_equipo, creado_por) VALUES (v_visita, v_id_equipo, p_id_usuario);
+        END IF;
 
         INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
         VALUES ('os_equipo', v_id_oe, 'registrar_equipo_campo', NULL, 'por iniciar',

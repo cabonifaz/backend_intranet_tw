@@ -8,12 +8,13 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 public class DemorasMovilRepositorio(CadenaConexionBd conexion)
     : RepositorioSpBase(conexion), IDemorasMovilRepositorio
 {
-    public Task<RespuestaDto<ContextoDemorasMovilDto>> ObtenerAsync(long idUsuario, long idOs, CancellationToken ct) =>
+    public Task<RespuestaDto<ContextoDemorasMovilDto>> ObtenerAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ContextoDemorasMovilDto>("SP_ObtenerDemorasMovil",
             p =>
             {
-                p.AddWithValue("p_id_usuario", idUsuario);
-                p.AddWithValue("p_id_os",      idOs);
+                p.AddWithValue("p_id_usuario",      idUsuario);
+                p.AddWithValue("p_id_os",           idOs);
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
             },
             async (r, mensaje) =>
             {
@@ -70,10 +71,11 @@ public class DemorasMovilRepositorio(CadenaConexionBd conexion)
             }, ct);
 
     public Task<RespuestaDto<ResultadoDemoraMovilDto>> RegistrarAsync(
-        long idUsuario, long idOs, string tipo, NuevaDemoraMovilDto d, string? rutaFoto, CancellationToken ct) =>
+        long idUsuario, long idOs, string tipo, NuevaDemoraMovilDto d, string? rutaFoto, CancellationToken ct, long? idProgramacion = null) =>
         EjecutarAsync<ResultadoDemoraMovilDto>("SP_RegistrarDemoraMovil",
             p =>
             {
+                p.AddWithValue("p_id_programacion", Valor(idProgramacion));
                 p.AddWithValue("p_id_usuario",  idUsuario);
                 p.AddWithValue("p_id_os",       idOs);
                 p.AddWithValue("p_tipo",        tipo);
