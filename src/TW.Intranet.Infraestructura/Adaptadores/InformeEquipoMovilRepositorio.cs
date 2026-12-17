@@ -97,6 +97,9 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                     Texto(r, "propuesta"), Texto(r, "comercial"), Texto(r, "tecnico"), Fecha(r, "fecha"), Texto(r, "hora_inicio"), Texto(r, "hora_fin"), Texto(r, "tipo_servicio"),
                     Texto(r, "responsable_nombre"), Texto(r, "responsable_cargo"), Texto(r, "responsable_telefono"), FechaHora(r, "guardada_en"),
                     Texto(r, "formato") ?? "servicio", Texto(r, "trabajo_codigo"), Texto(r, "trabajo"));
+                if (datos.TipoOrden == "OM")
+                    datos = datos with { Certificado = new DatosCertificadoMovilDto(Texto(r, "cert_numero"), Texto(r, "cert_tipo"), DecimalNulo(r, "cert_temperatura"),
+                        DecimalNulo(r, "cert_humedad"), Texto(r, "cert_patron"), Texto(r, "cert_metodo")) };
                 var det = LeerDetalle(Texto(r, "detalle_servicio"));
                 var formatoEquipo = LeerFormato(Texto(r, "detalle_servicio"));
                 var guardado = !EsNulo(r, "detalle_servicio");

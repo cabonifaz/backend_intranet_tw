@@ -10,6 +10,7 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// La HOJA de la cabecera del informe (la única página de los PDF de la app), con el diseño según el trabajo del equipo:
 ///   - "mantenimiento" → Informe de Mantenimiento y Ajuste (checklist del servicio con su descripción complementaria).
 ///   - "servicio"      → Informe de Servicio (motivo de intervención, detalle libre, dibujo).
+/// En una OM (metrología) la hoja es el certificado: <see cref="HojaCertificadoPdf"/>.
 /// Con enBlanco = true (formato de campo) lo que se registra durante el trabajo sale vacío para escribirlo a mano.
 /// </summary>
 public static class HojaCabeceraPdf
@@ -23,7 +24,7 @@ public static class HojaCabeceraPdf
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private static readonly byte[] Logo = LeerLogo();
+    internal static readonly byte[] Logo = LeerLogo();
 
     private static byte[] LeerLogo()
     {
@@ -36,7 +37,9 @@ public static class HojaCabeceraPdf
 
     public static bool EsMantenimiento(DatosInformeMovilDto d) => d.Formato == "mantenimiento";
 
-    public static string Titulo(DatosInformeMovilDto d) => EsMantenimiento(d) ? "INFORME DE MANTENIMIENTO Y AJUSTE" : "INFORME DE SERVICIO";
+    public static bool EsCertificado(DatosInformeMovilDto d) => d.TipoOrden == "OM";
+
+    public static string Titulo(DatosInformeMovilDto d) => EsCertificado(d) ? HojaCertificadoPdf.Titulo(d) : EsMantenimiento(d) ? "INFORME DE MANTENIMIENTO Y AJUSTE" : "INFORME DE SERVICIO";
 
     /// <summary>Casilla de motivo del Informe de Servicio que corresponde al trabajo: correctivo, instalacion, asistencia u otro.</summary>
     public static string Motivo(string? trabajoCodigo) => trabajoCodigo switch
@@ -98,7 +101,14 @@ public static class HojaCabeceraPdf
         Document.Create(documento => Pagina(documento, c, marca, enBlanco)).GeneratePdf();
 
     /// <summary>Agrega la hoja como una página del documento (para anteponerla a otras páginas).</summary>
-    public static void Pagina(IDocumentContainer documento, CabeceraInformeMovilDto c, string marca, bool enBlanco) =>
+    public static void Pagina(IDocumentContainer documento, CabeceraInformeMovilDto c, string marca, bool enBlanco)
+    {
+        if (EsCertificado(c.Datos))
+        {
+            HojaCertificadoPdf.Pagina(documento, c, marca, enBlanco);
+            return;
+        }
+
         documento.Page(pagina =>
         {
             pagina.Size(PageSizes.A4);
@@ -108,6 +118,7 @@ public static class HojaCabeceraPdf
             pagina.Content().ScaleToFit().Element(e => Componer(e, c, enBlanco));
             pagina.Footer().PaddingTop(3).AlignRight().Text("SERVICIO TÉCNICO").FontSize(9).Bold().FontColor(Rojo);
         });
+    }
 
     public static void Componer(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
     {

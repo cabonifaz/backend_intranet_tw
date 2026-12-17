@@ -7,6 +7,7 @@
 --     el contacto de la OS).
 --   formato = diseño de la hoja del PDF según el trabajo del equipo: preventivo o calibración → 'mantenimiento'; cualquier otro → 'servicio'. El trabajo sale del tipo
 --     de intervención del equipo en la OS; si no lo tiene, del concepto del servicio; si no, del tipo de servicio de la OS.
+--   En una OM la hoja es el certificado: N° y tipo de certificado, temperatura y humedad (última medición), patrón y método (columnas cert_*).
 --   puede_editar = el equipo está EN EJECUCIÓN y el informe aún no se generó (HU-16). Sin informe todavía, todo sale vacío: se crea al primer guardado.
 -- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 checklist de Detalle Serv. (catálogo CHECKLIST_SERVICIO del tipo OS / OM, con lo marcado) · 4 recomendaciones ·
 --   5 fallas · 6 fotos de las fallas · 7 pruebas de las fallas · 8 ensayos de HU-10 (Pruebas generales, formato resumido) · 9 opciones (tipos de equipo, clasificación y
@@ -130,7 +131,17 @@ proc: BEGIN
            it.error_critico_motivo AS error_critico, it.ensayos_finalizado_en AS ensayos_finalizados_en,
            it.diagnostico_principal AS diagnostico_texto, it.diagnostico_origen, it.diagnostico_conformidad, it.diagnostico_huella,
            IF(v_trab_cod IN ('CALIBRACION', 'MANTENIMIENTO_PREV'), 'mantenimiento', 'servicio') AS formato,
-           v_trab_cod AS trabajo_codigo, LEFT(COALESCE(v_ti_nom, v_concepto, v_ts_nom), 100) AS trabajo
+           v_trab_cod AS trabajo_codigo, LEFT(COALESCE(v_ti_nom, v_concepto, v_ts_nom), 100) AS trabajo,
+           NULLIF(TRIM(it.numero_certificado), '') AS cert_numero,
+           IF(v_tipo = 'OM', (SELECT tc.String1 FROM ticket_metrologia tk
+                              JOIN tabla_maestra tc ON tc.Descripcion = 'TIPO_CERTIFICADO_MET' AND tc.IdEmpresa = 1 AND tc.Num1 = tk.id_tipo_certificado
+                              WHERE tk.id_os = p_id_os AND tk.id_equipo = v_id_eq AND tk.estado IN ('asignado', 'despachado')
+                              ORDER BY tk.id_ticket_met DESC LIMIT 1), NULL) AS cert_tipo,
+           IF(v_tipo = 'OM', (SELECT va.temperatura_c FROM variable_ambiental va WHERE va.id_os = p_id_os AND va.id_equipo = v_id_eq
+                              ORDER BY va.registrado_en DESC, va.id_variable DESC LIMIT 1), NULL) AS cert_temperatura,
+           IF(v_tipo = 'OM', (SELECT va.humedad_pct FROM variable_ambiental va WHERE va.id_os = p_id_os AND va.id_equipo = v_id_eq
+                              ORDER BY va.registrado_en DESC, va.id_variable DESC LIMIT 1), NULL) AS cert_humedad,
+           it.patron_ensayo AS cert_patron, it.normativa AS cert_metodo
     FROM   orden_servicio os
     JOIN   equipo_cliente ec          ON ec.id_equipo = v_id_eq
     LEFT JOIN informe_tecnico it      ON it.id_informe = v_informe
