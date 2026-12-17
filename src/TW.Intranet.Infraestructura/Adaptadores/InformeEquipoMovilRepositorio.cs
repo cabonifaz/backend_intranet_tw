@@ -33,6 +33,23 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
         catch (JsonException) { return (null, celdas, null, null, null); }
     }
 
+    private static readonly JsonSerializerOptions OpcionesJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Lo propio del tipo de equipo (detalle_servicio.formato); null si no se guardó o no es válido.</summary>
+    public static FormatoEquipoInformeMovilDto? LeerFormato(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("formato", out var f) && f.ValueKind == JsonValueKind.Object
+                ? f.Deserialize<FormatoEquipoInformeMovilDto>(OpcionesJson)
+                : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public Task<RespuestaDto<CabeceraInformeMovilDto>> ObtenerCabeceraAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct, bool previo = false) =>
         LeerCabeceraAsync("SP_ObtenerCabeceraInformeMovil", idUsuario, idOs, idOsEquipo, Bit(previo), ct);
 
@@ -81,6 +98,7 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                     Texto(r, "responsable_nombre"), Texto(r, "responsable_cargo"), Texto(r, "responsable_telefono"), FechaHora(r, "guardada_en"),
                     Texto(r, "formato") ?? "servicio", Texto(r, "trabajo_codigo"), Texto(r, "trabajo"));
                 var det = LeerDetalle(Texto(r, "detalle_servicio"));
+                var formatoEquipo = LeerFormato(Texto(r, "detalle_servicio"));
                 var guardado = !EsNulo(r, "detalle_servicio");
                 var tipoEquipoEquipo = Texto(r, "tipo_equipo");
                 var comentario = Texto(r, "comentario_pruebas");
@@ -157,7 +175,7 @@ public class InformeEquipoMovilRepositorio(CadenaConexionBd conexion)
                     }
                 }
 
-                var detalle = new DetalleServicioInformeMovilDto(det.Tipo ?? tipoEquipoEquipo, det.Celdas, det.Suma, det.Comp, det.Anillos, guardado, checklist);
+                var detalle = new DetalleServicioInformeMovilDto(det.Tipo ?? tipoEquipoEquipo, det.Celdas, det.Suma, det.Comp, det.Anillos, guardado, checklist, formatoEquipo);
                 return new RespuestaDto<CabeceraInformeMovilDto>(2, mensaje, new CabeceraInformeMovilDto(datos, detalle, recomendaciones, sinRec, fallas, sinFal,
                     new PruebasGeneralesMovilDto(finalizado, errorCritico, pesaje, excentricidad), comentario, diag, new OpcionesInformeMovilDto(tipos, clasificaciones, componentes)));
             }, ct);

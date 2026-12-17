@@ -398,7 +398,12 @@ BEGIN
     --                 deja "validar"). Si la factura debe ser igual a la OC (facturaIgualOc) → crítico: exige corrección exacta.
     --      distinto → crítico (concepto de la OC que no está en la propuesta): bloquea hasta corregir.
     IF p_eval_ia IS NOT NULL AND JSON_LENGTH(JSON_EXTRACT(p_eval_ia, '$.conceptos')) > 0 THEN
-        SELECT COUNT(*), IFNULL(SUM(estado = 'coincide' AND IFNULL(match_texto, 'exacto') = 'exacto'), 0),
+        -- #4481 Un concepto cuenta como coincidencia si la IA lo emparejó con un ítem de la propuesta,
+        -- sin importar si el texto es exacto o similar (el pool consolidado ya respeta ese emparejamiento). El
+        -- conteo de "redactado distinto" se mantiene aparte para el mensaje y para subir la severidad a crítico
+        -- cuando la factura debe ser igual a la OC.
+        SELECT COUNT(*),
+               IFNULL(SUM(estado = 'coincide' AND IFNULL(match_texto, 'exacto') IN ('exacto', 'similar')), 0),
                IFNULL(SUM(estado <> 'adicional_en_oc' AND estado <> 'falta_en_oc' AND match_texto = 'similar'), 0),
                IFNULL(SUM(estado = 'adicional_en_oc' OR match_texto = 'distinto'), 0),
                IFNULL(SUM(NOT (estado = 'coincide' AND IFNULL(match_texto, 'exacto') IN ('exacto', 'similar'))), 0)
@@ -410,19 +415,23 @@ BEGIN
         INSERT INTO tmp_oc_cmp VALUES (8, 'conceptos', 'Conceptos / Equipos',
             CONCAT(o_conceptos, ' ítem(s) detectado(s)'), CONCAT(v_items, ' ítem(s) esperado(s)'),
             CASE WHEN v_conc_distinto > 0 OR (v_conc_similar > 0 AND o_factura_igual = 1) THEN 'critico'
-                 WHEN v_dif_conceptos = 0 THEN 'ok'
-                 ELSE 'advertencia' END,
+                 WHEN v_dif_conceptos > 0 OR v_conc_similar > 0 THEN 'advertencia'
+                 ELSE 'ok' END,
             LEFT(CASE
-                WHEN v_dif_conceptos = 0 THEN 'Todos los conceptos coinciden.'
+                WHEN v_dif_conceptos = 0 AND v_conc_similar = 0 THEN 'Todos los conceptos coinciden.'
+                WHEN v_dif_conceptos = 0 AND v_conc_similar > 0 THEN
+                    CONCAT(v_conc_ok, ' de ', v_conc_total, ' conceptos coinciden (', v_conc_similar, ' redactado(s) distinto',
+                           IF(o_factura_igual = 1, '; la factura debe coincidir con la OC: pedir corregir el texto).',
+                              '): la OC queda observada.'))
                 ELSE CONCAT(v_conc_ok, ' de ', v_conc_total, ' conceptos coinciden',
                             IF(v_conc_distinto > 0, CONCAT('; ', v_conc_distinto, ' no corresponde(n) a la propuesta (totalmente distinto)'), ''),
-                            IF(v_conc_similar > 0,
-                               CONCAT('; ', v_conc_similar, ' redactado(s) distinto',
-                                      IF(o_factura_igual = 1, ' y la factura debe ser igual a la OC: el texto debe coincidir exactamente',
-                                         ': la OC queda observada')), ''),
+                            IF(v_conc_similar > 0 AND v_conc_distinto = 0,
+                               CONCAT(' (', v_conc_similar, ' redactado(s) distinto',
+                                      IF(o_factura_igual = 1, '; la factura debe coincidir con la OC',
+                                         '; la OC queda observada'), ')'), ''),
                             '.')
             END, 400),
-            CASE WHEN v_dif_conceptos = 0 THEN NULL
+            CASE WHEN v_dif_conceptos = 0 AND v_conc_similar = 0 THEN NULL
                  WHEN v_conc_distinto > 0 OR (v_conc_similar > 0 AND o_factura_igual = 1) THEN 'Solicitar corrección al cliente'
                  WHEN v_conc_similar > 0 AND v_conc_otros = 0 THEN 'Guardar con observaciones y pedir corregir el concepto'
                  WHEN o_factura_igual = 1 THEN 'Generar nueva versión de la propuesta'

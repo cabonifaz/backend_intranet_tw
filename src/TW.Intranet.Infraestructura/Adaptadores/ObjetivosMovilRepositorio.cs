@@ -150,6 +150,10 @@ public class ObjetivosMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_suministro",  e.IdSuministro);
                 p.AddWithValue("p_ubicacion",      Valor(e.Ubicacion));
                 p.AddWithValue("p_foto_placa",     Valor(rutaFoto));
+                p.AddWithValue("p_id_os_equipo_objetivo", e.IdOsEquipoObjetivo is > 0 ? e.IdOsEquipoObjetivo : DBNull.Value);
+                p.AddWithValue("p_capacidad",      Valor(e.Capacidad));
+                p.AddWithValue("p_division_d",     Valor(e.DivisionEscala));
+                p.AddWithValue("p_division_e",     Valor(e.DivisionVerificacion));
             },
             async (r, mensaje) =>
             {
@@ -158,7 +162,8 @@ public class ObjetivosMovilRepositorio(CadenaConexionBd conexion)
                     return new RespuestaDto<ResultadoEquipoNuevoMovilDto>(1, "No se pudo registrar el equipo.");
                 return new RespuestaDto<ResultadoEquipoNuevoMovilDto>(2, mensaje, new ResultadoEquipoNuevoMovilDto(
                     EnteroLargo(r, "id_os_equipo"), EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw") ?? string.Empty,
-                    Booleano(r, "ya_existia"), Booleano(r, "ya_registrado"), Booleano(r, "foto_guardada"), Entero(r, "notificados")));
+                    Booleano(r, "ya_existia"), Booleano(r, "ya_registrado"), Booleano(r, "foto_guardada"), Entero(r, "notificados"),
+                    Booleano(r, "requiere_aprobacion")));
             }, ct);
 
     /// <summary>Una fila de equipo (mismas columnas en la lista y en la búsqueda por QR).</summary>
