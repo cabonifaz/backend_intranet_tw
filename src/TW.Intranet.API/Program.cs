@@ -430,6 +430,8 @@ builder.Services.AddScoped<ObtenerConstanciaRecepcionOmMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerResumenFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerConstanciaMovilCasoDeUso>();
+builder.Services.AddScoped<ICierreOsMovilRepositorio, CierreOsMovilRepositorio>();
+builder.Services.AddScoped<CierreOsMovilCasoDeUso>();
 builder.Services.AddScoped<CierreServicioMovilCasoDeUso>();
 // Firma del cliente por enlace y QR
 builder.Services.AddScoped<IFirmaEnlaceRepositorio, FirmaEnlaceRepositorio>();

@@ -240,7 +240,7 @@ internal static class AbrirArchivoAprobacion
 /// <summary>Tipos que el jefe resuelve desde la bandeja de la app además de salidas y llegadas.</summary>
 public static class EntradaAprobacionJefeMovil
 {
-    public static readonly string[] Tipos = ["evidencia", "ensayo", "gasto", "reemplazo"];
+    public static readonly string[] Tipos = ["evidencia", "ensayo", "gasto", "reemplazo", "cierre"];
     public const int MaxComentario = 500;
 
     /// <summary>Evidencia y ensayo: { aprobar, comentario }. Comentario obligatorio al rechazar; hasta 500 caracteres.</summary>
@@ -287,13 +287,14 @@ public class ResolverAprobacionJefeMovilCasoDeUso(IGastosAprobacionesMovilReposi
     public Task<RespuestaDto<bool>> EjecutarAsync(long idUsuario, string tipo, long id, ResolverAutorizacionSalidaDto? dto, CancellationToken ct = default)
     {
         if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<bool>(1, "No se pudo identificar al usuario."));
-        if (tipo is not ("evidencia" or "ensayo" or "reemplazo")) return Task.FromResult(new RespuestaDto<bool>(1, "Tipo de aprobación no válido."));
+        if (tipo is not ("evidencia" or "ensayo" or "reemplazo" or "cierre")) return Task.FromResult(new RespuestaDto<bool>(1, "Tipo de aprobación no válido."));
         if (EntradaAprobacionJefeMovil.ValidarDecision(id, dto) is { } e) return Task.FromResult(new RespuestaDto<bool>(1, e));
         var comentario = string.IsNullOrWhiteSpace(dto!.Comentario) ? null : dto.Comentario.Trim();
         return tipo switch
         {
             "evidencia" => repositorio.ResolverEvidenciaAsync(idUsuario, id, dto.Aprobar, comentario, ct),
             "ensayo"    => repositorio.ResolverEnsayoAsync(idUsuario, id, dto.Aprobar, comentario, ct),
+            "cierre"    => repositorio.ResolverCierreAsync(idUsuario, id, dto.Aprobar, comentario, ct),
             _           => repositorio.ResolverReemplazoAsync(idUsuario, id, dto.Aprobar, comentario, ct),
         };
     }

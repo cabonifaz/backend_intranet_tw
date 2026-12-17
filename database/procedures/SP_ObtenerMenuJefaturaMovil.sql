@@ -231,6 +231,13 @@ proc: BEGIN
               WHERE  re.eliminado_en IS NULL AND re.estado = 'pendiente'
                 AND  (v_aut_general = 1
                       OR (v_aut_area IS NOT NULL AND (re.area_destino IS NULL OR re.area_destino = v_aut_area))))
+           -- Cierres de OS / OM con objetivos sin terminar (migración 156)
+           + (SELECT COUNT(*)
+              FROM   cierre_os_solicitud ci
+              JOIN   orden_servicio os ON os.id_os = ci.id_os AND os.eliminado_en IS NULL AND os.estado NOT IN ('anulada', 'finalizada')
+              WHERE  ci.eliminado_en IS NULL AND ci.estado = 'pendiente'
+                AND  (v_aut_general = 1
+                      OR (v_aut_area IS NOT NULL AND (ci.area_destino IS NULL OR ci.area_destino = v_aut_area))))
            -- Evidencias forzadas y ensayos con error sin revisar (migración 113), por el área de la RQ
            + (SELECT COUNT(*)
               FROM   evidencia_fotografica f

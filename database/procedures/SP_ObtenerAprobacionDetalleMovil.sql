@@ -48,7 +48,7 @@ proc: BEGIN
     END;
 
     SET v_tipo = LOWER(TRIM(IFNULL(p_tipo, '')));
-    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto', 'reemplazo') OR IFNULL(p_id, 0) <= 0 THEN
+    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto', 'reemplazo', 'cierre') OR IFNULL(p_id, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, v_noexiste AS Mensaje;
         LEAVE proc;
     END IF;
@@ -63,6 +63,8 @@ proc: BEGIN
         SELECT MAX(id_os) INTO v_id_os FROM informe_tecnico WHERE id_informe = p_id AND error_critico_motivo IS NOT NULL AND eliminado_en IS NULL;
     ELSEIF v_tipo = 'reemplazo' THEN
         SELECT MAX(id_os) INTO v_id_os FROM reemplazo_equipo_os WHERE id_solicitud = p_id AND eliminado_en IS NULL;
+    ELSEIF v_tipo = 'cierre' THEN
+        SELECT MAX(id_os) INTO v_id_os FROM cierre_os_solicitud WHERE id_solicitud = p_id AND eliminado_en IS NULL;
     ELSE
         SELECT MAX(id_os) INTO v_id_os FROM gasto_viatico WHERE id_gasto = p_id AND tipo = 'gasto_solicitado' AND eliminado_en IS NULL;
     END IF;
@@ -211,6 +213,47 @@ proc: BEGIN
         LEFT JOIN usuario t         ON t.id_usuario = r.id_tecnico
         LEFT JOIN usuario j         ON j.id_usuario = r.id_jefe
         WHERE r.id_solicitud = p_id;
+
+        SELECT CAST(NULL AS SIGNED) AS id_viatico_linea FROM DUAL WHERE 1 = 0;
+
+        SELECT CAST(NULL AS SIGNED) AS orden FROM DUAL WHERE 1 = 0;
+
+    ELSEIF v_tipo = 'cierre' THEN
+        SELECT 'cierre' AS tipo, s.id_solicitud AS id,
+               'Cierre de orden con objetivos sin terminar' AS titulo,
+               s.estado,
+               os.id_os, os.numero AS numero_os, COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social) AS cliente, sc.nombre AS sede,
+               NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), '') AS tecnico,
+               os.fecha_ejecucion, TIME_FORMAT(os.hora_inicio, '%H:%i') AS hora_inicio,
+               s.solicitado_en AS solicitada_en,
+               s.motivo,
+               CONCAT(s.sin_terminar, ' de ', s.objetivos, ' objetivo(s) sin terminar · ', s.firmados, ' de ', s.objetivos, ' informe(s) firmado(s).') AS detalle,
+               s.comentario,
+               NULLIF(TRIM(CONCAT(IFNULL(j.nombre, ''), ' ', IFNULL(j.apellido, ''))), '') AS resuelto_por, s.resuelto_en,
+               IF(s.estado = 'pendiente', 1, 0) AS puede_resolver,
+               CAST(NULL AS CHAR(20)) AS codigo_evidencia, CAST(NULL AS CHAR(300)) AS motivo_rechazo_ia, CAST(NULL AS SIGNED) AS es_video,
+               CAST(NULL AS CHAR(30)) AS equipo, CAST(NULL AS SIGNED) AS n_criticas,
+               CAST(NULL AS CHAR(20)) AS codigo, CAST(NULL AS CHAR(10)) AS origen, CAST(NULL AS CHAR(100)) AS concepto,
+               CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto,
+               IF(s.estado = 'pendiente',
+                  LEFT(CONCAT_WS(' ',
+                       (SELECT CONCAT('Quedan sin hacer: ', GROUP_CONCAT(COALESCE(NULLIF(ec.codigo_cliente, ''), ec.codigo_tw) ORDER BY oe.id SEPARATOR ', '), '.')
+                        FROM   os_equipo oe
+                        JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo
+                        WHERE  oe.id_os = s.id_os AND oe.eliminado_en IS NULL
+                          AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)
+                          AND  NOT EXISTS (SELECT 1 FROM informe_tecnico it WHERE it.id_os = oe.id_os AND it.id_equipo = oe.id_equipo AND it.generado_en IS NOT NULL AND it.eliminado_en IS NULL)),
+                       'Si apruebas, la orden se cierra por completo (incluidas sus visitas) y el técnico no podrá retomarla.'), 1000),
+                  NULL) AS descripcion,
+               CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
+               CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
+        FROM cierre_os_solicitud s
+        JOIN orden_servicio os      ON os.id_os = s.id_os
+        LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
+        LEFT JOIN sede_cliente sc   ON sc.id_sede = os.id_sede
+        LEFT JOIN usuario t         ON t.id_usuario = s.id_tecnico
+        LEFT JOIN usuario j         ON j.id_usuario = s.id_jefe
+        WHERE s.id_solicitud = p_id;
 
         SELECT CAST(NULL AS SIGNED) AS id_viatico_linea FROM DUAL WHERE 1 = 0;
 

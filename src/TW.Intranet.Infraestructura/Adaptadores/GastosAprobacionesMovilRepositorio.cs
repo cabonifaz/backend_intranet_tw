@@ -159,6 +159,18 @@ public class GastosAprobacionesMovilRepositorio(CadenaConexionBd conexion) : Rep
             (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)),
             ct);
 
+    public Task<RespuestaDto<bool>> ResolverCierreAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
+        => EjecutarAsync("SP_ResolverCierreOsMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_jefe",      idUsuario);
+                p.AddWithValue("p_id_solicitud", idSolicitud);
+                p.AddWithValue("p_aprobar",      Bit(aprobar));
+                p.AddWithValue("p_comentario",   Valor(comentario));
+            },
+            (_, mensaje) => Task.FromResult(new RespuestaDto<bool>(2, mensaje, true)),
+            ct);
+
     public Task<RespuestaDto<bool>> ResolverReemplazoAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
         => EjecutarAsync("SP_ResolverReemplazoEquipoMovil",
             p =>
