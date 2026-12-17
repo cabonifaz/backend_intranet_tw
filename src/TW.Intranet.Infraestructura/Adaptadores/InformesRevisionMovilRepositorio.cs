@@ -141,9 +141,9 @@ public class InformesRevisionMovilRepositorio(CadenaConexionBd conexion)
                 if (!await r.ReadAsync(ct))
                     return new RespuestaDto<OrdenRevisionDto>(1, "El informe no existe o no está en tu alcance.");
                 var orden = new OrdenRevisionDto(
-                    Texto(r, "numero_os") ?? string.Empty, Booleano(r, "finalizada"), Texto(r, "cliente"), Texto(r, "sede"), Texto(r, "tecnico"), Texto(r, "fecha_ejecucion"),
+                    Texto(r, "numero_os") ?? string.Empty, Booleano(r, "es_metrologia"), Booleano(r, "finalizada"), Texto(r, "cliente"), Texto(r, "sede"), Texto(r, "tecnico"), Texto(r, "fecha_ejecucion"),
                     Texto(r, "hora_llegada"), Texto(r, "hora_fin"), Entero(r, "equipos"), Entero(r, "informes"), Entero(r, "firmados"),
-                    Texto(r, "constancia_firmada_en"), Texto(r, "constancia_cerrada_en"), []);
+                    Texto(r, "constancia_firmada_en"), Texto(r, "constancia_cerrada_en"), [], []);
 
                 // 3 Sus equipos
                 await r.NextResultAsync(ct);
@@ -152,7 +152,16 @@ public class InformesRevisionMovilRepositorio(CadenaConexionBd conexion)
                     equipos.Add(new EquipoOrdenRevisionDto(EnteroNulo(r, "id_informe"), Texto(r, "numero_informe"), Texto(r, "equipo"), Texto(r, "codigo_equipo"), Texto(r, "trabajo"),
                                                            Texto(r, "estado_ejecucion"), Texto(r, "responsable"), Booleano(r, "firmado")));
 
-                return new RespuestaDto<OrdenRevisionDto>(2, mensaje, orden with { Detalle = equipos });
+                // 4 Certificados (solo en una OM)
+                await r.NextResultAsync(ct);
+                var certificados = new List<CertificadoOrdenRevisionDto>();
+                while (await r.ReadAsync(ct))
+                    certificados.Add(new CertificadoOrdenRevisionDto(EnteroNulo(r, "id_informe"), Texto(r, "codigo_equipo"), Texto(r, "equipo"), Texto(r, "serie"), Texto(r, "estado"),
+                        Texto(r, "tipo_certificado"), Texto(r, "numero_certificado"), Texto(r, "nombre_archivo"), Texto(r, "subido_por"), Texto(r, "emitido_en"),
+                        Texto(r, "inicio_calibracion"), Texto(r, "fin_calibracion"), Texto(r, "metrologo"), Texto(r, "enviado_en"),
+                        Booleano(r, "subido"), Booleano(r, "en_calibracion"), Booleano(r, "puede_subir")));
+
+                return new RespuestaDto<OrdenRevisionDto>(2, mensaje, orden with { Detalle = equipos, Certificados = certificados });
             }, ct);
 
     public Task<RespuestaDto<ArchivoAprobacionMovilDto>> ObtenerArchivoAsync(long idUsuario, long idInforme, long idEvidencia, CancellationToken ct) =>
