@@ -127,6 +127,34 @@ public class InformesRevisionMovilRepositorio(CadenaConexionBd conexion)
                     new InformeRevisionDetalleDto(cabecera, validaciones, evidencias, correccion, motivos, secciones, plazos, datos, ensayos, procedimiento, observaciones, recomendaciones));
             }, ct);
 
+    public Task<RespuestaDto<OrdenRevisionDto>> ObtenerOrdenAsync(long idUsuario, long idInforme, CancellationToken ct) =>
+        EjecutarAsync<OrdenRevisionDto>("SP_ObtenerOrdenRevisionMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_informe", idInforme);
+            },
+            async (r, mensaje) =>
+            {
+                // 2 La orden
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct))
+                    return new RespuestaDto<OrdenRevisionDto>(1, "El informe no existe o no está en tu alcance.");
+                var orden = new OrdenRevisionDto(
+                    Texto(r, "numero_os") ?? string.Empty, Booleano(r, "finalizada"), Texto(r, "cliente"), Texto(r, "sede"), Texto(r, "tecnico"), Texto(r, "fecha_ejecucion"),
+                    Texto(r, "hora_llegada"), Texto(r, "hora_fin"), Entero(r, "equipos"), Entero(r, "informes"), Entero(r, "firmados"),
+                    Texto(r, "constancia_firmada_en"), Texto(r, "constancia_cerrada_en"), []);
+
+                // 3 Sus equipos
+                await r.NextResultAsync(ct);
+                var equipos = new List<EquipoOrdenRevisionDto>();
+                while (await r.ReadAsync(ct))
+                    equipos.Add(new EquipoOrdenRevisionDto(EnteroNulo(r, "id_informe"), Texto(r, "numero_informe"), Texto(r, "equipo"), Texto(r, "codigo_equipo"), Texto(r, "trabajo"),
+                                                           Texto(r, "estado_ejecucion"), Texto(r, "responsable"), Booleano(r, "firmado")));
+
+                return new RespuestaDto<OrdenRevisionDto>(2, mensaje, orden with { Detalle = equipos });
+            }, ct);
+
     public Task<RespuestaDto<ArchivoAprobacionMovilDto>> ObtenerArchivoAsync(long idUsuario, long idInforme, long idEvidencia, CancellationToken ct) =>
         EjecutarAsync<ArchivoAprobacionMovilDto>("SP_ObtenerArchivoEvidenciaInformeMovil",
             p =>

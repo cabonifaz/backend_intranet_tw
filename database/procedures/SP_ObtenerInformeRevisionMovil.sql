@@ -8,6 +8,7 @@
 --     precotizacion (obligatoria solo si hay observaciones) · firmas (informativa: el estado exacto de SP_ArmarFirmasOsMovil, HU-17; no bloquea).
 --   puede_aprobar  = rt_revisar + informe sin revisar ni observado + sin corrección pendiente + ninguna obligatoria en error (SP_AprobarInformeMovil lo vuelve a validar).
 --   puede_observar = rt_revisar + informe sin revisar + sin corrección pendiente. motivo_bloqueo = por qué no se puede aprobar (NULL si se puede).
+--   Con la OS / OM finalizada (estado o constancia cerrada) la app es solo de lectura: puede_aprobar = puede_observar = 0 (se hace desde la intranet).
 --   estado: por_revisar | en_correccion | aprobado (la misma pestaña de la lista).
 -- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 validaciones · 4 evidencias · 5 corrección pendiente (0 o 1 fila) · 6 motivos · 7 secciones · 8 plazos ·
 --   9 datos del informe (1 fila) · 10 ensayos · 11 procedimiento ejecutado · 12 observaciones · 13 recomendaciones. Los resultados 9 a 13 salen de las MISMAS fuentes del detalle de la intranet
@@ -189,6 +190,13 @@ proc: BEGIN
                           WHEN v_estado IN ('revisado', 'aprobado') THEN 'El informe ya fue revisado.'
                           WHEN v_corr IS NOT NULL OR v_estado = 'observado' THEN 'El informe está en corrección: el técnico debe atenderla antes de aprobarlo.'
                           ELSE v_primer_err END;
+
+    IF EXISTS (SELECT 1 FROM informe_tecnico itf JOIN orden_servicio osf ON osf.id_os = itf.id_os
+               WHERE itf.id_informe = p_id_informe
+                 AND (osf.estado = 'finalizada'
+                      OR EXISTS (SELECT 1 FROM os_constancia kf WHERE kf.id_os = osf.id_os AND kf.clave_visita = 0 AND kf.cerrada_en IS NOT NULL))) THEN
+        SET v_aprobar = 0, v_observar = 0, v_bloqueo = 'La orden ya está finalizada: se modifica o se aprueba desde la intranet.';
+    END IF;
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 

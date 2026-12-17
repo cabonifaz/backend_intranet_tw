@@ -100,6 +100,15 @@ public class ObtenerInformeRevisionMovilCasoDeUso(IInformesRevisionMovilReposito
         : repositorio.ObtenerDetalleAsync(idUsuario, idInforme, ct);
 }
 
+/// <summary>Todo lo trabajado en la OS / OM del informe: datos de la orden y cada equipo con su informe. Solo lectura.</summary>
+public class ObtenerOrdenRevisionMovilCasoDeUso(IInformesRevisionMovilRepositorio repositorio)
+{
+    public Task<RespuestaDto<OrdenRevisionDto>> EjecutarAsync(long idUsuario, long idInforme, CancellationToken ct = default) =>
+        idUsuario <= 0 ? Task.FromResult(new RespuestaDto<OrdenRevisionDto>(1, "No se pudo identificar al usuario."))
+        : idInforme <= 0 ? Task.FromResult(new RespuestaDto<OrdenRevisionDto>(1, "El informe indicado no es válido."))
+        : repositorio.ObtenerOrdenAsync(idUsuario, idInforme, ct);
+}
+
 /// <summary>Archivo de una evidencia del informe (foto, video o con cuadro = true la miniatura del video), con el alcance del jefe.</summary>
 public class ObtenerArchivoEvidenciaInformeMovilCasoDeUso(IInformesRevisionMovilRepositorio repositorio, IAlmacenArchivos almacen)
 {

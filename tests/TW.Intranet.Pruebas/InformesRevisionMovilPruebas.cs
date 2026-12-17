@@ -27,6 +27,12 @@ internal sealed class InformesRevisionRepoFalso : IInformesRevisionMovilReposito
         return Task.FromResult(new RespuestaDto<InformeRevisionDetalleDto>(1, "sin datos"));
     }
 
+    public Task<RespuestaDto<OrdenRevisionDto>> ObtenerOrdenAsync(long idUsuario, long idInforme, CancellationToken ct)
+    {
+        Llamadas++;
+        return Task.FromResult(new RespuestaDto<OrdenRevisionDto>(1, "sin datos"));
+    }
+
     public Task<RespuestaDto<ArchivoAprobacionMovilDto>> ObtenerArchivoAsync(long idUsuario, long idInforme, long idEvidencia, CancellationToken ct)
     {
         Llamadas++;

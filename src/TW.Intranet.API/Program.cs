@@ -388,6 +388,7 @@ builder.Services.AddScoped<RegistrarSeguimientoJefaturaMovilCasoDeUso>();
 builder.Services.AddScoped<IInformesRevisionMovilRepositorio, InformesRevisionMovilRepositorio>();
 builder.Services.AddScoped<ObtenerInformesRevisionMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerInformeRevisionMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerOrdenRevisionMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoEvidenciaInformeMovilCasoDeUso>();
 builder.Services.AddScoped<ObservarInformeMovilCasoDeUso>();
 builder.Services.AddScoped<AprobarInformeMovilCasoDeUso>();
