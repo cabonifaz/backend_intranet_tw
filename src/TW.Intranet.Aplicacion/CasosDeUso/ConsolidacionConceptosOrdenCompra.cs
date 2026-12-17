@@ -145,10 +145,34 @@ internal static class ConsolidacionConceptosOrdenCompra
             return (Concepto: c, Clave: Clave(c.Descripcion), Texto: Normalizar(c.Descripcion), Precio: precio);
         }).ToList();
 
+        // 2a. Matches semánticos ya validados por la IA (ticket #4481): cuando Gemini empareja un concepto de la OC con
+        //     un ítem de la propuesta (matchTexto exacto|similar + descripcionPropuesta apuntando al ítem), se respeta
+        //     ese emparejamiento aunque el Puntaje() por texto normalizado dé 0 (redacciones distintas del mismo servicio).
+        //     Se construye un índice (claveNormalizada del concepto OC) → claveNormalizada del ítem propuesta emparejado.
+        var matchesIa = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var e in evaluaciones ?? [])
+            foreach (var c in e.Conceptos)
+            {
+                if (c.DescripcionPropuesta is null || c.MatchTexto is not ("exacto" or "similar")) continue;
+                if (c.Estado is not ("coincide" or "monto_distinto")) continue;
+                var claveC = Clave(c.Descripcion);
+                var claveP = Clave(c.DescripcionPropuesta);
+                if (claveC.Length == 0 || claveP.Length == 0) continue;
+                matchesIa[claveC] = claveP;
+            }
+
         var asignado = new int[oc.Count];
         for (var k = 0; k < oc.Count; k++)
         {
             asignado[k] = -1;
+
+            // 2b. Si la IA ya emparejó este concepto con un ítem de la propuesta, respetarlo directamente.
+            if (matchesIa.TryGetValue(oc[k].Clave, out var clavePropIa))
+            {
+                var gi = grupos.FindIndex(g => g.Clave == clavePropIa || Puntaje(g.Clave, clavePropIa) >= 2);
+                if (gi >= 0) { asignado[k] = gi; continue; }
+            }
+
             (int Desc, int Alcance, int Obligatorio, decimal Distancia) mejor = (0, 0, 0, decimal.MaxValue);
             for (var gi = 0; gi < grupos.Count; gi++)
             {

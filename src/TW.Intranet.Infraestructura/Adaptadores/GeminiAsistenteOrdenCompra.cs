@@ -255,11 +255,19 @@ public partial class GeminiAsistenteOrdenCompra
     /// #4481 Nivel de coincidencia del texto coherente con el estado: falta_en_oc → null; adicional_en_oc → distinto;
     /// el resto exacto | similar (si la IA no lo indicó: exacto). Si el texto normalizado (sin mayúsculas, tildes ni signos)
     /// es igual al del ítem de la propuesta, es exacto aunque la IA diga similar.
+    ///
+    /// Además corrige un error frecuente de Gemini: a veces devuelve estado=monto_distinto cuando los montos son iguales
+    /// (típicamente cuando facturaIgualOc = false, parece "buscar" diferencias para justificar advertencias). Si los
+    /// montos coinciden con tolerancia de ±1 céntimo, se fuerza estado = coincide.
     /// </summary>
     private static void NivelTexto(ConceptoEvaluadoDto c)
     {
         if (c.Estado == "falta_en_oc") { c.MatchTexto = null; return; }
         if (c.Estado == "adicional_en_oc") { c.MatchTexto = "distinto"; return; }
+        if (c.Estado == "monto_distinto" && c.MontoOc is { } mo && c.MontoPropuesta is { } mp && Math.Abs(mo - mp) <= 0.01m)
+        {
+            c.Estado = "coincide";
+        }
         if (c.MatchTexto is not ("exacto" or "similar")) c.MatchTexto = c.MatchTexto == "distinto" ? "distinto" : "exacto";
         if (c.MatchTexto != "exacto" && c.DescripcionPropuesta is { } dp
             && SoloTexto(dp) == SoloTexto(c.Descripcion) && SoloTexto(dp).Length > 0)
