@@ -62,16 +62,34 @@ public static class HojaCabeceraPdf
     private static string Unir(params string?[] partes) => string.Join(" / ", partes.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
     private static string FechaCorta(string? f) => DateTime.TryParse(f, Inv, DateTimeStyles.None, out var x) ? x.ToString("dd/MM/yyyy", Inv) : f ?? "";
 
-    /// <summary>Encabezado de la hoja: logo, título y estado del documento.</summary>
+    /// <summary>Datos de la empresa que van en el membrete (los mismos de `hojaCabeceraHtml.ts` en la app).</summary>
+    public const string EmpresaDireccion = "Jr. Alfonso Bernal Montoya Nº 1020 Urb. San Amadeo de Garagay S.M.P. - Lima";
+    public const string EmpresaTelefonos = "Telf.: 569-9749 / 569-9750 / 569-9751   Entel: 983512979 / 983513075";
+    public const string EmpresaWeb = "Web site: www.totalweight.com";
+    public const string EmpresaCorreo = "E-mail: comercial@totalweight.com";
+
+    /// <summary>Código del formato y su fecha, como figuran al pie de la hoja impresa.</summary>
+    public static (string Codigo, string Fecha) Formato(DatosInformeMovilDto d) => EsMantenimiento(d) ? ("STW10-01", "2013-03-20") : ("STW11-01", "2015-03-12");
+
+    /// <summary>Encabezado de la hoja: logo y datos de la empresa arriba; debajo el título, el N° y el estado del documento.</summary>
     public static void Encabezado(IContainer contenedor, DatosInformeMovilDto d, string marca) =>
-        contenedor.PaddingBottom(5).Row(r =>
+        contenedor.PaddingBottom(4).Column(col =>
         {
-            r.ConstantItem(140).AlignMiddle().Image(Logo).FitWidth();
-            r.RelativeItem().AlignMiddle().AlignCenter().Text(Titulo(d)).FontSize(12.5f).Bold().FontColor(Azul);
-            r.ConstantItem(120).Column(c =>
+            col.Item().Row(r =>
             {
-                c.Item().AlignRight().Text(marca).FontSize(7).Bold().FontColor(Rojo);
-                c.Item().AlignRight().Text(d.Generado && !string.IsNullOrWhiteSpace(d.NumeroInforme) ? $"N° {d.NumeroInforme}" : "N° se asigna al generar").FontSize(8).FontColor(Tinta);
+                r.ConstantItem(150).AlignMiddle().Image(Logo).FitWidth();
+                r.RelativeItem().PaddingLeft(10).AlignMiddle().Column(c =>
+                {
+                    c.Spacing(1.5f);
+                    foreach (var linea in new[] { EmpresaDireccion, EmpresaTelefonos, $"{EmpresaWeb}      {EmpresaCorreo}" })
+                        c.Item().AlignRight().Text(linea).FontSize(7.3f).FontColor(Azul);
+                });
+            });
+            col.Item().Row(r =>
+            {
+                r.ConstantItem(125).AlignBottom().Text(marca).FontSize(7).Bold().FontColor(Rojo);
+                r.RelativeItem().AlignBottom().AlignCenter().Text(Titulo(d)).FontSize(12.5f).Bold().FontColor(Azul);
+                r.ConstantItem(125).AlignBottom().AlignRight().Text(d.Generado && !string.IsNullOrWhiteSpace(d.NumeroInforme) ? $"N° {d.NumeroInforme}" : "N° se asigna al generar").FontSize(8).FontColor(Tinta);
             });
         });
 
@@ -88,6 +106,7 @@ public static class HojaCabeceraPdf
             pagina.DefaultTextStyle(t => t.FontSize(9.5f).FontColor(Tinta));
             pagina.Header().Element(e => Encabezado(e, c.Datos, marca));
             pagina.Content().ScaleToFit().Element(e => Componer(e, c, enBlanco));
+            pagina.Footer().PaddingTop(3).AlignRight().Text("SERVICIO TÉCNICO").FontSize(9).Bold().FontColor(Rojo);
         });
 
     public static void Componer(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
@@ -106,6 +125,12 @@ public static class HojaCabeceraPdf
             col.Item().ShowEntire().Element(e => Ensayos(e, c, enBlanco));
             col.Item().ShowEntire().Element(Recomendacion);
             col.Item().ShowEntire().Element(e => Cierre(e, c, mantenimiento, enBlanco));
+            col.Item().Row(r =>
+            {
+                var (codigo, fecha) = Formato(c.Datos);
+                r.RelativeItem().Text(codigo).FontSize(6.5f).FontColor(Azul);
+                r.RelativeItem().AlignRight().Text(fecha).FontSize(6.5f).FontColor(Azul);
+            });
         });
     }
 
@@ -251,6 +276,7 @@ public static class HojaCabeceraPdf
         });
         var observaciones = enBlanco ? [] : Recomendaciones(c);
         col.Item().Element(e => Renglones(e, "OBSERVACIONES Y/O RECOMENDACIONES", observaciones, 6));
+        col.Item().Element(e => Rotulo(e, "ENSAYOS"));
     }
 
     private static void DetalleServicio(ColumnDescriptor col, CabeceraInformeMovilDto c, bool enBlanco)
@@ -261,7 +287,7 @@ public static class HojaCabeceraPdf
                 .. c.Detalle.Checklist.Where(p => p.Marcado).OrderBy(p => p.Orden).Select(p => p.Titulo),
                 .. c.Fallas.Select(f => $"{f.ClasificacionNombre ?? f.Clasificacion}: {f.Descripcion}"),
             ];
-        col.Item().Element(e => Renglones(e, "DETALLE DEL SERVICIO", detalle, 12));
+        col.Item().Element(e => Renglones(e, "DETALLE DEL SERVICIO", detalle, 10));
         col.Item().Row(r =>
         {
             r.Spacing(10);
@@ -269,7 +295,7 @@ public static class HojaCabeceraPdf
             r.RelativeItem(2).Column(x =>
             {
                 x.Item().PaddingBottom(1).Element(e => Rotulo(e, "DIBUJO"));
-                x.Item().Border(0.6f).BorderColor(Azul).Height(76);
+                x.Item().Border(0.6f).BorderColor(Azul).Height(75);
             });
         });
     }
@@ -308,7 +334,11 @@ public static class HojaCabeceraPdf
             });
             r.RelativeItem(9).Column(col =>
             {
-                col.Item().PaddingBottom(1).Element(e => Rotulo(e, "ENSAYO DE EXCENTRICIDAD"));
+                col.Item().PaddingBottom(2).Row(f =>
+                {
+                    f.RelativeItem().AlignMiddle().Element(e => Rotulo(e, "ENSAYO DE EXCENTRICIDAD"));
+                    f.ConstantItem(58).Element(Croquis);
+                });
                 for (var g = 0; g < Math.Max(1, excentricidad.Count); g++)
                 {
                     var grupo = g < excentricidad.Count ? excentricidad[g] : null;
@@ -325,6 +355,21 @@ public static class HojaCabeceraPdf
         });
     }
 
+    /// <summary>Dónde va cada posición de carga sobre el plato: 1 al centro y 2-3-4-5 en las esquinas.</summary>
+    private static void Croquis(IContainer contenedor) =>
+        contenedor.Border(0.6f).BorderColor(Azul).PaddingHorizontal(6).PaddingVertical(1).Column(c =>
+        {
+            void Fila(string izquierda, string centro, string derecha) => c.Item().Row(f =>
+            {
+                f.RelativeItem().Text(izquierda).FontSize(7.5f).FontColor(Azul);
+                f.RelativeItem().AlignCenter().Text(centro).FontSize(7.5f).FontColor(Azul);
+                f.RelativeItem().AlignRight().Text(derecha).FontSize(7.5f).FontColor(Azul);
+            });
+            Fila("2", "", "5");
+            Fila("", "1", "");
+            Fila("3", "", "4");
+        });
+
     private static void Recomendacion(IContainer contenedor) =>
         contenedor.BorderTop(0.8f).BorderColor(Rojo).PaddingTop(3).Column(c =>
         {
@@ -339,21 +384,49 @@ public static class HojaCabeceraPdf
         var d = c.Datos;
         var presupuestar = !enBlanco && c.Diagnostico.Precotizacion;
 
-        // En fila (Informe de Servicio, a lo ancho) o una debajo de otra (Mantenimiento, columna angosta)
-        void Comercial(IContainer e, string[] opciones, bool enFila) => e.Border(0.8f).BorderColor(Azul).Padding(4).Column(x =>
+        // Informe de Servicio: opciones en fila y los renglones debajo, a lo ancho. Mantenimiento: columna derecha, con las opciones una debajo de otra.
+        void Comercial(IContainer e, string[] opciones, bool enFila, int renglones)
         {
-            x.Spacing(3);
-            x.Item().Element(t => Rotulo(t, "INFORMACIÓN COMERCIAL"));
+            void Contenido(ColumnDescriptor x)
+            {
+                x.Spacing(3);
+                if (enFila)
+                    x.Item().Row(f =>
+                    {
+                        f.Spacing(34);
+                        foreach (var o in opciones) f.AutoItem().Row(g => Casilla(g, o, presupuestar && o == "PRESUPUESTAR"));
+                    });
+                else
+                    foreach (var o in opciones)
+                        x.Item().Row(g =>
+                        {
+                            g.RelativeItem().AlignMiddle().Text(o).FontColor(Azul).FontSize(8.5f).Bold();
+                            g.ConstantItem(18).Height(11).Border(0.8f).BorderColor(Azul).AlignCenter().AlignMiddle().Text(presupuestar && o == "PRESUPUESTAR" ? "X" : "").FontSize(8).Bold();
+                        });
+            }
+
             if (enFila)
-                x.Item().Row(f =>
+                e.Column(x =>
                 {
-                    f.Spacing(30);
-                    foreach (var o in opciones) f.AutoItem().Row(g => Casilla(g, o, presupuestar && o == "PRESUPUESTAR"));
+                    x.Spacing(3);
+                    x.Item().Width(190).Element(Celda).AlignCenter().Element(t => Rotulo(t, "INFORMACIÓN COMERCIAL"));
+                    x.Item().Column(Contenido);
+                    x.Item().Border(0.6f).BorderColor(Azul).Column(f =>
+                    {
+                        for (var i = 0; i < renglones; i++) f.Item().Height(12).BorderBottom(0.4f).BorderColor(Azul);
+                    });
                 });
             else
-                foreach (var o in opciones) x.Item().Row(g => Casilla(g, o, presupuestar && o == "PRESUPUESTAR"));
-            for (var i = 0; i < 2; i++) x.Item().Height(11).BorderBottom(0.4f).BorderColor(Azul);
-        });
+                e.Border(0.8f).BorderColor(Azul).Column(x =>
+                {
+                    x.Item().BorderBottom(0.6f).BorderColor(Azul).PaddingVertical(2).AlignCenter().Element(t => Rotulo(t, "INFORMACIÓN COMERCIAL"));
+                    x.Item().Padding(7).Column(y =>
+                    {
+                        Contenido(y);
+                        for (var i = 0; i < renglones; i++) y.Item().Height(12).BorderBottom(0.4f).BorderColor(Azul);
+                    });
+                });
+        }
 
         void Fechas(IContainer e) => e.Column(x =>
         {
@@ -390,21 +463,27 @@ public static class HojaCabeceraPdf
             {
                 col.Item().Row(r =>
                 {
-                    r.Spacing(8);
-                    r.RelativeItem(4).Element(Fechas);
-                    r.RelativeItem(3).Column(x =>
+                    r.Spacing(10);
+                    r.RelativeItem(8).Column(x =>
                     {
-                        x.Item().Element(t => Rotulo(t, "¿El sticker fue pegado? (Llenado por cliente)"));
-                        x.Item().PaddingTop(3).Row(f =>
+                        x.Spacing(8);
+                        x.Item().Row(f =>
                         {
-                            f.Spacing(14);
-                            f.AutoItem().Row(g => Casilla(g, "Sí", false));
-                            f.AutoItem().Row(g => Casilla(g, "No", false));
+                            f.Spacing(8);
+                            f.RelativeItem(4).Element(Fechas);
+                            f.RelativeItem(4).Column(s =>
+                            {
+                                s.Spacing(3);
+                                s.Item().AlignCenter().Element(t => Rotulo(t, "¿El sticker fue pegado?"));
+                                s.Item().AlignCenter().Text("(Llenado por cliente)").FontSize(7.5f).FontColor(Azul);
+                                s.Item().AlignCenter().Row(g => Casilla(g, "Sí", false));
+                                s.Item().AlignCenter().Row(g => Casilla(g, "No", false));
+                            });
                         });
+                        x.Item().Element(Firmas);
                     });
-                    r.RelativeItem(5).Element(e => Comercial(e, ["CONFORME", "REGULARIZAR", "PRESUPUESTAR"], enFila: false));
+                    r.RelativeItem(4).Element(e => Comercial(e, ["CONFORME", "REGULARIZAR", "PRESUPUESTAR"], enFila: false, renglones: 5));
                 });
-                col.Item().Element(Firmas);
             }
             else
             {
@@ -414,7 +493,7 @@ public static class HojaCabeceraPdf
                     r.RelativeItem(2).Element(Fechas);
                     r.RelativeItem(5).Element(Firmas);
                 });
-                col.Item().Element(e => Comercial(e, ["SIN COSTO", "REGULARIZAR", "PRESUPUESTAR"], enFila: true));
+                col.Item().Element(e => Comercial(e, ["SIN COSTO", "REGULARIZAR", "PRESUPUESTAR"], enFila: true, renglones: 5));
             }
         });
     }
