@@ -215,6 +215,15 @@ public class SsomaOsController(MotorValidacionSsoma motor, OperacionSsomaCasoDeU
         => Responder(await flujo.EnviarClienteAsync(idOs, d, UrlPublica, IdUsuarioActual, ct));
 
     /// <summary>
+    /// #4488: conteos reales desduplicados por bloque (empresa, proyecto, personal) para los contadores del modal
+    /// "Enviar al cliente". Solo lectura.
+    /// </summary>
+    [RequierePermiso("ssoma_os_gestionar")]
+    [HttpGet("os/{idOs:long}/enviar-cliente/preview")]
+    public async Task<IActionResult> PreviewEnviarCliente(long idOs, CancellationToken ct = default)
+        => Responder(await flujo.PreviewEnvioClienteAsync(idOs, IdUsuarioActual, ct));
+
+    /// <summary>
     /// #4488: link nuevo (30 días más) para un envío por link; el anterior deja de servir y se reenvía el correo a los mismos destinatarios.
     /// No cuenta como reenvío (no cambia el estado SSOMA).
     /// </summary>

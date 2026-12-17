@@ -487,6 +487,22 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
     public static string UrlDescarga(string urlBase, string token) => $"{urlBase.TrimEnd('/')}/descargas/ssoma/{token}";
 
     /// <summary>
+    /// #4488: conteos reales desduplicados por bloque (empresa, proyecto, personal) para los contadores del modal
+    /// "Enviar al cliente". Es solo lectura: reutiliza la misma preparación que usa el envío real, sin registrar nada.
+    /// </summary>
+    public async Task<RespuestaDto<PreviewEnvioClienteSsomaDto>> PreviewEnvioClienteAsync(long idOs, long idUsuario, CancellationToken ct = default)
+    {
+        if (idOs <= 0) return new(1, "Orden no encontrada.");
+        var prep = await repositorio.PrepararEnvioClienteAsync(idOs, "[]", idUsuario, ct);
+        if (prep.IdTipoMensaje != 2 || prep.Datos is null) return new(prep.IdTipoMensaje, prep.Mensaje);
+        var docs = prep.Datos.Docs;
+        return new(2, "Éxito.", new PreviewEnvioClienteSsomaDto(
+            Empresa:  docs.Count(x => x.Tipo == "empresa"),
+            Proyecto: docs.Count(x => x.Tipo == "proyecto"),
+            Personal: docs.Count(x => x.Tipo == "personal")));
+    }
+
+    /// <summary>
     /// #4488 (14/12/2026): envía la documentación al cliente con un link de descarga (30 días), nunca con adjuntos, y deja la OS
     /// en enviada_cliente. El link baja un ZIP con TODOS los documentos vigentes de proyecto y personal (sin selección manual).
     /// </summary>
