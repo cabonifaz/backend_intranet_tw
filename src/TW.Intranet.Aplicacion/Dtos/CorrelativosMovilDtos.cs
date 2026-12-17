@@ -31,6 +31,8 @@ public class SolicitarCorrelativoDto
 {
     public int? IdTipoCertificado { get; set; }
     public string? Observacion { get; set; }
+    /// <summary>El tipo escrito a mano; solo se usa cuando el tipo elegido es "Otro" (lo valida el SP).</summary>
+    public string? TipoOtro { get; set; }
 }
 
 public record TicketCreadoDto(long IdTicket, string Numero, string Estado, DateTime? SolicitadoEn, int Notificados);

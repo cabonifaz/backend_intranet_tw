@@ -222,6 +222,54 @@ public class PreInformeMovilPruebas
 /// <summary>La hoja de la cabecera cambia según el trabajo del equipo.</summary>
 public class HojaCabeceraPruebas
 {
+    private static DatosInformeMovilDto DatosDe(string tipoOrden, string? tipoCertificado) =>
+        new(1, "X-1", tipoOrden, null, null, null, false, true, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+            "mantenimiento", null, null, tipoOrden == "OM" ? new DatosCertificadoMovilDto(null, tipoCertificado, null, null, null, null) : null);
+
+    [Theory]
+    [InlineData("OS", null, "INFORME DE MANTENIMIENTO Y AJUSTE")]
+    [InlineData("OM", null, "CERTIFICADO DE CALIBRACIÓN")]
+    [InlineData("OM", "Calibración con pesas", "CERTIFICADO DE CALIBRACIÓN")]
+    [InlineData("OM", "Constancia de verificación", "CONSTANCIA DE VERIFICACIÓN")]
+    [InlineData("OM", "Certificado metrológico", "CERTIFICADO METROLÓGICO")]
+    [InlineData("OM", "Certificado de masa", "CERTIFICADO DE MASA")]
+    [InlineData("OM", "Presión", "CERTIFICADO DE PRESIÓN")]
+    public void Una_OM_sale_como_certificado(string tipoOrden, string? tipoCertificado, string titulo)
+        => Assert.Equal(titulo, HojaCabeceraPdf.Titulo(DatosDe(tipoOrden, tipoCertificado)));
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("Certificado metrológico", "Metrológico")]
+    [InlineData("Certificado de calibración", "Calibración")]
+    [InlineData("Certificado de temperatura", "Temperatura")]
+    [InlineData("Certificado de masa", "Masa")]
+    [InlineData("Certificado de volumen", "Volumen")]
+    [InlineData("Presión", "Otro")]
+    [InlineData("Constancia de verificación", "Otro")]
+    public void La_hoja_marca_el_tipo_de_certificado(string? tipo, string? casilla)
+        => Assert.Equal(casilla, TW.Intranet.Infraestructura.Adaptadores.HojaCertificadoPdf.CasillaTipo(tipo));
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(101, false)]
+    public void El_tipo_escrito_a_mano_tiene_tope(int largo, bool valido)
+        => Assert.Equal(valido, TW.Intranet.Aplicacion.CasosDeUso.ValidacionCorrelativos.ErrorSolicitud(
+            new TW.Intranet.Aplicacion.Dtos.SolicitarCorrelativoDto { IdTipoCertificado = 1, TipoOtro = new string('a', largo) }) is null);
+
+    [Theory]
+    [InlineData(true, "conforme", null, true)]
+    [InlineData(true, "no_conforme", null, false)]
+    [InlineData(true, "conforme", "lectura fuera", false)]
+    [InlineData(false, "conforme", null, null)]
+    [InlineData(true, null, null, null)]
+    public void El_sello_solo_sale_con_los_ensayos_finalizados(bool finalizado, string? resultado, string? errorCritico, bool? esperado)
+    {
+        var c = new CabeceraInformeMovilDto(DatosDe("OM", null), null!, [], true, [], true,
+            new PruebasGeneralesMovilDto(finalizado, errorCritico, [new LecturaGeneralMovilDto(1, 10m, 10m, 0m, 5m, resultado, false)], []), null, null!, null!);
+        Assert.Equal(esperado, TW.Intranet.Infraestructura.Adaptadores.HojaCertificadoPdf.Conforme(c));
+    }
+
     [Theory]
     [InlineData("mantenimiento", "INFORME DE MANTENIMIENTO Y AJUSTE")]
     [InlineData("servicio", "INFORME DE SERVICIO")]

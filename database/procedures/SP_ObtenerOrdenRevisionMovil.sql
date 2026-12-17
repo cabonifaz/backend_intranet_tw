@@ -2,7 +2,8 @@
 -- SP_ObtenerOrdenRevisionMovil  (App Mobile HU-33 — "Todo lo trabajado" en la OS / OM de un informe · solo lectura)
 -- Se pide A PARTIR DE UN INFORME, para usar la misma comprobación de acceso del detalle (rt_bandeja + regla ÁREA + ROL: SP_FijarAlcanceInformesMovil → SP_ArmarBaseInformes).
 -- finalizada = la orden está 'finalizada' o su constancia está cerrada (el mismo criterio del menú). Una orden finalizada solo se ve en la app: se modifica o aprueba en la intranet.
--- Resultados: 1 mensaje · 2 la orden (1 fila) · 3 sus equipos (uno por objetivo, con su informe si ya se generó y si está firmado: SP_ArmarFirmasOsMovil, HU-17).
+-- Resultados: 1 mensaje · 2 la orden (1 fila) · 3 sus equipos (uno por objetivo, con su informe si ya se generó y si está firmado: SP_ArmarFirmasOsMovil, HU-17)
+--   · 4 solo en una OM: el certificado de cada equipo (SP_ArmarBaseCertificadosOm, los mismos datos de la pestaña Certificados de la intranet). En una OS sale vacío.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerOrdenRevisionMovil;
 
@@ -15,6 +16,7 @@ CREATE PROCEDURE SP_ObtenerOrdenRevisionMovil(
 proc: BEGIN
     DECLARE v_tiene  TINYINT DEFAULT 0;
     DECLARE v_id_os  BIGINT DEFAULT NULL;
+    DECLARE v_es_om  TINYINT DEFAULT 0;
     DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
     DECLARE v_inf INT; DECLARE v_comp INT; DECLARE v_firm INT; DECLARE v_resp INT; DECLARE v_ok INT; DECLARE v_listo TINYINT;
 
@@ -25,6 +27,7 @@ proc: BEGIN
         DROP TEMPORARY TABLE IF EXISTS tmp_rt_base;
         DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
         DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+        DROP TEMPORARY TABLE IF EXISTS tmp_cert_eq;
         SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
     END;
 
@@ -53,12 +56,18 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    SELECT IF(os.tipo = 'OM', 1, 0) INTO v_es_om FROM orden_servicio os WHERE os.id_os = v_id_os;
+
     CALL SP_ArmarFirmasOsMovil(v_id_os, NULL, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+
+    IF v_es_om = 1 THEN
+        CALL SP_ArmarBaseCertificadosOm(v_id_os);
+    END IF;
 
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
     -- 2 La orden
-    SELECT os.numero AS numero_os,
+    SELECT os.numero AS numero_os, v_es_om AS es_metrologia,
            IF(os.estado = 'finalizada'
               OR EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = os.id_os AND k.clave_visita = 0 AND k.cerrada_en IS NOT NULL), 1, 0) AS finalizada,
            c.razon_social AS cliente, s.nombre AS sede,
@@ -81,6 +90,27 @@ proc: BEGIN
     JOIN   os_equipo oe ON oe.id = i.id_os_equipo
     LEFT JOIN tabla_maestra ti ON ti.Descripcion = 'TIPO_INTERVENCION_EQUIPO' AND ti.IdEmpresa = 1 AND ti.Num1 = oe.id_tipo_intervencion
     ORDER BY i.n;
+
+    -- 4 Certificados (solo OM)
+    IF v_es_om = 1 THEN
+        SELECT t.id_informe, t.codigo_tw AS codigo_equipo, t.nombre AS equipo, t.serie, t.estado, COALESCE(IF(tc.String2 = 'otro', NULLIF(t.tipo_certificado_otro, ''), NULL), tc.String1) AS tipo_certificado,
+               COALESCE(t.numero_certificado, t.numero_certificado_app) AS numero_certificado, t.nombre_archivo,
+               NULLIF(TRIM(CONCAT(IFNULL(us.nombre, ''), ' ', IFNULL(us.apellido, ''))), '') AS subido_por,
+               DATE_FORMAT(CONVERT_TZ(t.subido_en, '+00:00', '-05:00'), '%Y-%m-%dT%H:%i:%s')             AS emitido_en,
+               DATE_FORMAT(CONVERT_TZ(t.iniciado_utc, '+00:00', '-05:00'), '%Y-%m-%dT%H:%i:%s')          AS inicio_calibracion,
+               DATE_FORMAT(CONVERT_TZ(t.ensayos_finalizado_en, '+00:00', '-05:00'), '%Y-%m-%dT%H:%i:%s') AS fin_calibracion,
+               t.metrologo,
+               DATE_FORMAT(CONVERT_TZ(t.enviado_al_cliente_en, '+00:00', '-05:00'), '%Y-%m-%dT%H:%i:%s') AS enviado_en,
+               IF(t.id_certificado_om IS NULL, 0, 1) AS subido,
+               t.en_calibracion, t.puede_subir
+        FROM   tmp_cert_eq t
+        LEFT JOIN tabla_maestra tc ON tc.Descripcion = 'TIPO_CERTIFICADO_MET' AND tc.IdEmpresa = 1 AND tc.Num1 = t.id_tipo_certificado
+        LEFT JOIN usuario us ON us.id_usuario = t.id_subido_por
+        ORDER BY t.orden, t.id_os_equipo;
+        DROP TEMPORARY TABLE IF EXISTS tmp_cert_eq;
+    ELSE
+        SELECT NULL AS id_informe FROM DUAL WHERE FALSE;
+    END IF;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;

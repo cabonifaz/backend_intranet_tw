@@ -17,7 +17,8 @@ CREATE PROCEDURE SP_SolicitarCorrelativoAnticipadoMovil(
     IN p_id_os        BIGINT,
     IN p_id_os_equipo BIGINT,
     IN p_id_tipo      INT,
-    IN p_observacion  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_observacion  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_tipo_otro    VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
 )
 proc: BEGIN
     DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -34,6 +35,8 @@ proc: BEGIN
     DECLARE v_cert     VARCHAR(50)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_obs      VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_tipo     VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_tipo_cod VARCHAR(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_otro     VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_dup_num  VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_lock     BIGINT DEFAULT NULL;
     DECLARE v_ticket   BIGINT DEFAULT NULL;
@@ -54,11 +57,22 @@ proc: BEGIN
     IF IFNULL(p_id_usuario, 0) <= 0 OR IFNULL(p_id_os, 0) <= 0 OR IFNULL(p_id_os_equipo, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, 'Servicio o equipo no válido.' AS Mensaje; LEAVE proc;
     END IF;
-    SELECT m.String1 INTO v_tipo
+    SELECT m.String1, m.String2 INTO v_tipo, v_tipo_cod
     FROM   tabla_maestra m
     WHERE  m.Descripcion = 'TIPO_CERTIFICADO_MET' AND m.IdEmpresa = 1 AND m.Num1 = p_id_tipo AND m.eliminado_en IS NULL LIMIT 1;
     IF IFNULL(p_id_tipo, 0) <= 0 OR v_tipo IS NULL THEN
         SELECT 1 AS IdTipoMensaje, 'Elige el tipo de certificado.' AS Mensaje; LEAVE proc;
+    END IF;
+    -- "Otro": el técnico escribe el tipo; ese texto es el que se guarda, se avisa y se muestra
+    IF v_tipo_cod = 'otro' THEN
+        SET v_otro = NULLIF(TRIM(IFNULL(p_tipo_otro, '')), '');
+        IF v_otro IS NULL THEN
+            SELECT 1 AS IdTipoMensaje, 'Escribe qué tipo de certificado es.' AS Mensaje; LEAVE proc;
+        END IF;
+        IF CHAR_LENGTH(v_otro) > 100 THEN
+            SELECT 1 AS IdTipoMensaje, 'El tipo de certificado puede tener hasta 100 caracteres.' AS Mensaje; LEAVE proc;
+        END IF;
+        SET v_tipo = v_otro;
     END IF;
     SET v_obs = NULLIF(TRIM(IFNULL(p_observacion, '')), '');
     IF CHAR_LENGTH(v_obs) > 300 THEN
@@ -122,8 +136,8 @@ proc: BEGIN
     END IF;
 
     SET v_ahora = UTC_TIMESTAMP();
-    INSERT INTO ticket_metrologia (numero, id_os, id_equipo, id_tecnico_solicitante, id_tipo_certificado, estado, notas, fecha_solicitud, anticipado, creado_por)
-    VALUES (CONCAT('TMP-', FLOOR(RAND() * 1000000000)), p_id_os, v_id_eq, p_id_usuario, p_id_tipo, 'solicitado', v_obs, v_ahora, 1, p_id_usuario);
+    INSERT INTO ticket_metrologia (numero, id_os, id_equipo, id_tecnico_solicitante, id_tipo_certificado, tipo_certificado_otro, estado, notas, fecha_solicitud, anticipado, creado_por)
+    VALUES (CONCAT('TMP-', FLOOR(RAND() * 1000000000)), p_id_os, v_id_eq, p_id_usuario, p_id_tipo, v_otro, 'solicitado', v_obs, v_ahora, 1, p_id_usuario);
     SET v_ticket = LAST_INSERT_ID();
     SET v_numero = CONCAT('TK-MET-', LPAD(v_ticket, 5, '0'));
     UPDATE ticket_metrologia SET numero = v_numero WHERE id_ticket_met = v_ticket;

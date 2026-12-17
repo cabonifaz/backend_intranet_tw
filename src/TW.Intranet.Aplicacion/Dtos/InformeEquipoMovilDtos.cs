@@ -13,7 +13,12 @@ public record DatosInformeMovilDto(
     string? Propuesta, string? Comercial, string? Tecnico, string? Fecha, string? HoraInicio, string? HoraFin, string? TipoServicio,
     string? ResponsableNombre, string? ResponsableCargo, string? ResponsableTelefono, DateTime? GuardadaEn,
     // Diseño de la hoja del PDF según el trabajo del equipo: "mantenimiento" o "servicio" (lo decide el procedimiento)
-    string Formato = "servicio", string? TrabajoCodigo = null, string? Trabajo = null);
+    string Formato = "servicio", string? TrabajoCodigo = null, string? Trabajo = null,
+    // Solo en una OM, donde la hoja del PDF es el certificado
+    DatosCertificadoMovilDto? Certificado = null);
+
+/// <summary>Lo propio del certificado de un equipo de una OM. Todo puede faltar mientras se calibra.</summary>
+public record DatosCertificadoMovilDto(string? Numero, string? Tipo, decimal? Temperatura, decimal? Humedad, string? Patron, string? Metodo);
 
 /// <summary>Un equipo de la OS en el Seguimiento de Jefatura y si ya tiene cabecera de informe para descargar.</summary>
 public record CabeceraJefaturaMovilDto(

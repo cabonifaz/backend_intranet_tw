@@ -33,10 +33,13 @@ public static partial class ValidacionCorrelativos
         return PatronCorrelativo().IsMatch(t) ? (true, t) : (false, null);
     }
 
+    public const int MaxTipoOtro = 100;
+
     public static string? ErrorSolicitud(SolicitarCorrelativoDto? d)
     {
         if (d?.IdTipoCertificado is null or <= 0) return "Elige el tipo de certificado.";
         if ((d.Observacion?.Trim().Length ?? 0) > MaxObservacion) return $"La observación puede tener hasta {MaxObservacion} caracteres.";
+        if ((d.TipoOtro?.Trim().Length ?? 0) > MaxTipoOtro) return $"El tipo de certificado puede tener hasta {MaxTipoOtro} caracteres.";
         return null;
     }
 }
@@ -59,7 +62,7 @@ public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio rep
         var error = ValidacionCorrelativos.ErrorSolicitud(d);
         if (error is not null) return Task.FromResult(new RespuestaDto<TicketCreadoDto>(1, error));
         var obs = string.IsNullOrWhiteSpace(d!.Observacion) ? null : d.Observacion.Trim();
-        return repositorio.SolicitarAsync(idUsuario, idOs, idOsEquipo, d.IdTipoCertificado!.Value, obs, ct);
+        return repositorio.SolicitarAsync(idUsuario, idOs, idOsEquipo, d.IdTipoCertificado!.Value, obs, string.IsNullOrWhiteSpace(d.TipoOtro) ? null : d.TipoOtro.Trim(), ct);
     }
 
     public Task<RespuestaDto<IReadOnlyList<TicketCorrelativoDto>>> ObtenerTicketsAsync(long idUsuario, string? filtro, long? idOs, CancellationToken ct = default)
@@ -95,7 +98,7 @@ public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio rep
         var error = ValidacionCorrelativos.ErrorSolicitud(d);
         if (error is not null) return Task.FromResult(new RespuestaDto<TicketCreadoDto>(1, error));
         var obs = string.IsNullOrWhiteSpace(d!.Observacion) ? null : d.Observacion.Trim();
-        return repositorio.SolicitarAnticipadoAsync(idUsuario, idOs, idOsEquipo, d.IdTipoCertificado!.Value, obs, ct);
+        return repositorio.SolicitarAnticipadoAsync(idUsuario, idOs, idOsEquipo, d.IdTipoCertificado!.Value, obs, string.IsNullOrWhiteSpace(d.TipoOtro) ? null : d.TipoOtro.Trim(), ct);
     }
 
     /// <summary>La reserva diaria del propio técnico de Metrología (idempotente; quien no es técnico de Metrología no recibe nada).</summary>

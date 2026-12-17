@@ -59,7 +59,7 @@ proc: BEGIN
     FROM   tmp_cert_eq;
 
     SELECT t.id_os_equipo, t.orden AS item, t.codigo_tw AS equipo, t.nombre, t.serie, t.estado, t.situacion,
-           t.id_tipo_certificado, tc.String1 AS tipo_certificado,
+           t.id_tipo_certificado, COALESCE(IF(tc.String2 = 'otro', NULLIF(t.tipo_certificado_otro, ''), NULL), tc.String1) AS tipo_certificado,
            COALESCE(t.numero_certificado, t.numero_certificado_app) AS numero_certificado,
            t.id_certificado_om, t.nombre_archivo,
            NULLIF(TRIM(CONCAT(IFNULL(us.nombre, ''), ' ', IFNULL(us.apellido, ''))), '') AS subido_por,

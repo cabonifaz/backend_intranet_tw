@@ -45,7 +45,7 @@ proc: BEGIN
     SELECT t.id_os_equipo, t.id_equipo, t.codigo_tw AS numero, t.nombre, t.tipo, t.marca, t.modelo, t.serie, t.alcance, t.escala,
            t.puntos_calibracion, t.id_metrologo, t.metrologo, t.estado, t.calibrado, t.en_calibracion,
            t.puede_subir AS puede_subir_certificado, t.motivo_bloqueo,
-           t.numero_certificado_app, t.id_tipo_certificado, tc.String1 AS tipo_certificado,
+           t.numero_certificado_app, t.id_tipo_certificado, COALESCE(IF(tc.String2 = 'otro', NULLIF(t.tipo_certificado_otro, ''), NULL), tc.String1) AS tipo_certificado,
            t.id_certificado_om, t.numero_certificado,
            IF(t.ensayos_finalizado_en IS NULL, NULL,
               IF(t.resultado_global = 'fuera' OR t.error_critico = 1, 'no_conforme', 'conforme')) AS resultado,

@@ -76,7 +76,7 @@ proc: BEGIN
            os.numero AS numero_os,
            COALESCE(NULLIF(TRIM(su.descripcion), ''), ec.clasificacion) AS equipo,
            COALESCE(ec.codigo_cliente, ec.codigo_tw) AS codigo_equipo, pe.capacidad AS capacidad,
-           tc.String1 AS tipo_certificado, t.notas AS observacion,
+           COALESCE(NULLIF(t.tipo_certificado_otro, ''), tc.String1) AS tipo_certificado, t.notas AS observacion,
            (SELECT NULLIF(TRIM(it.patron_ensayo), '') FROM informe_tecnico it
             WHERE it.id_os = t.id_os AND it.id_equipo = t.id_equipo AND it.eliminado_en IS NULL ORDER BY it.id_informe DESC LIMIT 1) AS patron,
            (SELECT IF(it.ensayos_finalizado_en IS NULL, NULL, IF(it.resultado_global = 'fuera' OR it.error_critico_motivo IS NOT NULL, 'No conforme', 'Conforme'))
