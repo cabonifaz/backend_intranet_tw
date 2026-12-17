@@ -100,6 +100,8 @@ BEGIN
                os.id_cliente,
                c.razon_social,
                c.ruc,
+               os.id_sede,
+               sc.nombre                                                          AS nombre_sede,
                COALESCE(os.id_propuesta, e.id_propuesta)                         AS id_propuesta,
                os.id_expediente,
                os.id_requerimiento                                               AS id_req_os,
@@ -108,6 +110,7 @@ BEGIN
                os.creado_en
         FROM orden_servicio os
         LEFT JOIN cliente c            ON c.id_cliente = os.id_cliente
+        LEFT JOIN sede_cliente sc      ON sc.id_sede = os.id_sede
         LEFT JOIN expediente_digital e ON e.id_expediente = os.id_expediente
         WHERE os.eliminado_en IS NULL
           AND (v_comercial = 1 OR os.estado <> 'borrador')
@@ -173,6 +176,7 @@ BEGIN
             END                                                                          AS estado_label,
             t.fecha_emision, t.emitida_registrada,
             t.id_cliente, t.razon_social, t.ruc,
+            t.id_sede, t.nombre_sede,
             t.id_propuesta, t.numero_propuesta, t.version_propuesta,
             t.id_requerimiento, t.numero_requerimiento,
             t.id_expediente,
