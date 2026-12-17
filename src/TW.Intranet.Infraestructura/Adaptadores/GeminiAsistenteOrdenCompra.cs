@@ -218,6 +218,7 @@ public partial class GeminiAsistenteOrdenCompra(HttpClient http, ConfiguracionGe
                 .Where(c => c.Descripcion.Length > 0)
                 .ToList();
             foreach (var c in conceptos) NivelTexto(c);
+            ColapsarParesAdicionalFaltaPorMonto(conceptos);
             var insights = (j["insights"] as JsonArray ?? [])
                 .OfType<JsonObject>()
                 .Take(5)
@@ -283,6 +284,33 @@ public partial class GeminiAsistenteOrdenCompra
         foreach (var ch in s.Normalize(System.Text.NormalizationForm.FormD))
             if (char.IsLetterOrDigit(ch)) sb.Append(char.ToLowerInvariant(ch));
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// #4481 Red de seguridad frente al no-determinismo de Gemini: para el mismo PDF la IA a veces devuelve 1 solo
+    /// concepto con <c>estado=coincide</c> + <c>matchTexto=similar</c> (el flujo correcto) y otras veces desarma ese
+    /// emparejamiento en un par (<c>adicional_en_oc</c>, <c>falta_en_oc</c>) con el mismo monto a cada lado. Este paso
+    /// los colapsa en el concepto coincide + similar esperado cuando los montos cuadran a ±1 céntimo, asumiendo el
+    /// texto del falta_en_oc como <c>descripcionPropuesta</c>. El resto del pipeline (reglas, pool consolidado, SP)
+    /// recibe la respuesta ya normalizada.
+    /// </summary>
+    private static void ColapsarParesAdicionalFaltaPorMonto(List<ConceptoEvaluadoDto> conceptos)
+    {
+        var faltas = conceptos.Where(c => c.Estado == "falta_en_oc" && c.MontoPropuesta is { }).ToList();
+        if (faltas.Count == 0) return;
+        foreach (var ad in conceptos.Where(c => c.Estado == "adicional_en_oc" && c.MontoOc is { }).ToList())
+        {
+            var mo = ad.MontoOc!.Value;
+            var fa = faltas.FirstOrDefault(f => Math.Abs(f.MontoPropuesta!.Value - mo) <= 0.01m);
+            if (fa is null) continue;
+            ad.Estado = "coincide";
+            ad.MatchTexto = "similar";
+            ad.DescripcionPropuesta = fa.Descripcion;
+            ad.MontoPropuesta = fa.MontoPropuesta;
+            ad.MotivoMatch ??= "Mismo monto y descripción equivalente (emparejamiento inferido).";
+            faltas.Remove(fa);
+            conceptos.Remove(fa);
+        }
     }
 }
 
