@@ -69,7 +69,7 @@ proc: BEGIN
            IF(t.ensayos_finalizado_en IS NULL, NULL,
               IF(t.resultado_global = 'fuera' OR t.error_critico = 1, 'no_conforme', 'conforme')) AS resultado,
            it.error_critico_motivo,
-           t.numero_certificado_app, t.id_tipo_certificado, tc.String1 AS tipo_certificado,
+           t.numero_certificado_app, t.id_tipo_certificado, COALESCE(IF(tc.String2 = 'otro', NULLIF(t.tipo_certificado_otro, ''), NULL), tc.String1) AS tipo_certificado,
            t.id_certificado_om, t.numero_certificado, t.nombre_archivo AS archivo_certificado
     FROM   tmp_cert_eq t
     LEFT JOIN informe_tecnico it ON it.id_informe = t.id_informe

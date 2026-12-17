@@ -93,7 +93,7 @@ proc: BEGIN
 
     -- 4 Certificados (solo OM)
     IF v_es_om = 1 THEN
-        SELECT t.id_informe, t.codigo_tw AS codigo_equipo, t.nombre AS equipo, t.serie, t.estado, tc.String1 AS tipo_certificado,
+        SELECT t.id_informe, t.codigo_tw AS codigo_equipo, t.nombre AS equipo, t.serie, t.estado, COALESCE(IF(tc.String2 = 'otro', NULLIF(t.tipo_certificado_otro, ''), NULL), tc.String1) AS tipo_certificado,
                COALESCE(t.numero_certificado, t.numero_certificado_app) AS numero_certificado, t.nombre_archivo,
                NULLIF(TRIM(CONCAT(IFNULL(us.nombre, ''), ' ', IFNULL(us.apellido, ''))), '') AS subido_por,
                DATE_FORMAT(CONVERT_TZ(t.subido_en, '+00:00', '-05:00'), '%Y-%m-%dT%H:%i:%s')             AS emitido_en,

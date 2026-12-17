@@ -133,7 +133,7 @@ proc: BEGIN
            IF(v_trab_cod IN ('CALIBRACION', 'MANTENIMIENTO_PREV'), 'mantenimiento', 'servicio') AS formato,
            v_trab_cod AS trabajo_codigo, LEFT(COALESCE(v_ti_nom, v_concepto, v_ts_nom), 100) AS trabajo,
            NULLIF(TRIM(it.numero_certificado), '') AS cert_numero,
-           IF(v_tipo = 'OM', (SELECT tc.String1 FROM ticket_metrologia tk
+           IF(v_tipo = 'OM', (SELECT COALESCE(NULLIF(tk.tipo_certificado_otro, ''), tc.String1) FROM ticket_metrologia tk
                               JOIN tabla_maestra tc ON tc.Descripcion = 'TIPO_CERTIFICADO_MET' AND tc.IdEmpresa = 1 AND tc.Num1 = tk.id_tipo_certificado
                               WHERE tk.id_os = p_id_os AND tk.id_equipo = v_id_eq AND tk.estado IN ('asignado', 'despachado')
                               ORDER BY tk.id_ticket_met DESC LIMIT 1), NULL) AS cert_tipo,

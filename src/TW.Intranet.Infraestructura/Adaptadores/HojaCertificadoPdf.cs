@@ -21,15 +21,27 @@ public static class HojaCertificadoPdf
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public static string Titulo(DatosInformeMovilDto d) =>
-        d.Certificado?.Tipo?.Contains("verificaci", StringComparison.OrdinalIgnoreCase) == true ? "CONSTANCIA DE VERIFICACIÓN" : "CERTIFICADO DE CALIBRACIÓN";
+    /// <summary>Casillas de la hoja: los tipos del catálogo TIPO_CERTIFICADO_MET, en su orden.</summary>
+    private static readonly string[] Tipos = ["Metrológico", "Calibración", "Temperatura", "Masa", "Volumen"];
 
-    /// <summary>Casilla de tipo de certificado (catálogo TIPO_CERTIFICADO_MET): pesas, calibracion o verificacion; null si todavía no se sabe.</summary>
+    public static string Titulo(DatosInformeMovilDto d)
+    {
+        var tipo = d.Certificado?.Tipo?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(tipo) || tipo.Contains("CALIBRACIÓN CON PESAS")) return "CERTIFICADO DE CALIBRACIÓN";
+        return tipo.StartsWith("CERTIFICADO") || tipo.StartsWith("CONSTANCIA") ? tipo : "CERTIFICADO DE " + tipo;
+    }
+
+    /// <summary>Casilla que se marca: uno de los cinco tipos, "Otro" para lo escrito a mano o los tipos antiguos; null si todavía no se sabe.</summary>
     public static string? CasillaTipo(string? tipo)
     {
-        if (string.IsNullOrWhiteSpace(tipo)) return null;
-        if (tipo.Contains("verificaci", StringComparison.OrdinalIgnoreCase)) return "verificacion";
-        return tipo.Contains("pesa", StringComparison.OrdinalIgnoreCase) ? "pesas" : "calibracion";
+        var t = tipo?.Trim();
+        if (string.IsNullOrEmpty(t)) return null;
+        foreach (var casilla in Tipos)
+        {
+            var nombre = casilla == "Metrológico" ? "Certificado metrológico" : "Certificado de " + casilla;
+            if (string.Equals(t, nombre, StringComparison.OrdinalIgnoreCase)) return casilla;
+        }
+        return "Otro";
     }
 
     private static IEnumerable<LecturaGeneralMovilDto> Lecturas(CabeceraInformeMovilDto c) =>
@@ -105,9 +117,9 @@ public static class HojaCertificadoPdf
             {
                 var tipo = CasillaTipo(d.Certificado?.Tipo);
                 r.AutoItem().AlignMiddle().Text("TIPO DE CERTIFICADO:").FontSize(8).Bold().FontColor(Azul);
-                r.RelativeItem().AlignRight().Element(e => Casilla(e, "Calibración con pesas", tipo == "pesas"));
-                r.RelativeItem().AlignRight().Element(e => Casilla(e, "Certificado de calibración", tipo == "calibracion"));
-                r.RelativeItem().AlignRight().Element(e => Casilla(e, "Constancia de verificación", tipo == "verificacion"));
+                foreach (var casilla in Tipos)
+                    r.RelativeItem().AlignRight().Element(e => Casilla(e, casilla, tipo == casilla));
+                r.RelativeItem().AlignRight().Element(e => Casilla(e, "Otro", tipo == "Otro"));
             });
 
             col.Item().Element(e => Seccion(e, "DATOS DEL EQUIPO"));

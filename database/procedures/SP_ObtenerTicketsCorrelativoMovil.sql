@@ -33,7 +33,7 @@ proc: BEGIN
     SELECT t.id_ticket_met AS id_ticket, t.numero AS numero, t.estado AS estado, IF(t.estado = 'despachado', 1, 0) AS usado,
            t.id_os AS id_os, os.numero AS numero_os, oe.id AS id_os_equipo,
            COALESCE(NULLIF(TRIM(su.descripcion), ''), ec.clasificacion) AS equipo, COALESCE(ec.codigo_cliente, ec.codigo_tw) AS codigo_equipo, ec.num_serie AS num_serie,
-           t.id_tipo_certificado AS id_tipo, tc.String1 AS tipo_certificado, t.notas AS observacion,
+           t.id_tipo_certificado AS id_tipo, COALESCE(NULLIF(t.tipo_certificado_otro, ''), tc.String1) AS tipo_certificado, t.notas AS observacion,
            CONVERT_TZ(t.fecha_solicitud, '+00:00', '-05:00') AS solicitado_en,
            TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))) AS solicitante,
            t.correlativo_asignado AS correlativo,

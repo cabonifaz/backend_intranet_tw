@@ -42,6 +42,7 @@ BEGIN
         iniciado_utc           DATETIME NULL,
         recibido_utc           DATETIME NULL,
         id_tipo_ticket         INT NULL,
+        tipo_certificado_otro  VARCHAR(300) NULL,
         id_certificado_om      BIGINT NULL,
         numero_certificado     VARCHAR(20) NULL,
         id_tipo_certificado    INT NULL,
@@ -89,6 +90,12 @@ BEGIN
     SET    t.id_tipo_ticket = (SELECT tk.id_tipo_certificado FROM ticket_metrologia tk
                                WHERE tk.id_os = t.id_os AND tk.id_equipo = t.id_equipo AND tk.estado IN ('asignado', 'despachado')
                                ORDER BY tk.id_ticket_met DESC LIMIT 1);
+
+    -- Lo que escribió el técnico cuando pidió el tipo "Otro"
+    UPDATE tmp_cert_eq t
+    SET    t.tipo_certificado_otro = (SELECT tk.tipo_certificado_otro FROM ticket_metrologia tk
+                                      WHERE tk.id_os = t.id_os AND tk.id_equipo = t.id_equipo AND tk.estado IN ('asignado', 'despachado')
+                                      ORDER BY tk.id_ticket_met DESC LIMIT 1);
 
     -- Recepción en laboratorio
     UPDATE tmp_cert_eq t

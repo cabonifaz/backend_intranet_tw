@@ -63,7 +63,7 @@ proc: BEGIN
     SELECT m.Num1 AS id, m.String1 AS nombre
     FROM   tabla_maestra m
     WHERE  m.Descripcion = 'TIPO_CERTIFICADO_MET' AND m.IdEmpresa = 1 AND m.Num1 IS NOT NULL AND m.eliminado_en IS NULL
-    ORDER BY m.Num1;
+    ORDER BY COALESCE(m.Num2, m.Num1), m.Num1;
 
     SELECT x.id_os_equipo, x.numero, x.nombre, x.marca, x.modelo, x.num_serie, x.codigo_tw, x.codigo_cliente, x.estado,
            IF(v_puede = 1 AND x.motivo IS NULL, 1, 0) AS seleccionable,

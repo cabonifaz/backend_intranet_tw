@@ -49,7 +49,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<SolicitudCorrelativoDto>(2, mensaje, new SolicitudCorrelativoDto(cabecera, tipos, asignado, reserva));
             }, ct);
 
-    public Task<RespuestaDto<TicketCreadoDto>> SolicitarAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? observacion, CancellationToken ct) =>
+    public Task<RespuestaDto<TicketCreadoDto>> SolicitarAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? observacion, string? tipoOtro, CancellationToken ct) =>
         EjecutarAsync<TicketCreadoDto>("SP_SolicitarCorrelativoMovil",
             p =>
             {
@@ -58,6 +58,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_os_equipo", idOsEquipo);
                 p.AddWithValue("p_id_tipo",      idTipo);
                 p.AddWithValue("p_observacion",  Valor(observacion));
+                p.AddWithValue("p_tipo_otro",    Valor(tipoOtro));
             },
             async (r, mensaje) =>
             {
@@ -153,7 +154,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<CorrelativoAnticipadoDto>(2, mensaje, new CorrelativoAnticipadoDto(cabecera, tipos, objetivos));
             }, ct);
 
-    public Task<RespuestaDto<TicketCreadoDto>> SolicitarAnticipadoAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? observacion, CancellationToken ct) =>
+    public Task<RespuestaDto<TicketCreadoDto>> SolicitarAnticipadoAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? observacion, string? tipoOtro, CancellationToken ct) =>
         EjecutarAsync<TicketCreadoDto>("SP_SolicitarCorrelativoAnticipadoMovil",
             p =>
             {
@@ -162,6 +163,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_os_equipo", idOsEquipo);
                 p.AddWithValue("p_id_tipo",      idTipo);
                 p.AddWithValue("p_observacion",  Valor(observacion));
+                p.AddWithValue("p_tipo_otro",    Valor(tipoOtro));
             },
             async (r, mensaje) =>
             {

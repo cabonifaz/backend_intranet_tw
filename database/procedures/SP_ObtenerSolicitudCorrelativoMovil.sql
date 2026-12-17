@@ -84,7 +84,7 @@ proc: BEGIN
     SELECT m.Num1 AS id_tipo, m.String1 AS nombre
     FROM   tabla_maestra m
     WHERE  m.Descripcion = 'TIPO_CERTIFICADO_MET' AND m.IdEmpresa = 1 AND m.eliminado_en IS NULL
-    ORDER BY m.Num1;
+    ORDER BY COALESCE(m.Num2, m.Num1), m.Num1;
 
     -- 4 Correlativo asignado y todavía sin usar
     SELECT t.id_ticket_met AS id_ticket, t.numero AS ticket, t.correlativo_asignado AS correlativo,

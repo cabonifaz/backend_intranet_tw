@@ -232,8 +232,30 @@ public class HojaCabeceraPruebas
     [InlineData("OM", null, "CERTIFICADO DE CALIBRACIÓN")]
     [InlineData("OM", "Calibración con pesas", "CERTIFICADO DE CALIBRACIÓN")]
     [InlineData("OM", "Constancia de verificación", "CONSTANCIA DE VERIFICACIÓN")]
+    [InlineData("OM", "Certificado metrológico", "CERTIFICADO METROLÓGICO")]
+    [InlineData("OM", "Certificado de masa", "CERTIFICADO DE MASA")]
+    [InlineData("OM", "Presión", "CERTIFICADO DE PRESIÓN")]
     public void Una_OM_sale_como_certificado(string tipoOrden, string? tipoCertificado, string titulo)
         => Assert.Equal(titulo, HojaCabeceraPdf.Titulo(DatosDe(tipoOrden, tipoCertificado)));
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("Certificado metrológico", "Metrológico")]
+    [InlineData("Certificado de calibración", "Calibración")]
+    [InlineData("Certificado de temperatura", "Temperatura")]
+    [InlineData("Certificado de masa", "Masa")]
+    [InlineData("Certificado de volumen", "Volumen")]
+    [InlineData("Presión", "Otro")]
+    [InlineData("Constancia de verificación", "Otro")]
+    public void La_hoja_marca_el_tipo_de_certificado(string? tipo, string? casilla)
+        => Assert.Equal(casilla, TW.Intranet.Infraestructura.Adaptadores.HojaCertificadoPdf.CasillaTipo(tipo));
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(101, false)]
+    public void El_tipo_escrito_a_mano_tiene_tope(int largo, bool valido)
+        => Assert.Equal(valido, TW.Intranet.Aplicacion.CasosDeUso.ValidacionCorrelativos.ErrorSolicitud(
+            new TW.Intranet.Aplicacion.Dtos.SolicitarCorrelativoDto { IdTipoCertificado = 1, TipoOtro = new string('a', largo) }) is null);
 
     [Theory]
     [InlineData(true, "conforme", null, true)]
