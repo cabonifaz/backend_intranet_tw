@@ -31,6 +31,10 @@ public class ObjetivosMovilController(
         public long    IdSuministro { get; set; }
         public string? Ubicacion   { get; set; }
         public IFormFile? Foto     { get; set; }
+        public long?   IdOsEquipoObjetivo   { get; set; }
+        public string? Capacidad            { get; set; }
+        public string? DivisionEscala       { get; set; }
+        public string? DivisionVerificacion { get; set; }
     }
 
     /// <summary>
@@ -87,7 +91,8 @@ public class ObjetivosMovilController(
     [RequestFormLimits(MultipartBodyLengthLimit = TamanoMaximoPeticion)]
     public async Task<IActionResult> RegistrarNuevo(long idOs, [FromForm] RegistrarEquipoNuevoFormulario f, [FromQuery] long? idProgramacion, CancellationToken ct)
     {
-        var dto = new NuevoEquipoMovilDto(f.NumeroSerie, f.Codigo, f.Marca, f.Modelo, f.IdSuministro, f.Ubicacion);
+        var dto = new NuevoEquipoMovilDto(f.NumeroSerie, f.Codigo, f.Marca, f.Modelo, f.IdSuministro, f.Ubicacion,
+                                          f.IdOsEquipoObjetivo, f.Capacidad, f.DivisionEscala, f.DivisionVerificacion);
         await using var contenido = f.Foto?.OpenReadStream();
         return Responder(await registrarNuevo.EjecutarAsync(IdUsuarioActual, idOs, dto, contenido, f.Foto?.Length ?? 0, ct, idProgramacion));
     }

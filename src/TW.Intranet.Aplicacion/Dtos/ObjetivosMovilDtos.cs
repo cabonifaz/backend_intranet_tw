@@ -83,7 +83,11 @@ public record OpcionesEquipoNuevoMovilDto(List<string> Marcas, List<TipoEquipoNu
 
 /// <summary>Datos del equipo nuevo que registra el técnico (la foto de la placa va aparte, solo cámara).</summary>
 public record NuevoEquipoMovilDto(
-    string? NumeroSerie, string? Codigo, string? Marca, string? Modelo, long IdSuministro, string? Ubicacion);
+    string? NumeroSerie, string? Codigo, string? Marca, string? Modelo, long IdSuministro, string? Ubicacion,
+    /// <summary>Objetivo (os_equipo) al que va dirigido: se pide el reemplazo a Jefatura. Null = se agrega como objetivo nuevo.</summary>
+    long? IdOsEquipoObjetivo = null,
+    /// <summary>Capacidad máxima, división de escala (d) y de verificación (e): número y unidad, p. ej. "30 kg", "5 g".</summary>
+    string? Capacidad = null, string? DivisionEscala = null, string? DivisionVerificacion = null);
 
 /// <summary>
 /// Equipo registrado en campo. CodigoTw es PROVISIONAL (NEW-…): la intranet asigna el definitivo al aprobar el registro.
@@ -91,4 +95,4 @@ public record NuevoEquipoMovilDto(
 /// FotoGuardada = el equipo se creó con la foto enviada (si no, el back la borra).
 /// </summary>
 public record ResultadoEquipoNuevoMovilDto(
-    long IdOsEquipo, long IdEquipo, string CodigoTw, bool YaExistia, bool YaRegistrado, bool FotoGuardada, int Notificados);
+    long IdOsEquipo, long IdEquipo, string CodigoTw, bool YaExistia, bool YaRegistrado, bool FotoGuardada, int Notificados, bool RequiereAprobacion = false);

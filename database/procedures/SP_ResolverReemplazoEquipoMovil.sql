@@ -131,7 +131,8 @@ proc: BEGIN
         FROM   equipo_cliente ec
         WHERE  ec.id_equipo = v_id_nuevo AND ec.SoftDelete = 0
           AND  IF(ec.es_activo = 0 OR ec.estado = 'inactivo' OR ec.estado_operativo = 'evaluacion', 0, 1) = 1
-          AND  IFNULL(ec.estado, '') <> 'borrador';
+          -- un equipo en borrador solo vale si es el equipo nuevo que el técnico registró en esta misma OS
+          AND  (IFNULL(ec.estado, '') <> 'borrador' OR (ec.registrado_en_campo = 1 AND ec.id_os_registro = v_id_os));
         IF v_activo = 0 THEN
             ROLLBACK;
             SELECT 1 AS IdTipoMensaje, CONCAT(IFNULL(v_cod_nuevo, 'El equipo escaneado'), ' ya no está activo: rechaza la solicitud.') AS Mensaje;

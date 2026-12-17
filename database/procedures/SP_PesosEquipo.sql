@@ -1,7 +1,7 @@
 -- ============================================================
 -- SP_PesosEquipo  (App Mobile — apoyo, NO es un endpoint)
 -- Capacidad máxima, división mínima (d) y división de verificación de un equipo del cliente, como texto SIEMPRE en kg. Regla de la capacidad, UNA sola vez:
---   1. Equipo bloqueado para certificación y con alcance propio: manda el del equipo (solo Metrología lo cambia).
+--   1. Equipo con alcance propio y bloqueado para certificación (solo Metrología lo cambia) o registrado en campo (lo escribió el técnico al registrarlo): manda el del equipo.
 --   2. Si no, el campo "Alcance / Capacidad" del suministro enlazado al equipo (suministros.alcance).
 --   3. Si el equipo no tiene suministro, o ese campo está vacío o no tiene un número legible, el "Alcance Máximo" del equipo.
 -- El campo del suministro es texto libre ("5 000 kg", "hasta 30 kg · 0 a 6000 g"): se toma la MAYOR de las cantidades con unidad (mg, g, kg, t);
@@ -23,6 +23,7 @@ BEGIN
     DECLARE v_ver       VARCHAR(40)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_sumin     VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_bloqueado TINYINT DEFAULT 0;
+    DECLARE v_campo     TINYINT DEFAULT 0;
     DECLARE v_token     VARCHAR(60)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_txt       VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_kg        DECIMAL(18,7) DEFAULT NULL;
@@ -31,14 +32,14 @@ BEGIN
 
     SET p_capacidad = NULL, p_d = NULL, p_verif = NULL;
 
-    SELECT NULLIF(TRIM(ec.alcance_maximo), ''), ec.division_minima, ec.division_verif, NULLIF(TRIM(su.alcance), ''), IFNULL(ec.bloqueado_para_servicios, 0)
-    INTO   v_equipo, v_min, v_ver, v_sumin, v_bloqueado
+    SELECT NULLIF(TRIM(ec.alcance_maximo), ''), ec.division_minima, ec.division_verif, NULLIF(TRIM(su.alcance), ''), IFNULL(ec.bloqueado_para_servicios, 0), IFNULL(ec.registrado_en_campo, 0)
+    INTO   v_equipo, v_min, v_ver, v_sumin, v_bloqueado, v_campo
     FROM   equipo_cliente ec
     LEFT JOIN suministros su ON su.id_suministro = ec.id_suministro AND su.eliminado_en IS NULL
     WHERE  ec.id_equipo = p_id_equipo
     LIMIT 1;
 
-    IF v_sumin IS NOT NULL AND NOT (v_bloqueado = 1 AND v_equipo IS NOT NULL) THEN
+    IF v_sumin IS NOT NULL AND NOT ((v_bloqueado = 1 OR v_campo = 1) AND v_equipo IS NOT NULL) THEN
         -- Minúsculas y espacios "duros" (al pegar desde Word o Excel) como espacios normales
         SET v_sumin = TRIM(LOWER(REPLACE(v_sumin, CONVERT(UNHEX('C2A0') USING utf8mb4), ' ')));
         IF REGEXP_LIKE(v_sumin, '^[0-9]+([ .,][0-9]+)*$') THEN

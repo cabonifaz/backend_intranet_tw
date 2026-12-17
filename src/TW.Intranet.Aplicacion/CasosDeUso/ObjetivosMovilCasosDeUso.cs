@@ -116,6 +116,11 @@ public class RegistrarEquipoNuevoMovilCasoDeUso(IObjetivosMovilRepositorio repos
     public const int  MaxCorto = 80;
     public const int  MaxUbicacion = 200;
 
+    /// <summary>Capacidad, d y e: número positivo con punto decimal y su unidad.</summary>
+    private static bool EsPesoValido(string? texto) =>
+        EntradaObjetivosMovil.Limpiar(texto) is not { } t
+        || (t.Length <= 40 && System.Text.RegularExpressions.Regex.IsMatch(t, @"^[0-9]+(\.[0-9]+)? (mg|g|kg|t)$") && t.Any(c => c is >= '1' and <= '9'));
+
     /// <summary>Valida los datos que llegan; null si están bien, o el mensaje para el técnico (los mismos que da el SP).</summary>
     public static string? Validar(NuevoEquipoMovilDto? d)
     {
@@ -128,6 +133,8 @@ public class RegistrarEquipoNuevoMovilCasoDeUso(IObjetivosMovilRepositorio repos
         if (EntradaObjetivosMovil.Limpiar(d.Ubicacion) is not { } ubicacion) return "Ingresa la ubicación del equipo.";
         if (serie.Length > MaxCorto || codigo.Length > MaxCorto || modelo.Length > MaxCorto || ubicacion.Length > MaxUbicacion)
             return $"Algún dato supera el largo permitido (N/S, código y modelo: {MaxCorto}; ubicación: {MaxUbicacion}).";
+        if (!EsPesoValido(d.Capacidad) || !EsPesoValido(d.DivisionEscala) || !EsPesoValido(d.DivisionVerificacion))
+            return "Revisa la capacidad, d y e: cada una es un número con su unidad (mg, g, kg o t).";
         return null;
     }
 
@@ -146,6 +153,9 @@ public class RegistrarEquipoNuevoMovilCasoDeUso(IObjetivosMovilRepositorio repos
             Marca       = EntradaObjetivosMovil.Limpiar(equipo.Marca),
             Modelo      = EntradaObjetivosMovil.Limpiar(equipo.Modelo),
             Ubicacion   = EntradaObjetivosMovil.Limpiar(equipo.Ubicacion),
+            Capacidad            = EntradaObjetivosMovil.Limpiar(equipo.Capacidad),
+            DivisionEscala       = EntradaObjetivosMovil.Limpiar(equipo.DivisionEscala),
+            DivisionVerificacion = EntradaObjetivosMovil.Limpiar(equipo.DivisionVerificacion),
         };
 
         // La foto de la placa es obligatoria: se valida y se guarda ANTES de registrar, y se borra si el SP no la usa
