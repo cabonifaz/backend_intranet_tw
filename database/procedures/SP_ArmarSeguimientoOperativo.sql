@@ -262,13 +262,20 @@ BEGIN
                                                               AND (ABS(b.latitud - p.lat) > 0.0003 OR ABS(b.longitud - p.lon) > 0.0003)), '1000-01-01'));
 
     -- Jornada del técnico (HU-20): estado del Reloj marcador de hoy (la misma tabla de estados de SP_EstadoJornadaMovil) y lo que está haciendo.
-    -- jornada_n = marcaciones de hoy (1 inicio · 2 refrigerio · 3 volvió del refrigerio · 4 salida de planta · 5 fin).
+    -- El estado sale de qué marcaciones hay (refrigerio y salida de planta van en cualquier orden).
+    -- jornada_n = 0 sin marcar · 1 en labores · 2 en refrigerio · 3 volvió del refrigerio · 4 salida de planta · 5 fin.
     UPDATE tmp_sg_tec t
-    SET t.jornada_n = (SELECT COUNT(*) FROM jornada_marcacion j WHERE j.id_usuario = t.id_usuario AND j.fecha = v_hoy),
-        t.jornada_desde = (SELECT MAX(j.marcado_utc) FROM jornada_marcacion j WHERE j.id_usuario = t.id_usuario AND j.fecha = v_hoy);
+    SET t.jornada = (SELECT CASE WHEN COUNT(*) = 0 THEN NULL
+                                 WHEN SUM(j.tipo = 'fin_labores') > 0 THEN 'finalizada'
+                                 WHEN SUM(j.tipo = 'inicio_refrigerio') > 0 AND SUM(j.tipo = 'fin_refrigerio') = 0 THEN 'en_refrigerio'
+                                 WHEN SUM(j.tipo = 'salida_planta') > 0 THEN 'salio_planta'
+                                 ELSE 'en_labores' END
+                     FROM jornada_marcacion j WHERE j.id_usuario = t.id_usuario AND j.fecha = v_hoy);
     UPDATE tmp_sg_tec t
-    SET t.jornada = CASE t.jornada_n WHEN 0 THEN NULL WHEN 1 THEN 'en_labores' WHEN 2 THEN 'en_refrigerio' WHEN 3 THEN 'en_labores'
-                                     WHEN 4 THEN 'salio_planta' ELSE 'finalizada' END;
+    SET t.jornada_n = CASE WHEN t.jornada IS NULL THEN 0 WHEN t.jornada = 'en_refrigerio' THEN 2 WHEN t.jornada = 'salio_planta' THEN 4 WHEN t.jornada = 'finalizada' THEN 5
+                           WHEN EXISTS (SELECT 1 FROM jornada_marcacion j WHERE j.id_usuario = t.id_usuario AND j.fecha = v_hoy AND j.tipo = 'fin_refrigerio') THEN 3 ELSE 1 END,
+        t.jornada_desde = (SELECT MAX(j.marcado_utc) FROM jornada_marcacion j
+                           WHERE j.id_usuario = t.id_usuario AND j.fecha = v_hoy AND (t.jornada <> 'salio_planta' OR j.tipo = 'salida_planta'));
     -- Actividad (texto) y actividad_tono / actividad_color (para diferenciar por colores a simple vista):
     --   trabajo (verde) ejecutando un equipo · planta (turquesa) en planta sin iniciar · ruta (azul) · refrigerio (ámbar) comiendo/descansando (fuera de sus responsabilidades) ·
     --   refrigerio_fin (lima) acaba de volver de comer (menos de 15 min) · salida_planta (morado) · finalizada (gris) · sin_iniciar (gris claro) · demora (naranja) · incidente (rojo)

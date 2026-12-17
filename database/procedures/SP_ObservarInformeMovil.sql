@@ -8,6 +8,7 @@
 --   p_secciones ...... códigos separados por coma, al menos una y sin repetir: registro_fotografico | cabecera | ensayos | firmas
 --   p_instruccion .... "Qué debe corregir": de 10 a 1000 caracteres
 --   p_plazo_horas .... 4 | 24 | 48 | 72 (desde ahora, hora de Lima)
+--   No se observa si la OS / OM ya está finalizada (estado o constancia cerrada): eso se hace desde la intranet.
 --   El informe no puede estar revisado ni tener ya una corrección pendiente (informe bloqueado con FOR UPDATE: dos jefes a la vez, gana el primero).
 -- Efectos (una transacción): informe_correccion pendiente · informe_tecnico.estado = 'observado' · evento 'observado' en el historial (auditoria_evento, categoría revisión, origen móvil)
 --   · notificación al técnico "Informe observado: N°" (prioridad alta; el push sale solo).
@@ -138,6 +139,14 @@ proc: BEGIN
     END IF;
     IF v_estado IN ('revisado', 'aprobado') THEN
         SELECT 1 AS IdTipoMensaje, 'El informe ya fue revisado: no se puede observar.' AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM informe_tecnico itf JOIN orden_servicio osf ON osf.id_os = itf.id_os
+               WHERE itf.id_informe = p_id_informe
+                 AND (osf.estado = 'finalizada'
+                      OR EXISTS (SELECT 1 FROM os_constancia kf WHERE kf.id_os = osf.id_os AND kf.clave_visita = 0 AND kf.cerrada_en IS NOT NULL))) THEN
+        SELECT 1 AS IdTipoMensaje, 'La orden ya está finalizada: se modifica o se aprueba desde la intranet.' AS Mensaje;
         LEAVE proc;
     END IF;
 

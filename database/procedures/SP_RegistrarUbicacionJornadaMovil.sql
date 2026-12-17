@@ -44,7 +44,7 @@ proc: BEGIN
     END IF;
 
     CALL SP_EstadoJornadaMovil(p_id_usuario, DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '-05:00')), v_n, v_estado, v_sig, v_ult);
-    IF v_n < 1 OR v_n > 4 THEN
+    IF v_estado IN ('sin_iniciar', 'finalizada') THEN
         SELECT 1 AS IdTipoMensaje, 'La ubicación solo se registra con la jornada en curso.' AS Mensaje; LEAVE proc;
     END IF;
 

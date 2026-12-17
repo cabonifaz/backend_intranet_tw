@@ -63,6 +63,8 @@ public record ItemBandejaOrdenServicioDto
     public long?     IdCliente              { get; init; }
     public string?   RazonSocial            { get; init; }
     public string?   Ruc                    { get; init; }
+    public long?     IdSede                 { get; init; }
+    public string?   NombreSede             { get; init; }
     public long?     IdPropuesta            { get; init; }
     public string?   NumeroPropuesta        { get; init; }
     public int?      VersionPropuesta       { get; init; }

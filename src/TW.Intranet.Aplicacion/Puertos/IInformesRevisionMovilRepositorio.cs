@@ -9,6 +9,9 @@ public interface IInformesRevisionMovilRepositorio
 
     Task<RespuestaDto<InformeRevisionDetalleDto>> ObtenerDetalleAsync(long idUsuario, long idInforme, CancellationToken ct);
 
+    /// <summary>Todo lo trabajado en la OS / OM del informe, con el mismo alcance que el detalle.</summary>
+    Task<RespuestaDto<OrdenRevisionDto>> ObtenerOrdenAsync(long idUsuario, long idInforme, CancellationToken ct);
+
     Task<RespuestaDto<ArchivoAprobacionMovilDto>> ObtenerArchivoAsync(long idUsuario, long idInforme, long idEvidencia, CancellationToken ct);
 
     /// <summary>Observa el informe: secciones en códigos separados por coma (ya normalizadas).</summary>

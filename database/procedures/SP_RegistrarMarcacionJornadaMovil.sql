@@ -1,7 +1,8 @@
 -- ============================================================
 -- SP_RegistrarMarcacionJornadaMovil  (App Mobile HU-20 — «Reloj marcador»: marcar un paso de la jornada · escritura)
 -- Marca inicio de labores, inicio/fin de refrigerio, salida de planta o fin de labores del técnico del token.
---   · Orden estricto (SP_EstadoJornadaMovil): solo se acepta el paso siguiente; una jornada finalizada no se reabre.
+--   · Primero el «Inicio de labores». Desde ahí, refrigerio (opcional) y salida de planta en cualquier orden; durante el refrigerio solo se puede terminarlo;
+--     «Fin de labores» exige la salida de planta. Una jornada finalizada no se reabre.
 --   · Hora: la del teléfono (p_marcado_utc, UTC) cuando se marcó sin conexión; se valida: no puede ser del futuro (se usa la del servidor), ni de hace más
 --     de 20 h, ni anterior a la marcación previa. Sin hora = la del servidor. El día es el de Lima.
 --   · GPS obligatorio (rango válido, distinto de 0,0, precisión 0 a 5000 m). Lugar = la sede de cliente más cercana a 300 m o menos (si hay).
@@ -54,7 +55,11 @@ proc: BEGIN
     DECLARE v_lugar     VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_id        BIGINT;
     DECLARE v_nombre    VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-    DECLARE v_nom_sig   VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_falta     VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ini       TINYINT DEFAULT 0;
+    DECLARE v_ri        TINYINT DEFAULT 0;
+    DECLARE v_rf        TINYINT DEFAULT 0;
+    DECLARE v_sal       TINYINT DEFAULT 0;
     DECLARE v_id_os     BIGINT DEFAULT NULL;
     DECLARE v_num_os    VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_id_prog   BIGINT DEFAULT NULL;
@@ -104,9 +109,12 @@ proc: BEGIN
 
     -- Reintento de una marcación ya registrada
     CALL SP_EstadoJornadaMovil(p_id_usuario, v_fecha, v_n, v_estado, v_sig, v_ultima);
+    SELECT IFNULL(MAX(j.tipo = 'inicio_labores'), 0), IFNULL(MAX(j.tipo = 'inicio_refrigerio'), 0), IFNULL(MAX(j.tipo = 'fin_refrigerio'), 0), IFNULL(MAX(j.tipo = 'salida_planta'), 0)
+    INTO   v_ini, v_ri, v_rf, v_sal
+    FROM   jornada_marcacion j WHERE j.id_usuario = p_id_usuario AND j.fecha = v_fecha;
     SELECT j.id_marcacion INTO v_existente FROM jornada_marcacion j WHERE j.id_usuario = p_id_usuario AND j.fecha = v_fecha AND j.tipo = p_tipo LIMIT 1;
     -- Salida adicional (otro servicio del día): su repetición se reconoce por la hora marcada
-    IF p_tipo = 'salida_planta' AND v_n >= 4 THEN
+    IF p_tipo = 'salida_planta' AND v_sal = 1 THEN
         SET v_existente = NULL;
         SELECT s.id_salida INTO v_existente FROM jornada_salida s WHERE s.id_usuario = p_id_usuario AND s.fecha = v_fecha AND s.marcado_utc = v_marcado LIMIT 1;
         IF v_existente IS NULL THEN
@@ -120,17 +128,24 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Orden estricto
+    -- Qué se puede marcar ahora
     IF v_sig IS NULL THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, 'Tu jornada de hoy ya finalizó.' AS Mensaje; LEAVE proc;
     END IF;
-    IF p_tipo <> v_sig THEN
-        SET v_nom_sig = CASE v_sig WHEN 'inicio_labores' THEN 'Inicio de labores' WHEN 'inicio_refrigerio' THEN 'Inicio de refrigerio'
-                                   WHEN 'fin_refrigerio' THEN 'Fin de refrigerio' WHEN 'salida_planta' THEN 'Salida de planta' ELSE 'Fin de labores' END;
+    SET v_falta = CASE
+        WHEN p_tipo <> 'inicio_labores' AND v_ini = 0 THEN 'Inicio de labores'
+        WHEN p_tipo = 'fin_refrigerio' AND v_ri = 0 THEN 'Inicio de refrigerio'
+        WHEN p_tipo IN ('salida_planta', 'fin_labores') AND v_ri = 1 AND v_rf = 0 THEN 'Fin de refrigerio'
+        WHEN p_tipo = 'fin_labores' AND v_sig = 'salida_planta' THEN 'Salida de planta'
+        WHEN p_tipo = 'fin_labores' AND v_sal = 0 THEN 'Salida de planta' END;
+    IF v_falta IS NOT NULL THEN
         ROLLBACK;
-        SELECT 1 AS IdTipoMensaje, CONCAT('Primero marca «', v_nom_sig, '».') AS Mensaje;
-        LEAVE proc;
+        SELECT 1 AS IdTipoMensaje, CONCAT('Primero marca «', v_falta, '».') AS Mensaje; LEAVE proc;
+    END IF;
+    IF p_tipo = 'salida_planta' AND v_sal = 1 AND v_sig <> 'salida_planta' THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'Ya marcaste la salida de planta y no tienes otro servicio en ejecución.' AS Mensaje; LEAVE proc;
     END IF;
     IF v_ultima IS NOT NULL AND v_marcado < v_ultima THEN SET v_marcado = v_ultima; END IF;
 
@@ -195,7 +210,7 @@ proc: BEGIN
     ORDER BY x.d
     LIMIT 1;
 
-    IF p_tipo = 'salida_planta' AND v_n >= 4 THEN
+    IF p_tipo = 'salida_planta' AND v_sal = 1 THEN
         SET v_id = NULL;   -- salida adicional: la marcación del día ya existe (índice único); queda registrada en jornada_salida
     ELSE
         INSERT INTO jornada_marcacion (id_usuario, fecha, tipo, marcado_utc, latitud, longitud, precision_m, lugar, puntualidad, minutos_diferencia, sin_conexion)

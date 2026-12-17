@@ -388,6 +388,7 @@ builder.Services.AddScoped<RegistrarSeguimientoJefaturaMovilCasoDeUso>();
 builder.Services.AddScoped<IInformesRevisionMovilRepositorio, InformesRevisionMovilRepositorio>();
 builder.Services.AddScoped<ObtenerInformesRevisionMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerInformeRevisionMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerOrdenRevisionMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoEvidenciaInformeMovilCasoDeUso>();
 builder.Services.AddScoped<ObservarInformeMovilCasoDeUso>();
 builder.Services.AddScoped<AprobarInformeMovilCasoDeUso>();
@@ -430,6 +431,8 @@ builder.Services.AddScoped<ObtenerConstanciaRecepcionOmMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerResumenFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerConstanciaMovilCasoDeUso>();
+builder.Services.AddScoped<ICierreOsMovilRepositorio, CierreOsMovilRepositorio>();
+builder.Services.AddScoped<CierreOsMovilCasoDeUso>();
 builder.Services.AddScoped<CierreServicioMovilCasoDeUso>();
 // Firma del cliente por enlace y QR
 builder.Services.AddScoped<IFirmaEnlaceRepositorio, FirmaEnlaceRepositorio>();

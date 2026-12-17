@@ -48,6 +48,7 @@ proc: BEGIN
                           WHEN 'pausada' THEN 'Pausada' WHEN 'bloqueada' THEN 'Bloqueada' WHEN 'finalizada' THEN 'Finalizada'
                           WHEN 'anulada' THEN 'Anulada' ELSE os.estado END                           AS estado_label,
            os.id_cliente, c.razon_social, c.ruc,
+           os.id_sede, sc.nombre AS nombre_sede,
            COALESCE(NULLIF(sc.direccion_exacta, ''), NULLIF(c.direccion_fiscal, ''), c.domicilio_fiscal) AS direccion_operaciones,
            os.id_contacto, ct.nombres AS contacto, ct.cargo AS cargo_contacto, ct.telefono_movil AS telefono_contacto,
            ct.correo AS correo_contacto,

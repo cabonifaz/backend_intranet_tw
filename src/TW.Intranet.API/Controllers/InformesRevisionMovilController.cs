@@ -16,6 +16,7 @@ namespace TW.Intranet.API.Controllers;
 public class InformesRevisionMovilController(
     ObtenerInformesRevisionMovilCasoDeUso        obtener,
     ObtenerInformeRevisionMovilCasoDeUso         obtenerDetalle,
+    ObtenerOrdenRevisionMovilCasoDeUso           obtenerOrden,
     ObtenerArchivoEvidenciaInformeMovilCasoDeUso obtenerArchivo,
     ObservarInformeMovilCasoDeUso                observar,
     AprobarInformeMovilCasoDeUso                 aprobar,
@@ -33,6 +34,11 @@ public class InformesRevisionMovilController(
     [HttpGet("{idInforme:long}")]
     public async Task<IActionResult> ObtenerDetalle(long idInforme, CancellationToken ct)
         => Responder(await obtenerDetalle.EjecutarAsync(IdUsuarioActual, idInforme, ct));
+
+    /// <summary>Todo lo trabajado en la OS / OM del informe (solo lectura): datos de la orden, cierre y cada equipo con su informe y su firma.</summary>
+    [HttpGet("{idInforme:long}/orden")]
+    public async Task<IActionResult> ObtenerOrden(long idInforme, CancellationToken ct)
+        => Responder(await obtenerOrden.EjecutarAsync(IdUsuarioActual, idInforme, ct));
 
     /// <summary>Archivo de una evidencia del informe (foto o video; con ?cuadro=true, la miniatura del video).</summary>
     [HttpGet("{idInforme:long}/evidencias/{idEvidencia:long}/archivo")]

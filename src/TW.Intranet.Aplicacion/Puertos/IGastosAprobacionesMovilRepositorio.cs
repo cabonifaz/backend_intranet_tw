@@ -19,5 +19,6 @@ public interface IGastosAprobacionesMovilRepositorio
     Task<RespuestaDto<bool>> ResolverEvidenciaAsync(long idUsuario, long idEvidencia, bool aprobar, string? comentario, CancellationToken ct);
     Task<RespuestaDto<bool>> ResolverEnsayoAsync(long idUsuario, long idInforme, bool aprobar, string? comentario, CancellationToken ct);
     Task<RespuestaDto<bool>> ResolverReemplazoAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct);
+    Task<RespuestaDto<bool>> ResolverCierreAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct);
     Task<RespuestaDto<RevisarGastoResultadoDto>> RevisarGastoAsync(long idUsuario, long idGasto, string accion, string? comentario, CancellationToken ct);
 }

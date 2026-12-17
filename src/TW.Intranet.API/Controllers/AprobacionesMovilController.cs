@@ -79,6 +79,17 @@ public class AprobacionesMovilController(
     public async Task<IActionResult> ResolverEnsayo(long id, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct)
         => Responder(await resolverJefe.EjecutarAsync(IdUsuarioActual, "ensayo", id, dto, ct));
 
+    /// <summary>Cierre de una OS / OM con objetivos sin terminar pedido desde campo.</summary>
+    [HttpGet("cierres/{id:long}")]
+    public async Task<IActionResult> ObtenerCierre(long id, CancellationToken ct)
+        => Responder(await obtenerDetalle.EjecutarAsync(IdUsuarioActual, "cierre", id, ct));
+
+    /// <summary>Aprueba o rechaza el cierre: { aprobar, comentario } (comentario obligatorio al rechazar). Al aprobar recién se finaliza la orden.</summary>
+    [HttpPut("cierres/{id:long}")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> ResolverCierre(long id, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct)
+        => Responder(await resolverJefe.EjecutarAsync(IdUsuarioActual, "cierre", id, dto, ct));
+
     /// <summary>Reemplazo de equipo pedido desde campo: el equipo actual del objetivo y el escaneado por el técnico.</summary>
     [HttpGet("reemplazos/{id:long}")]
     public async Task<IActionResult> ObtenerReemplazo(long id, CancellationToken ct)
