@@ -271,6 +271,9 @@ public class EnviarClienteSsomaDto
 /// <summary>UrlDescarga: link del correo (null si no hubo documentos) · EnlaceVenceEn: hora de Lima.</summary>
 public record EnvioClienteRegistradoDto(long IdEnvio, string EstadoSsoma, string? UrlDescarga = null, DateTime? EnlaceVenceEn = null, int NDocumentos = 0);
 
+/// <summary>#4488: conteos reales desduplicados por bloque, para los contadores del modal "Enviar al cliente".</summary>
+public record PreviewEnvioClienteSsomaDto(int Empresa, int Proyecto, int Personal);
+
 /// <summary>Datos que devuelve la preparación del envío (uso interno del back para armar el correo).</summary>
 public record PreparacionEnvioSsomaDto(string? Numero, string? Tipo, string? RazonSocial, string? Usuario, string? CorreoUsuario,
                                        IReadOnlyList<DocAdjuntoEnvioSsomaDto> Docs);
