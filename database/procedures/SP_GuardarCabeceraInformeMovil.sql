@@ -246,9 +246,7 @@ proc: BEGIN
         SET v_err = 'Revisa "Quién atiende en planta": nombre hasta 150 caracteres, cargo hasta 100 y teléfono hasta 30.';
     ELSEIF v_h_det = 1 AND (JSON_TYPE(JSON_EXTRACT(p_json, '$.detalle')) <> 'OBJECT' OR CHAR_LENGTH(JSON_EXTRACT(p_json, '$.detalle')) > 4000) THEN
         SET v_err = 'Los datos de Detalle Serv. no son válidos.';
-    ELSEIF v_h_det = 1 AND v_d_tipo IS NOT NULL
-           AND NOT EXISTS (SELECT 1 FROM tabla_maestra m WHERE m.Descripcion = 'CLASIFICACION_EQUIPO' AND m.IdEmpresa = 1 AND m.String2 = v_d_tipo) THEN
-        SET v_err = 'El tipo de equipo no es válido.';
+    -- El tipo de equipo del Detalle Serv. es un complemento: se acepta cualquiera (hasta 60 caracteres, lo valida la API), no solo los del catálogo.
     ELSEIF v_h_det = 1 AND (v_n_celdas > 12
            OR (v_n_celdas > 0 AND (SELECT COUNT(*) FROM JSON_TABLE(p_json, '$.detalle.celdas[*]' COLUMNS (v DECIMAL(14,4) PATH '$' NULL ON EMPTY NULL ON ERROR)) c
                                    WHERE c.v IS NULL OR ABS(c.v) > 100000) > 0)) THEN
