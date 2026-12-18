@@ -78,17 +78,19 @@ proc: BEGIN
     CALL SP_ArmarBaseProgramacion(NULL, NULL);
 
     -- Filas con todos los filtros salvo el sub-estado (sirve para la lista y para los contadores por sub-estado).
-    -- pendiente_parcial: OS programada (y confirmada) que aún tiene equipos sin programar; con el parámetro activo también
-    -- aparece aquí para volver a programarla.
+    -- Tab Pendientes = sub-estados accionables por Operaciones: pendiente_preasignacion y pendiente_programar (fix 17-dic).
+    -- Los demás viven en sus bandejas propias: pendiente_ssoma / observada_programacion (SSOMA), pendiente_conf_cliente (tab
+    -- "Por confirmar cliente"), pendiente_reprogramacion (tab Programados). pendiente_conf_cliente solo entra cuando ese tab
+    -- la pide (v_sub = 'pendiente_conf_cliente').
+    -- pendiente_parcial: ya no se usa; una OS con equipos pendientes y programación esperando confirmación se ve en su tab
+    -- "Por confirmar cliente". Si el cliente confirma y aún quedan equipos, la columna equipos_pendientes_programar se ve en
+    -- la bandeja de Programados, no acá.
     CREATE TEMPORARY TABLE tmp_prog_conteo AS
     SELECT b.*,
-           IF(v_parcial = 1 AND b.estado IN ('programada', 'reprogramada')
-              AND b.equipos_pendientes_programar > 0 AND b.n_programaciones > 0, 1, 0) AS pendiente_parcial
+           0 AS pendiente_parcial
     FROM tmp_prog_base b
-    WHERE (b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
-                       'pendiente_reprogramacion', 'pendiente_ssoma')
-           OR (v_parcial = 1 AND b.estado IN ('programada', 'reprogramada')
-               AND b.equipos_pendientes_programar > 0 AND b.n_programaciones > 0))
+    WHERE (b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar')
+           OR (b.sub_estado = 'pendiente_conf_cliente' AND v_sub = 'pendiente_conf_cliente'))
       AND (v_tipo IN ('', 'TODOS') OR b.tipo = v_tipo)
       AND (IFNULL(p_id_cliente, 0) = 0 OR b.id_cliente = p_id_cliente)
       AND (IFNULL(p_id_area, 0)    = 0 OR b.id_area    = p_id_area)
@@ -175,19 +177,19 @@ proc: BEGIN
     -- 3. Total
     SELECT COUNT(*) AS total FROM tmp_prog_lista;
 
-    -- 4. Clientes con pendientes (filtro)
+    -- 4. Clientes con pendientes (filtro). Tab Pendientes = pre-asignar + programar; conf_cliente solo cuando es su tab.
     SELECT DISTINCT b.id_cliente AS id, b.razon_social AS nombre, b.ruc AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
-                       'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE (b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar')
+           OR (b.sub_estado = 'pendiente_conf_cliente' AND v_sub = 'pendiente_conf_cliente'))
       AND b.id_cliente IS NOT NULL AND b.razon_social IS NOT NULL
     ORDER BY nombre;
 
-    -- 5. Áreas del requerimiento de los servicios pendientes (filtro)
+    -- 5. Áreas del requerimiento de los servicios pendientes (filtro).
     SELECT DISTINCT b.id_area AS id, b.area AS nombre, NULL AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
-                       'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE (b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar')
+           OR (b.sub_estado = 'pendiente_conf_cliente' AND v_sub = 'pendiente_conf_cliente'))
       AND b.id_area IS NOT NULL AND b.area IS NOT NULL
     ORDER BY nombre;
 
@@ -199,16 +201,16 @@ proc: BEGIN
     -- 7. Sedes / plantas de los clientes con pendientes (filtro; el código es el cliente)
     SELECT DISTINCT b.id_sede AS id, b.sede AS nombre, b.razon_social AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
-                       'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE (b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar')
+           OR (b.sub_estado = 'pendiente_conf_cliente' AND v_sub = 'pendiente_conf_cliente'))
       AND b.id_sede IS NOT NULL AND b.sede IS NOT NULL
     ORDER BY nombre;
 
     -- 8. Zonas (región de la sede del cliente) de los servicios pendientes (filtro)
     SELECT DISTINCT NULL AS id, b.zona AS nombre, b.zona AS codigo
     FROM tmp_prog_base b
-    WHERE b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar', 'pendiente_conf_cliente', 'observada_programacion',
-                       'pendiente_reprogramacion', 'pendiente_ssoma')
+    WHERE (b.sub_estado IN ('pendiente_preasignacion', 'pendiente_programar')
+           OR (b.sub_estado = 'pendiente_conf_cliente' AND v_sub = 'pendiente_conf_cliente'))
       AND b.zona IS NOT NULL
     ORDER BY nombre;
 
