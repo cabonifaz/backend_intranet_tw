@@ -12,6 +12,7 @@ public static class EntradaEnsayosMovil
 {
     public const int MaxCargasPesaje = 12;
     public const int MaxCargasExcentricidad = 10;
+    public const int MaxPosiciones = 12;
     public const decimal MaxValor = 100_000_000m;
     public static readonly IReadOnlySet<string> Formas = new HashSet<string> { "rectangular", "circular", "triangular" };
 
@@ -33,7 +34,8 @@ public static class EntradaEnsayosMovil
         static bool IndOk(decimal? i) => i is null || i is >= 0 and <= MaxValor;
         if (pesaje.Any(p => !CargaOk(p.Carga) || !IndOk(p.Indicacion))) return "Revisa el pesaje: cada carga debe ser mayor que 0 y las indicaciones no pueden ser negativas.";
 
-        var max = Posiciones((d.FormaPlato ?? "rectangular").Trim().ToLowerInvariant());
+        if (d.Posiciones is < 1 or > MaxPosiciones) return $"Las posiciones de excentricidad deben estar entre 1 y {MaxPosiciones}.";
+        var max = d.Posiciones ?? Posiciones((d.FormaPlato ?? "rectangular").Trim().ToLowerInvariant());
         if (ecc.Any(c => !CargaOk(c.Carga) || (c.Lecturas?.Count ?? 0) > max || (c.Lecturas ?? []).Any(i => !IndOk(i))))
             return "Revisa la excentricidad: cada carga debe ser mayor que 0, sin indicaciones negativas y con las posiciones del plato.";
 
@@ -51,6 +53,9 @@ public static class EntradaEnsayosMovil
             pesaje = (d.Pesaje ?? []).Select(p => new { carga = N(p.Carga), indicacion = N(p.Indicacion) }),
             excentricidad = (d.Excentricidad ?? []).Select(c => new { carga = N(c.Carga), lecturas = (c.Lecturas ?? []).Select(N) }),
         };
+        // «posiciones» solo viaja cuando el tipo de equipo lleva una por celda; si no, el servidor usa las de la forma del plato
+        if (d.Posiciones is { } posiciones)
+            return JsonSerializer.Serialize(new { cuerpo.pesaje, cuerpo.excentricidad, posiciones }, new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict });
         return JsonSerializer.Serialize(cuerpo, new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict });
     }
 }

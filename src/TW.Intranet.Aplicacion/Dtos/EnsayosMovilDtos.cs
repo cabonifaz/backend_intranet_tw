@@ -62,6 +62,8 @@ public class GuardarEnsayosMovilDto
     public List<CargaExcentricidadEnvioDto>? Excentricidad       { get; set; }
     public string?                          MotivoErrorCritico  { get; set; }
     public bool                             Finalizar           { get; set; }
+    /// <summary>Posiciones de excentricidad por carga cuando el tipo de equipo lleva una por celda (plataforma, camiones). Nulo = las de la forma del plato (5 o 4).</summary>
+    public int?                             Posiciones          { get; set; }
 }
 
 public record ResultadoGuardarEnsayosMovilDto(long IdInforme, int Criticos, bool Finalizado, int Notificados);

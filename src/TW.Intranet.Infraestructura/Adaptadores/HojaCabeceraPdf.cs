@@ -315,8 +315,33 @@ public static class HojaCabeceraPdf
         c.Recomendaciones.Select(r => string.IsNullOrWhiteSpace(r.Descripcion) ? r.Titulo : $"{r.Titulo} — {r.Descripcion}").ToList();
 
     /// <summary>Pesaje y excentricidad como en la hoja. Las lecturas registradas en la app van en la fila "Después".</summary>
+    /// <summary>
+    /// Posiciones de la prueba de excentricidad según el tipo de equipo (informe de mantenimiento): una por celda de carga. Plataforma = 4 y camiones = las celdas que
+    /// tenga; el resto de tipos conservan las 5 de siempre (centro + 4 esquinas). Misma regla que la app (`posicionesPorTipo`).
+    /// </summary>
+    public static int? PosicionesExcentricidad(CabeceraInformeMovilDto c)
+    {
+        if (!EsMantenimiento(c.Datos)) return null;
+        var f = c.Detalle.Formato;
+        var tipo = f?.Tipo switch
+        {
+            "laboratorio" or "sobremesa" or "unicelda" or "plataforma" or "camiones" or "determinadora" or "otros" => f.Tipo,
+            _ => c.Detalle.TipoEquipo switch { "balanza_plataforma_industrial" => "plataforma", "bascula_camionera" => "camiones", _ => "otros" },
+        };
+        return tipo switch
+        {
+            "plataforma" => 4,
+            "camiones" => Math.Clamp(f?.CantidadCeldas ?? (c.Detalle.Celdas.Count > 0 ? c.Detalle.Celdas.Count : 4), 1, 12),
+            _ => null,
+        };
+    }
+
     private static void Ensayos(IContainer contenedor, CabeceraInformeMovilDto c, bool enBlanco)
     {
+        var porCelda = PosicionesExcentricidad(c);
+        var posiciones = porCelda ?? 5;
+        // Hasta 6 columnas por fila; si pasan, se reparten en filas parejas
+        var porFila = posiciones <= 6 ? posiciones : (int)Math.Ceiling(posiciones / Math.Ceiling(posiciones / 6.0));
         var pesaje = enBlanco ? [] : c.PruebasGenerales.Pesaje;
         var excentricidad = enBlanco ? [] : c.PruebasGenerales.Excentricidad;
         contenedor.Row(r =>
@@ -348,28 +373,48 @@ public static class HojaCabeceraPdf
                 col.Item().PaddingBottom(2).Row(f =>
                 {
                     f.RelativeItem().AlignMiddle().Element(e => Rotulo(e, "ENSAYO DE EXCENTRICIDAD"));
-                    f.ConstantItem(58).Element(Croquis);
+                    f.ConstantItem(58).Element(e => Croquis(e, porCelda));
                 });
                 for (var g = 0; g < Math.Max(1, excentricidad.Count); g++)
                 {
                     var grupo = g < excentricidad.Count ? excentricidad[g] : null;
                     col.Item().Table(t =>
                     {
-                        t.ColumnsDefinition(cd => { for (var i = 0; i < 5; i++) cd.RelativeColumn(); });
-                        t.Cell().ColumnSpan(5).Element(Celda).Element(e => Rotulo(e, grupo is null ? "c ( )" : $"c ( {Num(grupo.Carga)} )"));
-                        for (var i = 1; i <= 5; i++) t.Cell().Element(Celda).AlignCenter().Element(e => Rotulo(e, i.ToString(Inv)));
-                        for (var i = 1; i <= 5; i++)
-                            t.Cell().Element(Celda).MinHeight(11).AlignCenter().Text(Num(grupo?.Lecturas.FirstOrDefault(l => l.Orden == i)?.Indicacion)).FontSize(8);
+                        t.ColumnsDefinition(cd => { for (var i = 0; i < porFila; i++) cd.RelativeColumn(); });
+                        t.Cell().ColumnSpan((uint)porFila).Element(Celda).Element(e => Rotulo(e, grupo is null ? "c ( )" : $"c ( {Num(grupo.Carga)} )"));
+                        for (var inicio = 1; inicio <= posiciones; inicio += porFila)
+                        {
+                            for (var i = inicio; i < inicio + porFila; i++)
+                                t.Cell().Element(Celda).AlignCenter().Element(e => Rotulo(e, i <= posiciones ? i.ToString(Inv) : ""));
+                            for (var i = inicio; i < inicio + porFila; i++)
+                            {
+                                var posicion = i;
+                                t.Cell().Element(Celda).MinHeight(11).AlignCenter()
+                                    .Text(posicion <= posiciones ? Num(grupo?.Lecturas.FirstOrDefault(l => l.Orden == posicion)?.Indicacion) : "").FontSize(8);
+                            }
+                        }
                     });
                 }
             });
         });
     }
 
-    /// <summary>Dónde va cada posición de carga sobre el plato: 1 al centro y 2-3-4-5 en las esquinas.</summary>
-    private static void Croquis(IContainer contenedor) =>
+    /// <summary>Dónde va cada posición de carga sobre el plato: 1 al centro y 2-3-4-5 en las esquinas; con una posición por celda, en una o dos filas.</summary>
+    private static void Croquis(IContainer contenedor, int? porCelda) =>
         contenedor.Border(0.6f).BorderColor(Azul).PaddingHorizontal(6).PaddingVertical(1).Column(c =>
         {
+            if (porCelda is { } n)
+            {
+                var columnas = n <= 2 ? n : (int)Math.Ceiling(n / 2.0);
+                for (var inicio = 1; inicio <= n; inicio += columnas)
+                    c.Item().Row(f =>
+                    {
+                        for (var i = inicio; i < inicio + columnas && i <= n; i++)
+                            f.RelativeItem().AlignCenter().Text(i.ToString(Inv)).FontSize(7.5f).FontColor(Azul);
+                    });
+                return;
+            }
+
             void Fila(string izquierda, string centro, string derecha) => c.Item().Row(f =>
             {
                 f.RelativeItem().Text(izquierda).FontSize(7.5f).FontColor(Azul);

@@ -6,7 +6,8 @@
 --   - p_json = {"pesaje":[{"carga":10000,"indicacion":10005}], "excentricidad":[{"carga":26000,"lecturas":[26000,26004,null,…]}]}. Se puede guardar
 --     incompleto (borrador); cada guardado REEMPLAZA las lecturas del técnico de ese informe.
 --   - La indicación I admite decimales solo si la división de verificación e los tiene.
---   - Excentricidad: posiciones por forma del plato (rectangular y circular 5, triangular 4); la lectura 1 es el centro.
+--   - Excentricidad: posiciones por forma del plato (rectangular y circular 5, triangular 4); la lectura 1 es el centro. Plataforma y camiones llevan una posición por celda de
+--     carga: la app manda «posiciones» (1 a 12) dentro del JSON y manda sobre la regla de la forma.
 --   - Error crítico = una lectura fuera del EMP. Se puede guardar igual (borrador); para FINALIZAR hay que corregirlo o aceptarlo con un motivo (3 a 300
 --     caracteres, "Guardar de todas formas"): el motivo se guarda, el ensayo queda marcado con error en el informe y se avisa al encargado del área.
 --   - p_finalizar = 1 exige pesaje y excentricidad completos (todas las posiciones de cada carga) y marca la etapa como finalizada; guardar de nuevo
@@ -45,6 +46,7 @@ proc: BEGIN
     DECLARE v_motivo   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_motivo_ant VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_pos_req  INT;
+    DECLARE v_pos_json INT DEFAULT 0;
     DECLARE v_n        INT DEFAULT 0;
     DECLARE v_i        INT DEFAULT 0;
     DECLARE v_fila     BIGINT;
@@ -86,6 +88,14 @@ proc: BEGIN
     SET v_pos_req = IF(v_forma = 'triangular', 4, 5);
     IF p_json IS NULL OR NOT JSON_VALID(p_json) OR CHAR_LENGTH(p_json) > 30000 THEN
         SELECT 1 AS IdTipoMensaje, 'Las lecturas enviadas no son válidas.' AS Mensaje; LEAVE proc;
+    END IF;
+    -- Una posición por celda (plataforma, camiones): "posiciones" dentro del JSON manda sobre la regla de la forma del plato
+    IF JSON_EXTRACT(p_json, '$.posiciones') IS NOT NULL AND JSON_TYPE(JSON_EXTRACT(p_json, '$.posiciones')) <> 'NULL' THEN
+        SET v_pos_json = IFNULL(CAST(JSON_UNQUOTE(JSON_EXTRACT(p_json, '$.posiciones')) AS SIGNED), 0);
+        IF v_pos_json < 1 OR v_pos_json > 12 THEN
+            SELECT 1 AS IdTipoMensaje, 'Las posiciones de excentricidad deben estar entre 1 y 12.' AS Mensaje; LEAVE proc;
+        END IF;
+        SET v_pos_req = v_pos_json;
     END IF;
     SET v_motivo = NULLIF(TRIM(IFNULL(p_motivo, '')), '');
     IF v_motivo IS NOT NULL AND (CHAR_LENGTH(v_motivo) < 3 OR CHAR_LENGTH(v_motivo) > 300) THEN

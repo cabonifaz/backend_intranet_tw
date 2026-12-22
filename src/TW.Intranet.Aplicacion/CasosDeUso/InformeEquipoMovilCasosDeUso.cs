@@ -40,6 +40,7 @@ public static class EntradaInformeEquipoMovil
             if ((de.Celdas?.Count ?? 0) > MaxCeldas || (de.Celdas ?? []).Any(c => Math.Abs(c) > 100_000m)) return "Las celdas (mV) deben ser números, hasta 12 celdas.";
             if (de.SumatoriaHasta is < 0 or > MaxValor || de.ComparacionHasta is < 0 or > MaxValor) return "Las pruebas por sumatoria y por comparación deben ser valores positivos.";
             if ((de.Checks?.Count ?? 0) > 40 || (de.Checks ?? []).Any(c => Largo(c) is 0 or > 40)) return "El checklist no es válido.";
+            if (de.Formato?.CantidadCeldas is < 1 or > MaxCeldas) return "La cantidad de celdas debe estar entre 1 y 12.";
             if (de.Formato is { } f &&
                 (new[] { f.Tipo, f.FormaPlato, f.TipoCeldas, f.TipoBalanza, f.SistemaLimitacion, f.MontacargasHasta, f.CargaRodanteHasta, f.PernosFaltantes }.Any(t => Largo(t) > 30)
                  || Largo(f.AccesoriosFaltantes) > 500))
