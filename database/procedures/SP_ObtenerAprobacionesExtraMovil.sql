@@ -150,6 +150,27 @@ proc: BEGIN
         LEFT JOIN area_servicio_rq asr  ON asr.id_area_rq = rq.id_area
         WHERE s.eliminado_en IS NULL AND s.estado = 'pendiente'
           AND (v_general = 1 OR asr.area_usuario IS NULL OR asr.area_usuario = v_area_jefe);
+
+        -- Reprogramación de los objetivos pendientes de una visita (migración 161): el técnico está esperando, siempre urgentes
+        INSERT INTO tmp_apx
+        SELECT 'reprogramacion', s.id_solicitud,
+               'Reprogramar lo pendiente',
+               os.numero,
+               NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), ''),
+               COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social),
+               LEFT(CONCAT(s.pendientes, ' de ', s.objetivos, ' objetivo(s) para el ', DATE_FORMAT(s.fecha_propuesta, '%d/%m/%Y'), ' · motivo: ', s.motivo), 500),
+               s.fecha_propuesta, TIME_FORMAT(s.hora_inicio, '%H:%i'),
+               1,
+               s.solicitado_en
+        FROM reprogramacion_os_solicitud s
+        JOIN orden_servicio os ON os.id_os = s.id_os AND os.eliminado_en IS NULL AND os.estado NOT IN ('anulada', 'finalizada')
+        LEFT JOIN cliente cl            ON cl.id_cliente = os.id_cliente
+        LEFT JOIN usuario t             ON t.id_usuario = s.id_tecnico
+        LEFT JOIN expediente_digital ed ON ed.id_expediente = os.id_expediente
+        LEFT JOIN requerimiento rq      ON rq.id_requerimiento = ed.id_requerimiento
+        LEFT JOIN area_servicio_rq asr  ON asr.id_area_rq = rq.id_area
+        WHERE s.eliminado_en IS NULL AND s.estado = 'pendiente'
+          AND (v_general = 1 OR asr.area_usuario IS NULL OR asr.area_usuario = v_area_jefe);
     END IF;
 
     -- Gastos pendientes: solo quien revisa gastos

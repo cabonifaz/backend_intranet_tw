@@ -23,6 +23,8 @@ public class NotificacionesController(
     MarcarNotificacionesLeidasCasoDeUso      marcarLeidas,
     ArchivarNotificacionCasoDeUso            archivar,
     ObtenerFiltrosNotificacionesCasoDeUso    filtros,
+    ObtenerAprobacionNotificacionCasoDeUso   aprobacion,
+    ResolverAprobacionNotificacionCasoDeUso  resolverAprobacion,
     ILogger<NotificacionesController>        logger) : ControllerBase
 {
     private long IdUsuarioActual =>
@@ -81,6 +83,20 @@ public class NotificacionesController(
     [HttpPost("marcar-leidas")]
     public async Task<IActionResult> MarcarLeidas([FromBody] MarcarNotificacionesLeidasDto? datos, CancellationToken ct = default)
         => Responder(await marcarLeidas.EjecutarAsync(datos, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// Notificación de tipo <c>aprobacion_pendiente</c> que dejó la app móvil (reprogramación de pendientes o cierre de orden): la solicitud que espera una decisión y si ESTE usuario
+    /// puede resolverla (<c>puedeResolver</c>: solo entonces se muestran Aprobar / Rechazar).
+    /// </summary>
+    [HttpGet("{idNotificacion:long}/aprobacion")]
+    public async Task<IActionResult> Aprobacion(long idNotificacion, CancellationToken ct = default)
+        => Responder(await aprobacion.EjecutarAsync(IdUsuarioActual, idNotificacion, ct));
+
+    /// <summary>Aprueba o rechaza desde la notificación: { aprobar, comentario } (comentario obligatorio al rechazar, hasta 500). Mismas reglas y avisos que en la app móvil.</summary>
+    [HttpPut("{idNotificacion:long}/aprobacion")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> ResolverAprobacion(long idNotificacion, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct = default)
+        => Responder(await resolverAprobacion.EjecutarAsync(IdUsuarioActual, idNotificacion, dto, ct));
 
     /// <summary>HU-90 "Archivar" (solo si está leída).</summary>
     [HttpPost("{idNotificacion:long}/archivar")]

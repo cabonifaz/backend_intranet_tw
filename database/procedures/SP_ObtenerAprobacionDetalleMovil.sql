@@ -48,7 +48,7 @@ proc: BEGIN
     END;
 
     SET v_tipo = LOWER(TRIM(IFNULL(p_tipo, '')));
-    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto', 'reemplazo', 'cierre') OR IFNULL(p_id, 0) <= 0 THEN
+    IF v_tipo NOT IN ('evidencia', 'ensayo', 'gasto', 'reemplazo', 'cierre', 'reprogramacion') OR IFNULL(p_id, 0) <= 0 THEN
         SELECT 1 AS IdTipoMensaje, v_noexiste AS Mensaje;
         LEAVE proc;
     END IF;
@@ -65,6 +65,8 @@ proc: BEGIN
         SELECT MAX(id_os) INTO v_id_os FROM reemplazo_equipo_os WHERE id_solicitud = p_id AND eliminado_en IS NULL;
     ELSEIF v_tipo = 'cierre' THEN
         SELECT MAX(id_os) INTO v_id_os FROM cierre_os_solicitud WHERE id_solicitud = p_id AND eliminado_en IS NULL;
+    ELSEIF v_tipo = 'reprogramacion' THEN
+        SELECT MAX(id_os) INTO v_id_os FROM reprogramacion_os_solicitud WHERE id_solicitud = p_id AND eliminado_en IS NULL;
     ELSE
         SELECT MAX(id_os) INTO v_id_os FROM gasto_viatico WHERE id_gasto = p_id AND tipo = 'gasto_solicitado' AND eliminado_en IS NULL;
     END IF;
@@ -248,6 +250,47 @@ proc: BEGIN
                CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
                CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
         FROM cierre_os_solicitud s
+        JOIN orden_servicio os      ON os.id_os = s.id_os
+        LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
+        LEFT JOIN sede_cliente sc   ON sc.id_sede = os.id_sede
+        LEFT JOIN usuario t         ON t.id_usuario = s.id_tecnico
+        LEFT JOIN usuario j         ON j.id_usuario = s.id_jefe
+        WHERE s.id_solicitud = p_id;
+
+        SELECT CAST(NULL AS SIGNED) AS id_viatico_linea FROM DUAL WHERE 1 = 0;
+
+        SELECT CAST(NULL AS SIGNED) AS orden FROM DUAL WHERE 1 = 0;
+
+    ELSEIF v_tipo = 'reprogramacion' THEN
+        SELECT 'reprogramacion' AS tipo, s.id_solicitud AS id,
+               'Reprogramar los objetivos pendientes de la visita' AS titulo,
+               s.estado,
+               os.id_os, os.numero AS numero_os, COALESCE(NULLIF(cl.nombre_comercial, ''), cl.razon_social) AS cliente, sc.nombre AS sede,
+               NULLIF(TRIM(CONCAT(IFNULL(t.nombre, ''), ' ', IFNULL(t.apellido, ''))), '') AS tecnico,
+               s.fecha_propuesta AS fecha_ejecucion, TIME_FORMAT(s.hora_inicio, '%H:%i') AS hora_inicio,
+               s.solicitado_en AS solicitada_en,
+               s.motivo,
+               CONCAT(s.pendientes, ' de ', s.objetivos, ' objetivo(s) de la visita quedan sin hacer · nueva fecha propuesta: ', DATE_FORMAT(s.fecha_propuesta, '%d/%m/%Y'), ' de ', TIME_FORMAT(s.hora_inicio, '%H:%i'), ' a ', TIME_FORMAT(s.hora_fin, '%H:%i'), ' (misma orden).') AS detalle,
+               s.comentario,
+               NULLIF(TRIM(CONCAT(IFNULL(j.nombre, ''), ' ', IFNULL(j.apellido, ''))), '') AS resuelto_por, s.resuelto_en,
+               IF(s.estado = 'pendiente', 1, 0) AS puede_resolver,
+               CAST(NULL AS CHAR(20)) AS codigo_evidencia, CAST(NULL AS CHAR(300)) AS motivo_rechazo_ia, CAST(NULL AS SIGNED) AS es_video,
+               CAST(NULL AS CHAR(30)) AS equipo, CAST(NULL AS SIGNED) AS n_criticas,
+               CAST(NULL AS CHAR(20)) AS codigo, CAST(NULL AS CHAR(10)) AS origen, CAST(NULL AS CHAR(100)) AS concepto,
+               CAST(NULL AS DECIMAL(12,2)) AS monto, CAST(NULL AS DATE) AS fecha_gasto,
+               IF(s.estado = 'pendiente',
+                  LEFT(CONCAT_WS(' ',
+                       (SELECT CONCAT('Quedan sin hacer: ', GROUP_CONCAT(COALESCE(NULLIF(ec.codigo_cliente, ''), ec.codigo_tw) ORDER BY oe.id SEPARATOR ', '), '.')
+                        FROM   os_equipo oe
+                        JOIN   programacion_equipo pe ON pe.id_equipo = oe.id_equipo AND pe.id_programacion = s.id_programacion AND pe.eliminado_en IS NULL
+                        JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo
+                        WHERE  oe.id_os = s.id_os AND oe.eliminado_en IS NULL
+                          AND  NOT EXISTS (SELECT 1 FROM informe_tecnico it WHERE it.id_os = oe.id_os AND it.id_equipo = oe.id_equipo AND it.generado_en IS NOT NULL AND it.eliminado_en IS NULL)),
+                       'Si apruebas, esos objetivos salen de la visita de hoy (conservan lo avanzado) para que Programación agende la nueva visita en la misma orden; el técnico podrá cerrar la visita de hoy.'), 1000),
+                  NULL) AS descripcion,
+               CAST(NULL AS CHAR(300)) AS motivo_sin_foto, CAST(NULL AS DECIMAL(12,2)) AS monto_ia, CAST(NULL AS SIGNED) AS coincide_ia,
+               CAST(NULL AS CHAR(5)) AS hora_gasto, CAST(NULL AS CHAR(20)) AS codigo_programacion
+        FROM reprogramacion_os_solicitud s
         JOIN orden_servicio os      ON os.id_os = s.id_os
         LEFT JOIN cliente cl        ON cl.id_cliente = os.id_cliente
         LEFT JOIN sede_cliente sc   ON sc.id_sede = os.id_sede

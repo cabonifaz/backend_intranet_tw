@@ -90,6 +90,17 @@ public class AprobacionesMovilController(
     public async Task<IActionResult> ResolverCierre(long id, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct)
         => Responder(await resolverJefe.EjecutarAsync(IdUsuarioActual, "cierre", id, dto, ct));
 
+    /// <summary>Reprogramación de los objetivos pendientes de una visita (misma OS / OM) pedida desde campo.</summary>
+    [HttpGet("reprogramaciones/{id:long}")]
+    public async Task<IActionResult> ObtenerReprogramacion(long id, CancellationToken ct)
+        => Responder(await obtenerDetalle.EjecutarAsync(IdUsuarioActual, "reprogramacion", id, ct));
+
+    /// <summary>Aprueba o rechaza la reprogramación: { aprobar, comentario } (comentario obligatorio al rechazar). Al aprobar los objetivos pendientes salen de la visita y quedan por programar en la misma orden.</summary>
+    [HttpPut("reprogramaciones/{id:long}")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> ResolverReprogramacion(long id, [FromBody] ResolverAutorizacionSalidaDto? dto, CancellationToken ct)
+        => Responder(await resolverJefe.EjecutarAsync(IdUsuarioActual, "reprogramacion", id, dto, ct));
+
     /// <summary>Reemplazo de equipo pedido desde campo: el equipo actual del objetivo y el escaneado por el técnico.</summary>
     [HttpGet("reemplazos/{id:long}")]
     public async Task<IActionResult> ObtenerReemplazo(long id, CancellationToken ct)

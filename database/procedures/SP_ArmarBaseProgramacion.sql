@@ -24,7 +24,8 @@
 --   pendiente_preasignacion   (flujo 14/12/2026) emitida que todavía no está en SSOMA: Operaciones debe pre-asignar técnicos y
 --                             fecha tentativa (paso 1). Incluye las que SSOMA devolvió (motivo_devolucion_ssoma).
 --                             Va antes de pendiente_ssoma.
---   pendiente_programar       OS/OM emitida que todavía no tiene programación y que SSOMA deja programar
+--   pendiente_programar       OS/OM emitida que todavía no tiene programación y que SSOMA deja programar. También una OS/OM con una reprogramación de
+--                             pendientes aprobada desde la app (reprogramacion_pendiente = 1: equipos sin visita en la misma orden)
 --   observada_programacion    (flujo 14/12/2026) programada, el cliente observó la fecha (pidió reprogramar) y aún no se corrige
 --   pendiente_conf_cliente    programada internamente, falta la confirmación del cliente
 --   (programación parcial: equipos_pendientes_programar > 0 con n_programaciones > 0 = "Pendiente parcial"; no es un
@@ -229,6 +230,11 @@ BEGIN
                WHEN t.id_reprogramacion_pendiente IS NOT NULL
                     AND t.estado IN ('programada', 'reprogramada')
                     AND t.confirmacion_cliente = 0                               THEN 'pendiente_reprogramacion'
+               -- Reprogramación de pendientes aprobada por Jefatura (app móvil): los equipos que salieron de la visita esperan una nueva visita de la MISMA OS
+               WHEN t.equipos_pendientes_programar > 0 AND t.estado <> 'finalizada'
+                    AND EXISTS (SELECT 1 FROM reprogramacion_os_solicitud rp
+                                WHERE rp.id_os = t.id_os AND rp.estado = 'aprobada' AND rp.eliminado_en IS NULL)
+                                                                                 THEN 'pendiente_programar'
                -- Flujo 14/12/2026: emitida que no está en SSOMA = falta la pre-asignación de Operaciones (paso 1)
                WHEN t.estado = 'emitida' AND t.estado_ssoma_os IS NULL           THEN 'pendiente_preasignacion'
                WHEN t.ssoma_motivo IS NOT NULL                                   THEN 'pendiente_ssoma'
@@ -241,7 +247,10 @@ BEGIN
                WHEN t.estado = 'finalizada'                                      THEN 'finalizado'
                ELSE 'en_curso'
            END                                                                   AS sub_estado,
-           0                                                                     AS en_conflicto
+           0                                                                     AS en_conflicto,
+           IF(t.equipos_pendientes_programar > 0 AND t.estado <> 'finalizada'
+                    AND EXISTS (SELECT 1 FROM reprogramacion_os_solicitud rp
+                                WHERE rp.id_os = t.id_os AND rp.estado = 'aprobada' AND rp.eliminado_en IS NULL), 1, 0)                                          AS reprogramacion_pendiente
     FROM tmp_prog_raw t;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_prog_raw;

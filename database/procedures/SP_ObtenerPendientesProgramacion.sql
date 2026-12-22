@@ -15,6 +15,9 @@
 --   prog_aprobar_reprogramacion), solicitar reprogramación (HU-38, prog_gestionar sin ser jefe), cancelar (anulación de la
 --   OS/OM ya existente: os_anular y estado emitida, programada o reprogramada) y ver detalle (os_bandeja u os_bandeja_operaciones).
 --   p_zona: región de la sede del cliente (texto exacto de las opciones del resultado 8)
+-- Reprogramación de pendientes (app móvil, migración 161): una OS/OM con equipos que salieron de su visita por una reprogramación aprobada por Jefatura entra como
+--   pendiente_programar (reprogramacion_pendiente = 1; fecha y horario = los propuestos por el técnico; equipos_por_programar = los equipos sin visita). Sin PROGRAMACION_PARCIAL
+--   no se puede programar desde acá (puede_programar = 0): la OS ya tiene su programación activa.
 -- Resultados: 1 mensaje, 2 filas, 3 total, 4 clientes, 5 áreas, 6 técnicos, 7 sedes, 8 zonas (4 a 8 son opciones de filtro),
 --   9 cantidad por sub-estado con los demás filtros aplicados.
 DROP PROCEDURE IF EXISTS SP_ObtenerPendientesProgramacion;
@@ -141,10 +144,10 @@ proc: BEGIN
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
         t.id_tipo_servicio, t.tipo_servicio, t.ssoma_motivo, t.estado_ssoma_os AS estado_ssoma,
         t.id_programacion, t.codigo_programacion,
-        t.fecha_ejecucion,
-        TIME_FORMAT(t.hora_inicio, '%H:%i')                                           AS hora_inicio,
-        TIME_FORMAT(t.hora_fin, '%H:%i')                                              AS hora_fin,
-        t.horas,
+        IF(rp.id_solicitud IS NULL, t.fecha_ejecucion, rp.fecha_propuesta)           AS fecha_ejecucion,
+        TIME_FORMAT(IF(rp.id_solicitud IS NULL, t.hora_inicio, rp.hora_inicio), '%H:%i') AS hora_inicio,
+        TIME_FORMAT(IF(rp.id_solicitud IS NULL, t.hora_fin, rp.hora_fin), '%H:%i')    AS hora_fin,
+        IF(rp.id_solicitud IS NULL, t.horas, ROUND(TIME_TO_SEC(TIMEDIFF(rp.hora_fin, rp.hora_inicio)) / 3600, 2)) AS horas,
         t.fecha_programada_desde, t.fecha_programada_hasta,
         t.confirmacion_cliente, t.fecha_confirmacion_cliente,
         t.en_conflicto,
@@ -158,7 +161,8 @@ proc: BEGIN
              ELSE 'depositado'
         END                                                                           AS viatico_estado,
         -- Acciones según sub-estado y rol
-        (v_gestionar = 1 AND (t.sub_estado = 'pendiente_programar' OR t.pendiente_parcial = 1)) AS puede_programar,
+        -- Una OS con reprogramación de pendientes aprobada solo se programa desde acá con PROGRAMACION_PARCIAL = 1 (sin eso la OS ya tiene su programación activa)
+        (v_gestionar = 1 AND ((t.sub_estado = 'pendiente_programar' AND (t.reprogramacion_pendiente = 0 OR v_parcial = 1)) OR t.pendiente_parcial = 1)) AS puede_programar,
         (v_gestionar = 1 AND t.sub_estado = 'pendiente_preasignacion')                AS puede_preasignar,
         (v_aprobar = 1 AND t.estado IN ('programada', 'reprogramada')
          AND t.id_reprogramacion_pendiente IS NULL)                                   AS puede_reprogramar,
@@ -166,8 +170,24 @@ proc: BEGIN
          AND t.id_reprogramacion_pendiente IS NULL)                                   AS puede_solicitar_reprogramacion,
         (v_aprobar = 1 AND t.id_reprogramacion_pendiente IS NOT NULL)                 AS puede_resolver_reprogramacion,
         (v_anular = 1 AND t.estado IN ('emitida', 'programada', 'reprogramada'))      AS puede_cancelar,
-        (v_detalle = 1)                                                               AS puede_ver_detalle
+        (v_detalle = 1)                                                               AS puede_ver_detalle,
+        -- Reprogramación de pendientes pedida por el técnico en campo y aprobada por Jefatura (app móvil): la fecha y el horario de arriba son los PROPUESTOS por el técnico
+        t.reprogramacion_pendiente,
+        rp.motivo                                                                     AS reprogramacion_motivo,
+        IF(t.reprogramacion_pendiente = 1,
+           (SELECT GROUP_CONCAT(COALESCE(NULLIF(ec.codigo_cliente, ''), ec.codigo_tw) ORDER BY oe.id SEPARATOR ', ')
+            FROM   os_equipo oe
+            JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo
+            WHERE  oe.id_os = t.id_os AND oe.eliminado_en IS NULL
+              AND  NOT EXISTS (SELECT 1 FROM programacion_equipo pe
+                               JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = t.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+                               WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)),
+           NULL)                                                                      AS equipos_por_programar
     FROM tmp_prog_lista t
+    LEFT JOIN reprogramacion_os_solicitud rp
+           ON rp.id_solicitud = (SELECT MAX(x.id_solicitud) FROM reprogramacion_os_solicitud x
+                                 WHERE x.id_os = t.id_os AND x.estado = 'aprobada' AND x.eliminado_en IS NULL)
+          AND t.reprogramacion_pendiente = 1
     ORDER BY FIELD(t.sub_estado, 'pendiente_reprogramacion', 'observada_programacion', 'pendiente_preasignacion',
                    'pendiente_ssoma', 'pendiente_programar', 'pendiente_conf_cliente'),
              COALESCE(t.fecha_ejecucion, t.fecha_programada_desde, DATE(t.fecha_emision)),

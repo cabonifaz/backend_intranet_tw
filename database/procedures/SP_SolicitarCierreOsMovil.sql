@@ -90,11 +90,12 @@ proc: BEGIN
         SELECT u.id_usuario FROM usuario u
         WHERE  u.eliminado_en IS NULL AND u.estado = 'activo' AND u.rol_sistema IN ('administrador', 'admin');
     END IF;
-    INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+    -- Para el Centro de Notificaciones de la intranet: tipo «aprobación pendiente» y la clave que permite aprobar desde la notificación (SP_ResolverAprobacionNotificacion)
+    INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por, modulo_origen, tipo_origen, prioridad_origen, clave_alerta)
     SELECT a.id_usuario, 5,
            CONCAT('Cierre de orden por aprobar: ', v_num),
            LEFT(CONCAT(v_tecnico, ' pide cerrar ', v_num, ' con ', v_sin, ' de ', v_inf, ' objetivo(s) sin terminar. Motivo: ', v_motivo), 3000),
-           'orden_servicio', p_id_os, NOW(), p_id_usuario
+           'orden_servicio', p_id_os, NOW(), p_id_usuario, 'control_campo', 'aprobacion_pendiente', 'alta', CONCAT('aprobacion:cierre:', v_sol)
     FROM   tmp_aprobadores a
     WHERE  a.id_usuario <> p_id_usuario;
     SET v_destinos = ROW_COUNT();
