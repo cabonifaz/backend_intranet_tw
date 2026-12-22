@@ -44,7 +44,14 @@ public class EnsayosMovilRepositorio(CadenaConexionBd conexion)
                 if (await r.ReadAsync(ct))
                     encargado = new EncargadoEnsayoMovilDto(EnteroLargo(r, "id_usuario"), Texto(r, "nombre") ?? string.Empty, Texto(r, "cargo"), Texto(r, "telefono"), Texto(r, "area"));
 
-                return new RespuestaDto<EnsayosMovilDto>(2, mensaje, new EnsayosMovilDto(cabecera, pesaje, ecc, encargado));
+                // 6. Carga rodante: el resultado puede no existir si el SP es anterior a la migración 159
+                var rodante = new List<LecturaRodanteMovilDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        rodante.Add(new LecturaRodanteMovilDto(Entero(r, "orden"), DecimalNulo(r, "carga") ?? 0m, DecimalNulo(r, "indicacion"), DecimalNulo(r, "error"),
+                            DecimalNulo(r, "emp"), Texto(r, "resultado")));
+
+                return new RespuestaDto<EnsayosMovilDto>(2, mensaje, new EnsayosMovilDto(cabecera, pesaje, ecc, encargado, rodante));
             }, ct);
 
     public Task<RespuestaDto<ResultadoGuardarEnsayosMovilDto>> GuardarAsync(

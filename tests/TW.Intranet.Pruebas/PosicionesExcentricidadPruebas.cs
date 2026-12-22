@@ -96,4 +96,19 @@ public class PosicionesExcentricidadPruebas
         foreach (var enBlanco in new[] { true, false })
             Assert.NotEmpty(HojaCabeceraPdf.Documento(Hoja("otro", tipo, celdas), "STW10-01", enBlanco));
     }
+
+    [Theory]
+    [InlineData("bascula_camionera", null, true)]
+    [InlineData("otro", "camiones", true)]
+    [InlineData("bascula_camionera", "plataforma", false)]
+    [InlineData("balanza_plataforma_industrial", null, false)]
+    public void Solo_las_balanzas_de_camiones_llevan_la_carga_rodante(string tipoEquipo, string? tipoFormato, bool esperado)
+        => Assert.Equal(esperado, HojaCabeceraPdf.EsCamiones(Hoja(tipoEquipo, tipoFormato, null)));
+
+    [Fact]
+    public void La_hoja_de_camiones_con_carga_rodante_se_genera_y_tambien_en_una_OM()
+    {
+        Assert.NotEmpty(HojaCabeceraPdf.Documento(Hoja("otro", "camiones", 6), "STW10-01", true));
+        Assert.NotEmpty(HojaCabeceraPdf.Documento(Hoja("otro", "camiones", 6, "servicio"), "STW10-01", true));
+    }
 }

@@ -13,6 +13,7 @@ public static class EntradaEnsayosMovil
     public const int MaxCargasPesaje = 12;
     public const int MaxCargasExcentricidad = 10;
     public const int MaxPosiciones = 12;
+    public const int MaxFilasRodante = 3;
     public const decimal MaxValor = 100_000_000m;
     public static readonly IReadOnlySet<string> Formas = new HashSet<string> { "rectangular", "circular", "triangular" };
 
@@ -39,6 +40,9 @@ public static class EntradaEnsayosMovil
         if (ecc.Any(c => !CargaOk(c.Carga) || (c.Lecturas?.Count ?? 0) > max || (c.Lecturas ?? []).Any(i => !IndOk(i))))
             return "Revisa la excentricidad: cada carga debe ser mayor que 0, sin indicaciones negativas y con las posiciones del plato.";
 
+        if ((d.Rodante?.Count ?? 0) > MaxFilasRodante) return $"La carga rodante admite hasta {MaxFilasRodante} filas (inicio, medio y final).";
+        if ((d.Rodante ?? []).Any(r => !CargaOk(r.Carga) || !IndOk(r.Indicacion))) return "Revisa la carga rodante: cada carga debe ser mayor que 0 y la indicación no puede ser negativa.";
+
         var motivo = EntradaObjetivosMovil.Limpiar(d.MotivoErrorCritico);
         if (motivo is not null && (motivo.Length < 3 || motivo.Length > 300)) return "El motivo debe tener entre 3 y 300 caracteres.";
         return null;
@@ -48,14 +52,15 @@ public static class EntradaEnsayosMovil
     public static string ArmarJson(GuardarEnsayosMovilDto d)
     {
         object? N(decimal? v) => v is null ? null : Math.Round(v.Value, 4);
-        var cuerpo = new
+        var cuerpo = new Dictionary<string, object?>
         {
-            pesaje = (d.Pesaje ?? []).Select(p => new { carga = N(p.Carga), indicacion = N(p.Indicacion) }),
-            excentricidad = (d.Excentricidad ?? []).Select(c => new { carga = N(c.Carga), lecturas = (c.Lecturas ?? []).Select(N) }),
+            ["pesaje"] = (d.Pesaje ?? []).Select(p => new { carga = N(p.Carga), indicacion = N(p.Indicacion) }),
+            ["excentricidad"] = (d.Excentricidad ?? []).Select(c => new { carga = N(c.Carga), lecturas = (c.Lecturas ?? []).Select(N) }),
         };
         // «posiciones» solo viaja cuando el tipo de equipo lleva una por celda; si no, el servidor usa las de la forma del plato
-        if (d.Posiciones is { } posiciones)
-            return JsonSerializer.Serialize(new { cuerpo.pesaje, cuerpo.excentricidad, posiciones }, new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict });
+        if (d.Posiciones is { } posiciones) cuerpo["posiciones"] = posiciones;
+        // «rodante» solo viaja cuando la app la envía (camiones); sin la clave el servidor no toca lo guardado
+        if (d.Rodante is { } rodante) cuerpo["rodante"] = rodante.Select(r => new { carga = N(r.Carga), indicacion = N(r.Indicacion) });
         return JsonSerializer.Serialize(cuerpo, new JsonSerializerOptions { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict });
     }
 }

@@ -345,7 +345,9 @@ public static class HojaCabeceraPdf
         var porFila = posiciones <= 6 ? posiciones : (int)Math.Ceiling(posiciones / Math.Ceiling(posiciones / 6.0));
         var pesaje = enBlanco ? [] : c.PruebasGenerales.Pesaje;
         var excentricidad = enBlanco ? [] : c.PruebasGenerales.Excentricidad;
-        contenedor.Row(r =>
+        contenedor.Column(bloque =>
+        {
+        bloque.Item().Row(r =>
         {
             r.Spacing(10);
             r.RelativeItem(11).Column(col =>
@@ -398,7 +400,38 @@ public static class HojaCabeceraPdf
                 }
             });
         });
+        // Balanza de camiones: el ensayo de carga rodante (inicio, medio y final) se llena a mano, como en el formato impreso
+        if (EsCamiones(c)) bloque.Item().PaddingTop(4).Element(CargaRodante);
+        });
     }
+
+    /// <summary>La balanza es de camiones (cualquier tipo de orden): lleva el ensayo de carga rodante. Misma regla que la app.</summary>
+    public static bool EsCamiones(CabeceraInformeMovilDto c) =>
+        c.Detalle.Formato?.Tipo switch
+        {
+            "camiones" => true,
+            "laboratorio" or "sobremesa" or "unicelda" or "plataforma" or "determinadora" or "otros" => false,
+            _ => c.Detalle.TipoEquipo == "bascula_camionera",
+        };
+
+    private static void CargaRodante(IContainer contenedor) =>
+        contenedor.Column(col =>
+        {
+            col.Item().PaddingBottom(1).Element(e => Rotulo(e, "ENSAYO DE CARGA RODANTE"));
+            col.Item().Table(t =>
+            {
+                t.ColumnsDefinition(cd => { cd.ConstantColumn(60); cd.RelativeColumn(); cd.RelativeColumn(); });
+                t.Cell().Element(Celda).Element(e => Rotulo(e, ""));
+                t.Cell().Element(Celda).AlignCenter().Element(e => Rotulo(e, "Carga L (kg)"));
+                t.Cell().Element(Celda).AlignCenter().Element(e => Rotulo(e, "Salida I (kg)"));
+                foreach (var etapa in new[] { "Inicio", "Medio", "Final" })
+                {
+                    t.Cell().Element(Celda).Element(e => Rotulo(e, etapa));
+                    t.Cell().Element(Celda).MinHeight(11).Text("");
+                    t.Cell().Element(Celda).MinHeight(11).Text("");
+                }
+            });
+        });
 
     /// <summary>Dónde va cada posición de carga sobre el plato: 1 al centro y 2-3-4-5 en las esquinas; con una posición por celda, en una o dos filas.</summary>
     private static void Croquis(IContainer contenedor, int? porCelda) =>

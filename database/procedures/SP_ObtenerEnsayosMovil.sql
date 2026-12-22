@@ -5,7 +5,7 @@
 -- llamar. Las reglas de acceso (Hard Stop, equipo iniciado, variables ambientales guardadas) están en SP_ContextoEnsayoMovil.
 --   puede_registrar = el equipo está EN EJECUCIÓN. Sin clase de exactitud o sin e el EMP no se puede evaluar (evaluable = 0).
 --   acepta_error = el técnico guardó "de todas formas" con un motivo (error_critico_motivo).
--- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 pesaje · 4 excentricidad · 5 encargado (0 o 1 fila).
+-- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 pesaje · 4 excentricidad · 5 encargado (0 o 1 fila) · 6 carga rodante (camiones).
 -- Solo lectura.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerEnsayosMovil;
@@ -86,6 +86,12 @@ proc: BEGIN
     -- 5. Encargado del área (a quien llamar)
     SELECT v_id_enc AS id_usuario, v_nom_enc AS nombre, v_car_enc AS cargo, v_tel_enc AS telefono, v_area AS area
     FROM   DUAL WHERE v_nom_enc IS NOT NULL;
+
+    -- 6. Carga rodante (carga L, indicación de salida I, error, EMP y conformidad guardados)
+    SELECT cr.orden, cr.carga, cr.indicacion, cr.error, cr.emp, cr.resultado
+    FROM   informe_carga_rodante cr
+    WHERE  cr.id_informe = v_informe AND cr.eliminado_en IS NULL
+    ORDER BY cr.orden, cr.id_rodante;
 END$$
 
 DELIMITER ;
