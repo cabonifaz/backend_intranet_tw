@@ -47,6 +47,7 @@ proc: BEGIN
     DECLARE v_motivo_ant VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_pos_req  INT;
     DECLARE v_pos_json INT DEFAULT 0;
+    DECLARE v_dec      INT DEFAULT NULL;
     DECLARE v_n        INT DEFAULT 0;
     DECLARE v_i        INT DEFAULT 0;
     DECLARE v_fila     BIGINT;
@@ -159,11 +160,15 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Con e entera la indicación I es un número entero; con e decimal admite decimales
-    IF v_e = TRUNCATE(v_e, 0) AND (SELECT COUNT(*) FROM tmp_ens_filas WHERE ind <> TRUNCATE(ind, 0)) > 0 THEN
+    -- La indicación I admite como máximo los decimales de d y e (la mayor escala de las dos): con e = 0.05 hasta 2, con e entera ninguno
+    SET v_dec = IF(v_e IS NULL AND v_d IS NULL, NULL,
+                   GREATEST(IF(v_e IS NULL, 0, CHAR_LENGTH(SUBSTRING_INDEX(TRIM(TRAILING '0' FROM CAST(v_e AS CHAR)), '.', -1))),
+                     IF(v_d IS NULL, 0, CHAR_LENGTH(SUBSTRING_INDEX(TRIM(TRAILING '0' FROM CAST(v_d AS CHAR)), '.', -1)))));
+    IF v_dec IS NOT NULL AND (SELECT COUNT(*) FROM tmp_ens_filas WHERE ind IS NOT NULL AND ind <> TRUNCATE(ind, v_dec)) > 0 THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
-        SELECT 1 AS IdTipoMensaje, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.' AS Mensaje;
+        SELECT 1 AS IdTipoMensaje, IF(v_dec = 0, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.',
+                      CONCAT('La indicación "I" admite hasta ', v_dec, IF(v_dec = 1, ' decimal', ' decimales'), ' (los que tienen d y e del equipo).')) AS Mensaje;
         LEAVE proc;
     END IF;
 
