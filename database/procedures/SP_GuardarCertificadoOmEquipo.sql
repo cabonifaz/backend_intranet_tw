@@ -1,7 +1,7 @@
 -- ============================================================
 -- SP_GuardarCertificadoOmEquipo  (M17 · HU-101 Subir o reemplazar el certificado de un equipo · validación y escritura)
 -- p_numero_candidato: el nombre del archivo sin extensión (lo extrae la API). Reglas (opción A, estricta, validada con el cliente):
---   · formato CC-####-AAAA;
+--   · el N° es el correlativo que emitió Metrología (formato libre, hasta 20 caracteres);
 --   · el técnico ya cerró los ensayos y guardó el N° de certificado del equipo en la app; el candidato debe ser idéntico;
 --   · el N° no está usado en el certificado de otro equipo.
 -- p_reemplazar = 0 (subir): el equipo no debe tener certificado.
@@ -83,8 +83,8 @@ proc: BEGIN
         SET v_error = 'El equipo ya tiene su certificado subido: usa Reemplazar para subir el archivo corregido.';
     ELSEIF v_reemplazar = 1 AND v_tiene = 0 THEN
         SET v_error = 'El equipo aún no tiene certificado subido: súbelo primero.';
-    ELSEIF v_num NOT REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
-        SET v_error = CONCAT('El nombre del archivo debe ser el N° de certificado con formato CC-####-AAAA (llegó «',
+    ELSEIF v_num = '' OR CHAR_LENGTH(v_num) > 20 THEN
+        SET v_error = CONCAT('El nombre del archivo debe ser el N° de certificado asignado al equipo (llegó «',
                              LEFT(IFNULL(p_numero_candidato, ''), 60), '»).');
     ELSEIF v_fin IS NULL OR v_num_app IS NULL THEN
         SET v_error = 'El técnico aún no cerró los ensayos del equipo en la app móvil.';

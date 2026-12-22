@@ -1,4 +1,4 @@
--- Responsable del correlativo: columna nueva (migración 160), SP_EditarCorrelativoMovil (nuevo) y los SP que muestran al responsable. Idempotente. Ejecutar con Alt+X en DBeaver ANTES de desplegar el backend. No cambia firmas existentes.
+-- Responsable del correlativo y correlativo de formato libre: columna nueva (migración 160), SP_EditarCorrelativoMovil (nuevo) y los SP que muestran al responsable. Idempotente. Ejecutar con Alt+X en DBeaver ANTES de desplegar el backend. No cambia firmas existentes.
 
 -- ============================================================
 -- 160 · Responsable del correlativo
@@ -13,13 +13,12 @@ PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 SELECT 'Migración 160 · columna creada (debe ser 1)' AS verificacion, COUNT(*) AS valor
 FROM   information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_metrologia' AND COLUMN_NAME = 'id_responsable';
 
-
 -- ============================================================
 -- SP_AsignarCorrelativoMovil  (App Mobile HU-34 — "Asignar correlativo" del Jefe de Metrología)
--- El Jefe de Metrología (o supervisor / administrador del área: SP_ResolverJefaturaMovil = metrologia) asigna el correlativo CC-####-AAAA a un ticket solicitado.
+-- El Jefe de Metrología (o supervisor / administrador del área: SP_ResolverJefaturaMovil = metrologia) asigna el correlativo a un ticket solicitado.
 --   p_correlativo NULL / vacío → el siguiente de la secuencia única (SP_SiguienteCorrelativoMovil, consumido dentro de la transacción).
---   p_correlativo dado (editable en la pantalla) → debe ser CC-####-AAAA del AÑO ACTUAL (Lima), de 0001 a 9999 y no estar ya emitido (asignado, reservado o usado);
---     si es mayor que el último emitido, la secuencia salta a ese número (los intermedios quedan sin emitir).
+--   p_correlativo dado (editable en la pantalla) → formato LIBRE (hasta 20 caracteres; la empresa lo genera en otro sistema) y no estar ya emitido (asignado, reservado o usado).
+--     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), de 0001 a 9999, y si es mayor que el último emitido la secuencia salta a ese número.
 --   Orden de bloqueos: ticket → fila del año de la secuencia → correlativo (índices únicos como red de seguridad ante cualquier carrera).
 --   Avisa al técnico ("Correlativo asignado · TK… · BAL-… · Metrología asignó el correlativo CC-…") y deja auditoría (auditoria_evento, ticket_metrologia).
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) id_ticket, numero, estado, correlativo, asignado_en (hora de Lima), asignado_por, tecnico,
@@ -48,6 +47,7 @@ proc: BEGIN
     DECLARE v_tecnico     BIGINT DEFAULT NULL;
     DECLARE v_anio        SMALLINT;
     DECLARE v_anio_in     INT;
+    DECLARE v_estruct     TINYINT DEFAULT 0;
     DECLARE v_num_in      INT;
     DECLARE v_num         INT DEFAULT NULL;
     DECLARE v_cod         VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -82,16 +82,20 @@ proc: BEGIN
     END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
     IF v_cod_in IS NOT NULL THEN
-        IF v_cod_in NOT REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
-            SELECT 1 AS IdTipoMensaje, 'El correlativo debe tener el formato CC-0000-2026.' AS Mensaje; LEAVE proc;
+        IF CHAR_LENGTH(v_cod_in) > 20 THEN
+            SELECT 1 AS IdTipoMensaje, 'El correlativo puede tener hasta 20 caracteres.' AS Mensaje; LEAVE proc;
         END IF;
-        SET v_anio_in = CAST(RIGHT(v_cod_in, 4) AS UNSIGNED);
-        SET v_num_in  = CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED);
-        IF v_anio_in <> YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
-            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo debe ser del año ', YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR), '.') AS Mensaje; LEAVE proc;
-        END IF;
-        IF v_num_in < 1 THEN
-            SELECT 1 AS IdTipoMensaje, 'El número del correlativo debe ser desde 0001.' AS Mensaje; LEAVE proc;
+        -- El formato es libre (la empresa lo genera en otro sistema). Solo el formato CC-####-AAAA sigue la secuencia propia de la app.
+        IF v_cod_in REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
+            SET v_estruct = 1;
+            SET v_anio_in = CAST(RIGHT(v_cod_in, 4) AS UNSIGNED);
+            SET v_num_in  = CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED);
+            IF v_anio_in <> YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
+                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo debe ser del año ', YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR), '.') AS Mensaje; LEAVE proc;
+            END IF;
+            IF v_num_in < 1 THEN
+                SELECT 1 AS IdTipoMensaje, 'El número del correlativo debe ser desde 0001.' AS Mensaje; LEAVE proc;
+            END IF;
         END IF;
     END IF;
 
@@ -119,7 +123,7 @@ proc: BEGIN
             ROLLBACK;
             SELECT 1 AS IdTipoMensaje, 'Se agotaron los correlativos del año.' AS Mensaje; LEAVE proc;
         END IF;
-    ELSE
+    ELSEIF v_estruct = 1 THEN
         SET v_anio = v_anio_in, v_num = v_num_in, v_cod = v_cod_in;
         INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
         SELECT s.ultimo INTO v_ultimo FROM correlativo_secuencia s WHERE s.anio = v_anio FOR UPDATE;
@@ -130,6 +134,14 @@ proc: BEGIN
         IF v_num > v_ultimo THEN
             UPDATE correlativo_secuencia SET ultimo = v_num WHERE anio = v_anio;
         END IF;
+    ELSE
+        -- Formato libre: no toca la secuencia; se guarda con año 0 y un número interno consecutivo (solo para los índices únicos)
+        SET v_cod = v_cod_in, v_anio = 0;
+        IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.codigo = v_cod) THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
+        END IF;
+        SELECT IFNULL(MAX(c.numero), 0) + 1 INTO v_num FROM correlativo_metrologia c WHERE c.anio = 0;
     END IF;
 
     SET v_ahora = UTC_TIMESTAMP();
@@ -170,10 +182,10 @@ DELIMITER ;
 
 -- ============================================================
 -- SP_EditarCorrelativoMovil  (App Mobile HU-34 — corregir el correlativo y el responsable antes de emitir el documento)
--- El Jefe de Metrología (SP_ResolverJefaturaMovil = metrologia) corrige el correlativo CC-####-AAAA y/o el metrólogo responsable de un ticket ya ASIGNADO.
+-- El Jefe de Metrología (SP_ResolverJefaturaMovil = metrologia) corrige el correlativo y/o el metrólogo responsable de un ticket ya ASIGNADO.
 --   Solo mientras el correlativo no se haya usado: ticket en estado «asignado» (no «despachado»), sin informe del equipo con ese N° de certificado y sin certificado subido.
---   p_correlativo NULL / vacío = no se cambia el número. Si viene: formato CC-####-AAAA del AÑO ACTUAL (Lima), desde 0001, no emitido antes (asignado, reservado o usado);
---     si es mayor que el último emitido, la secuencia salta a ese número. El número anterior queda sin emitir.
+--   p_correlativo NULL / vacío = no se cambia el número. Si viene: formato LIBRE (hasta 20 caracteres; la empresa lo genera en otro sistema), no emitido antes (asignado, reservado o usado).
+--     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), desde 0001, y si es mayor que el último emitido la secuencia salta a ese número. El número anterior queda sin emitir.
 --   p_id_responsable NULL = no se cambia. Si viene: usuario activo del área Metrología (técnico, sin jefaturas ni asistentes), el técnico solicitante o quien edita.
 --   Avisa al técnico solicitante y deja auditoría. El responsable es el que sale en los PDF del cliente y en la cabecera del informe.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) id_ticket, numero, estado, correlativo, id_responsable, responsable, tecnico.
@@ -193,6 +205,7 @@ proc: BEGIN
     DECLARE v_sede        VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aut_area    VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aut_general TINYINT DEFAULT 0;
+    DECLARE v_estruct     TINYINT DEFAULT 0;
     DECLARE v_cod_in      VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_estado      VARCHAR(12)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_numero_tk   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -241,14 +254,18 @@ proc: BEGIN
     END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
     IF v_cod_in IS NOT NULL THEN
-        IF v_cod_in NOT REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
-            SELECT 1 AS IdTipoMensaje, 'El correlativo debe tener el formato CC-0000-2026.' AS Mensaje; LEAVE proc;
+        IF CHAR_LENGTH(v_cod_in) > 20 THEN
+            SELECT 1 AS IdTipoMensaje, 'El correlativo puede tener hasta 20 caracteres.' AS Mensaje; LEAVE proc;
         END IF;
-        IF CAST(RIGHT(v_cod_in, 4) AS UNSIGNED) <> YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
-            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo debe ser del año ', YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR), '.') AS Mensaje; LEAVE proc;
-        END IF;
-        IF CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED) < 1 THEN
-            SELECT 1 AS IdTipoMensaje, 'El número del correlativo debe ser desde 0001.' AS Mensaje; LEAVE proc;
+        -- Formato libre (la empresa lo genera en otro sistema). Solo CC-####-AAAA sigue la secuencia propia de la app.
+        IF v_cod_in REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
+            SET v_estruct = 1;
+            IF CAST(RIGHT(v_cod_in, 4) AS UNSIGNED) <> YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
+                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo debe ser del año ', YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR), '.') AS Mensaje; LEAVE proc;
+            END IF;
+            IF CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED) < 1 THEN
+                SELECT 1 AS IdTipoMensaje, 'El número del correlativo debe ser desde 0001.' AS Mensaje; LEAVE proc;
+            END IF;
         END IF;
     END IF;
 
@@ -297,15 +314,26 @@ proc: BEGIN
 
     -- Número
     IF v_cod_in IS NOT NULL AND v_cod_in <> IFNULL(v_corr_ant, '') THEN
-        SET v_anio = CAST(RIGHT(v_cod_in, 4) AS UNSIGNED), v_num = CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED), v_cod = v_cod_in;
-        INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
-        SELECT s.ultimo INTO v_ultimo FROM correlativo_secuencia s WHERE s.anio = v_anio FOR UPDATE;
-        IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.anio = v_anio AND c.numero = v_num AND c.id_correlativo <> IFNULL(v_id_corr, 0)) THEN
-            ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
-        END IF;
-        IF v_num > v_ultimo THEN
-            UPDATE correlativo_secuencia SET ultimo = v_num WHERE anio = v_anio;
+        SET v_cod = v_cod_in;
+        IF v_estruct = 1 THEN
+            SET v_anio = CAST(RIGHT(v_cod_in, 4) AS UNSIGNED), v_num = CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED);
+            INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
+            SELECT s.ultimo INTO v_ultimo FROM correlativo_secuencia s WHERE s.anio = v_anio FOR UPDATE;
+            IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.anio = v_anio AND c.numero = v_num AND c.id_correlativo <> IFNULL(v_id_corr, 0)) THEN
+                ROLLBACK;
+                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
+            END IF;
+            IF v_num > v_ultimo THEN
+                UPDATE correlativo_secuencia SET ultimo = v_num WHERE anio = v_anio;
+            END IF;
+        ELSE
+            -- Formato libre: no toca la secuencia; año 0 y un número interno consecutivo (solo para los índices únicos)
+            SET v_anio = 0;
+            IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.codigo = v_cod AND c.id_correlativo <> IFNULL(v_id_corr, 0)) THEN
+                ROLLBACK;
+                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
+            END IF;
+            SELECT IFNULL(MAX(c.numero), 0) + 1 INTO v_num FROM correlativo_metrologia c WHERE c.anio = 0;
         END IF;
         UPDATE correlativo_metrologia SET anio = v_anio, numero = v_num, codigo = v_cod, modificado_por = p_id_usuario WHERE id_correlativo = v_id_corr;
         SET v_cambia_cod = 1;
@@ -958,3 +986,325 @@ proc: BEGIN
 END$$
 
 DELIMITER ;
+
+
+-- ============================================================
+-- SP_GuardarCertificadoMovil  (App Mobile HU-14 — "Correlativo y certificado" → Guardar; marca el correlativo como USADO)
+-- Guarda el N° de certificado / constancia del equipo en su informe técnico (informe_tecnico.numero_certificado) y marca el correlativo como usado.
+-- Solo se acepta un CORRELATIVO emitido para este técnico (el que emitió Metrología; el formato es libre):
+--   · el que Metrología le ASIGNÓ en un ticket de este equipo (ticket asignado → pasa a despachado = usado, con su hora), o
+--   · uno de SU reserva diaria libre (reservado → usado, "por confirmar" por Metrología).
+--   Cualquier otro (inexistente, de otro técnico, de otro equipo, ya usado) se rechaza. Idempotente: guardar de nuevo el mismo certificado responde éxito; un equipo
+--   que ya tiene otro certificado no se reemplaza.
+--   Contexto (OS suya, Hard Stop, equipo en ejecución, ensayos finalizados) por SP_ContextoCorrelativoMovil. Se bloquea el informe y luego el correlativo.
+--   Con esto la etapa 5 "Correlativo y certificado" del trabajo en el equipo (SP_ObtenerTrabajoEquipoMovil) pasa a conforme. Auditoría: auditoria_evento.
+-- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) numero_certificado, origen (ticket · reserva), ticket.
+-- ============================================================
+DROP PROCEDURE IF EXISTS SP_GuardarCertificadoMovil;
+
+DELIMITER $$
+
+CREATE PROCEDURE SP_GuardarCertificadoMovil(
+    IN p_id_usuario   BIGINT,
+    IN p_id_os        BIGINT,
+    IN p_id_os_equipo BIGINT,
+    IN p_certificado  VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+)
+proc: BEGIN
+    DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_id_eq    BIGINT DEFAULT NULL;
+    DECLARE v_estado   VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_hab      TINYINT DEFAULT 0;
+    DECLARE v_num_os   VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_informe  BIGINT DEFAULT NULL;
+    DECLARE v_final    DATETIME DEFAULT NULL;
+    DECLARE v_cert_ant VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_cert     VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_corr     BIGINT DEFAULT NULL;
+    DECLARE v_c_estado VARCHAR(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_c_ticket BIGINT DEFAULT NULL;
+    DECLARE v_c_tec    BIGINT DEFAULT NULL;
+    DECLARE v_t_equipo BIGINT DEFAULT NULL;
+    DECLARE v_t_tec    BIGINT DEFAULT NULL;
+    DECLARE v_t_estado VARCHAR(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_t_num    VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_origen   VARCHAR(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ahora    DATETIME;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_cc_ctx;
+        SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
+    END;
+
+    IF IFNULL(p_id_usuario, 0) <= 0 OR IFNULL(p_id_os, 0) <= 0 OR IFNULL(p_id_os_equipo, 0) <= 0 THEN
+        SELECT 1 AS IdTipoMensaje, 'Servicio o equipo no válido.' AS Mensaje; LEAVE proc;
+    END IF;
+    SET v_cert = UPPER(TRIM(IFNULL(p_certificado, '')));
+    IF v_cert = '' OR CHAR_LENGTH(v_cert) > 20 THEN
+        SELECT 1 AS IdTipoMensaje, 'El certificado debe ser el correlativo que asignó Metrología (hasta 20 caracteres).' AS Mensaje; LEAVE proc;
+    END IF;
+
+    START TRANSACTION;
+
+    CALL SP_ContextoCorrelativoMovil(p_id_usuario, p_id_os, p_id_os_equipo);
+    SELECT c.mensaje, c.id_equipo, c.estado_equipo, c.habilitado, c.numero_os, c.id_informe, c.ens_final
+    INTO   v_msg, v_id_eq, v_estado, v_hab, v_num_os, v_informe, v_final
+    FROM   tmp_cc_ctx c LIMIT 1;
+    DROP TEMPORARY TABLE IF EXISTS tmp_cc_ctx;
+
+    IF v_msg IS NULL AND (v_hab = 0 OR v_estado <> 'en_ejecucion') THEN
+        SET v_msg = IF(v_estado = 'pausado', 'El equipo está pausado: reanúdalo para guardar el certificado.',
+                       IF(v_estado = 'completado', 'Este equipo ya está completado.', 'El servicio ya no está en curso.'));
+    ELSEIF v_msg IS NULL AND (v_informe IS NULL OR v_final IS NULL) THEN
+        SET v_msg = 'Primero finaliza los ensayos y la calibración del equipo.';
+    END IF;
+    IF v_msg IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, v_msg AS Mensaje; LEAVE proc;
+    END IF;
+
+    SELECT it.numero_certificado INTO v_cert_ant FROM informe_tecnico it WHERE it.id_informe = v_informe FOR UPDATE;
+    IF v_cert_ant IS NOT NULL THEN
+        ROLLBACK;
+        IF v_cert_ant = v_cert THEN
+            SELECT 2 AS IdTipoMensaje, 'El certificado ya estaba guardado.' AS Mensaje;
+            SELECT v_cert AS numero_certificado, NULL AS origen, NULL AS ticket;
+        ELSE
+            SELECT 1 AS IdTipoMensaje, CONCAT('Este equipo ya tiene el certificado ', v_cert_ant, '.') AS Mensaje;
+        END IF;
+        LEAVE proc;
+    END IF;
+
+    SELECT c.id_correlativo, c.estado, c.id_ticket_met, c.id_tecnico INTO v_corr, v_c_estado, v_c_ticket, v_c_tec
+    FROM   correlativo_metrologia c WHERE c.codigo = v_cert AND c.eliminado_en IS NULL FOR UPDATE;
+    IF v_corr IS NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'Ese correlativo no existe. Usa el que te asignó Metrología o uno de tu reserva.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    IF v_c_estado = 'asignado' AND v_c_ticket IS NOT NULL THEN
+        SELECT t.id_equipo, t.id_tecnico_solicitante, t.estado, t.numero INTO v_t_equipo, v_t_tec, v_t_estado, v_t_num
+        FROM   ticket_metrologia t WHERE t.id_ticket_met = v_c_ticket FOR UPDATE;
+        IF v_t_tec <> p_id_usuario OR v_t_equipo <> v_id_eq THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'Ese correlativo se asignó a otro técnico o a otro equipo.' AS Mensaje; LEAVE proc;
+        ELSEIF v_t_estado <> 'asignado' THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'Ese correlativo ya se usó.' AS Mensaje; LEAVE proc;
+        END IF;
+        SET v_origen = 'ticket';
+    ELSEIF v_c_estado = 'reservado' THEN
+        IF v_c_tec <> p_id_usuario THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'Ese correlativo está reservado a otro técnico.' AS Mensaje; LEAVE proc;
+        END IF;
+        SET v_origen = 'reserva';
+    ELSE
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'Ese correlativo ya se usó.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    SET v_ahora = UTC_TIMESTAMP();
+    IF v_origen = 'ticket' THEN
+        UPDATE ticket_metrologia SET estado = 'despachado', usado_en = v_ahora, modificado_por = p_id_usuario WHERE id_ticket_met = v_c_ticket;
+        UPDATE correlativo_metrologia SET id_os = p_id_os, id_equipo = v_id_eq, usado_en = v_ahora, modificado_por = p_id_usuario WHERE id_correlativo = v_corr;
+    ELSE
+        UPDATE correlativo_metrologia SET estado = 'usado', id_os = p_id_os, id_equipo = v_id_eq, usado_en = v_ahora, modificado_por = p_id_usuario WHERE id_correlativo = v_corr;
+    END IF;
+    UPDATE informe_tecnico SET numero_certificado = v_cert, modificado_por = p_id_usuario WHERE id_informe = v_informe;
+
+    INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
+    VALUES ('informe_tecnico', v_informe, 'guardar_certificado', NULL, v_cert,
+            LEFT(CONCAT('Certificado ', v_cert, ' vinculado al equipo de ', v_num_os, IF(v_origen = 'ticket', CONCAT(' (ticket ', v_t_num, ')'), ' (reserva del técnico, por confirmar)')), 900),
+            p_id_usuario, NOW(), JSON_OBJECT('certificado', v_cert, 'origen', v_origen, 'id_correlativo', v_corr, 'id_ticket_met', v_c_ticket));
+
+    COMMIT;
+
+    SELECT 2 AS IdTipoMensaje, 'Certificado guardado: forma parte del informe técnico.' AS Mensaje;
+    SELECT v_cert AS numero_certificado, v_origen AS origen, v_t_num AS ticket;
+END$$
+
+DELIMITER ;
+
+
+-- ============================================================
+-- SP_GuardarCertificadoOmEquipo  (M17 · HU-101 Subir o reemplazar el certificado de un equipo · validación y escritura)
+-- p_numero_candidato: el nombre del archivo sin extensión (lo extrae la API). Reglas (opción A, estricta, validada con el cliente):
+--   · el N° es el correlativo que emitió Metrología (formato libre, hasta 20 caracteres);
+--   · el técnico ya cerró los ensayos y guardó el N° de certificado del equipo en la app; el candidato debe ser idéntico;
+--   · el N° no está usado en el certificado de otro equipo.
+-- p_reemplazar = 0 (subir): el equipo no debe tener certificado.
+-- p_reemplazar = 1 (reemplazar, pedido 18/12/2026): el equipo debe tener certificado. Sin versionado: se actualiza el MISMO
+--   registro (archivo, N°, tipo, subido por/en) y se limpia el envío al cliente (enviado_al_cliente_en/por, enviado_a, id del correo)
+--   para que el Jefe lo reenvíe. La API borra el archivo anterior con ruta_anterior.
+-- p_solo_validar = 1: solo valida (la API lo llama antes de guardar el archivo y para la validación en vivo del front).
+-- p_solo_validar = 0: registra el certificado (el equipo queda Finalizado en M17) y, por si quedó asignado, marca el ticket de
+--   correlativo como despachado. p_id_tipo_certificado: TIPO_CERTIFICADO_MET; sin tipo, el del ticket de correlativo.
+-- Acción emision_certificados_gestionar.
+-- Resultados: 1 mensaje · 2 (solo al guardar) id_certificado_om, id_os_equipo, numero_certificado, id_tipo_certificado,
+--             n_equipos, n_subidos (avance de la OM), reemplazado, ruta_anterior.
+-- ============================================================
+DROP PROCEDURE IF EXISTS SP_GuardarCertificadoOmEquipo;
+
+DELIMITER $$
+
+CREATE PROCEDURE SP_GuardarCertificadoOmEquipo(
+    IN p_id_usuario          BIGINT,
+    IN p_id_om               BIGINT,
+    IN p_id_os_equipo        BIGINT,
+    IN p_id_tipo_certificado INT,
+    IN p_numero_candidato    VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_ruta                VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_nombre_archivo      VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_tipo_contenido      VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_tamano_bytes        BIGINT,
+    IN p_solo_validar        TINYINT,
+    IN p_reemplazar          TINYINT
+)
+proc: BEGIN
+    DECLARE v_id_equipo  BIGINT;
+    DECLARE v_id_informe BIGINT;
+    DECLARE v_num_app    VARCHAR(50)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_fin        DATETIME;
+    DECLARE v_tipo       INT;
+    DECLARE v_num        VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_id         BIGINT;
+    DECLARE v_error      VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_reemplazar TINYINT DEFAULT 0;
+    DECLARE v_tiene      TINYINT DEFAULT 0;
+    DECLARE v_ruta_ant   VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_num_ant    VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        ROLLBACK;
+        SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
+    END;
+
+    IF FN_PermisoAccion(p_id_usuario, 'emision_certificados_gestionar') = 0 THEN
+        SELECT 1 AS IdTipoMensaje, 'No tienes permiso para subir certificados.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    SET v_reemplazar = IF(IFNULL(p_reemplazar, 0) = 1, 1, 0);
+
+    SELECT MAX(oe.id_equipo) INTO v_id_equipo
+    FROM   os_equipo oe
+    JOIN   orden_servicio os ON os.id_os = oe.id_os AND os.tipo = 'OM' AND os.eliminado_en IS NULL AND os.estado NOT IN ('borrador', 'anulada')
+    WHERE  oe.id = p_id_os_equipo AND oe.id_os = p_id_om AND oe.eliminado_en IS NULL;
+    IF v_id_equipo IS NULL THEN
+        SELECT 1 AS IdTipoMensaje, 'El equipo no pertenece a la orden de metrología.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    SELECT MAX(id_informe) INTO v_id_informe
+    FROM   informe_tecnico WHERE id_os = p_id_om AND id_equipo = v_id_equipo AND eliminado_en IS NULL;
+    SELECT NULLIF(TRIM(MAX(numero_certificado)), ''), MAX(ensayos_finalizado_en) INTO v_num_app, v_fin
+    FROM   informe_tecnico WHERE id_informe = IFNULL(v_id_informe, 0);
+
+    SET v_num  = UPPER(TRIM(IFNULL(p_numero_candidato, '')));
+    SET v_tipo = COALESCE(NULLIF(p_id_tipo_certificado, 0),
+                          (SELECT tk.id_tipo_certificado FROM ticket_metrologia tk
+                           WHERE tk.id_os = p_id_om AND tk.id_equipo = v_id_equipo AND tk.estado IN ('asignado', 'despachado')
+                           ORDER BY tk.id_ticket_met DESC LIMIT 1));
+    SET v_tiene = IF(EXISTS (SELECT 1 FROM certificado_om_equipo WHERE id_os_equipo = p_id_os_equipo AND eliminado_en IS NULL), 1, 0);
+
+    IF v_reemplazar = 0 AND v_tiene = 1 THEN
+        SET v_error = 'El equipo ya tiene su certificado subido: usa Reemplazar para subir el archivo corregido.';
+    ELSEIF v_reemplazar = 1 AND v_tiene = 0 THEN
+        SET v_error = 'El equipo aún no tiene certificado subido: súbelo primero.';
+    ELSEIF v_num = '' OR CHAR_LENGTH(v_num) > 20 THEN
+        SET v_error = CONCAT('El nombre del archivo debe ser el N° de certificado asignado al equipo (llegó «',
+                             LEFT(IFNULL(p_numero_candidato, ''), 60), '»).');
+    ELSEIF v_fin IS NULL OR v_num_app IS NULL THEN
+        SET v_error = 'El técnico aún no cerró los ensayos del equipo en la app móvil.';
+    ELSEIF UPPER(v_num_app) <> v_num THEN
+        SET v_error = CONCAT('El N° del archivo (', v_num, ') no coincide con el N° asignado al equipo desde la app móvil (', v_num_app, ').');
+    ELSEIF EXISTS (SELECT 1 FROM certificado_om_equipo WHERE numero_certificado = v_num AND id_os_equipo <> p_id_os_equipo AND eliminado_en IS NULL) THEN
+        SET v_error = CONCAT('El N° ', v_num, ' ya está usado en el certificado de otro equipo.');
+    ELSEIF v_tipo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tabla_maestra WHERE Descripcion = 'TIPO_CERTIFICADO_MET' AND IdEmpresa = 1
+                                                AND Num1 = v_tipo) THEN
+        SET v_error = 'El tipo de certificado no es válido.';
+    ELSEIF IFNULL(p_solo_validar, 0) = 0 AND (NULLIF(TRIM(p_ruta), '') IS NULL OR NULLIF(TRIM(p_nombre_archivo), '') IS NULL) THEN
+        SET v_error = 'Adjunta el archivo del certificado.';
+    END IF;
+
+    IF v_error IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_error AS Mensaje; LEAVE proc;
+    END IF;
+
+    IF IFNULL(p_solo_validar, 0) = 1 THEN
+        SELECT 2 AS IdTipoMensaje, CONCAT('El N° ', v_num, ' coincide con el asignado al equipo.') AS Mensaje; LEAVE proc;
+    END IF;
+
+    START TRANSACTION;
+
+    -- Bloquea el equipo para que dos subidas a la vez no dejen dos certificados
+    SELECT id INTO v_id FROM os_equipo WHERE id = p_id_os_equipo FOR UPDATE;
+    SET v_id = NULL;
+    SELECT MAX(id_certificado_om) INTO v_id FROM certificado_om_equipo WHERE id_os_equipo = p_id_os_equipo AND eliminado_en IS NULL;
+
+    IF v_reemplazar = 0 AND v_id IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'El equipo ya tiene su certificado subido: usa Reemplazar para subir el archivo corregido.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF v_reemplazar = 1 AND v_id IS NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'El equipo aún no tiene certificado subido: súbelo primero.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    IF v_reemplazar = 1 THEN
+        SELECT ruta_archivo, numero_certificado INTO v_ruta_ant, v_num_ant FROM certificado_om_equipo WHERE id_certificado_om = v_id;
+
+        UPDATE certificado_om_equipo
+        SET    id_informe             = v_id_informe,
+               id_tipo_certificado    = v_tipo,
+               numero_certificado     = v_num,
+               ruta_archivo           = TRIM(p_ruta),
+               nombre_archivo         = TRIM(p_nombre_archivo),
+               tipo_contenido         = IFNULL(NULLIF(TRIM(p_tipo_contenido), ''), 'application/octet-stream'),
+               tamano_bytes           = IFNULL(p_tamano_bytes, 0),
+               subido_por             = p_id_usuario,
+               subido_en              = UTC_TIMESTAMP(),
+               enviado_al_cliente_en  = NULL,
+               enviado_al_cliente_por = NULL,
+               enviado_a              = NULL,
+               id_mensaje_correo      = NULL,
+               modificado_por         = p_id_usuario
+        WHERE  id_certificado_om = v_id;
+    ELSE
+        INSERT INTO certificado_om_equipo (id_os, id_os_equipo, id_equipo, id_informe, id_tipo_certificado, numero_certificado,
+                                           ruta_archivo, nombre_archivo, tipo_contenido, tamano_bytes, subido_por, subido_en, creado_por)
+        VALUES (p_id_om, p_id_os_equipo, v_id_equipo, v_id_informe, v_tipo, v_num, TRIM(p_ruta), TRIM(p_nombre_archivo),
+                IFNULL(NULLIF(TRIM(p_tipo_contenido), ''), 'application/octet-stream'), IFNULL(p_tamano_bytes, 0), p_id_usuario,
+                UTC_TIMESTAMP(), p_id_usuario);
+        SET v_id = LAST_INSERT_ID();
+    END IF;
+
+    UPDATE ticket_metrologia SET estado = 'despachado', usado_en = IFNULL(usado_en, UTC_TIMESTAMP()), modificado_por = p_id_usuario
+    WHERE  id_os = p_id_om AND id_equipo = v_id_equipo AND estado = 'asignado' AND correlativo_asignado = v_num;
+
+    INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
+    VALUES ('orden_servicio', p_id_om, IF(v_reemplazar = 1, 'reemplazar_certificado_om', 'subir_certificado_om'), NULL, 'finalizado',
+            IF(v_reemplazar = 1,
+               CONCAT('Certificado ', v_num, ' reemplazado para el equipo (os_equipo ', p_id_os_equipo, '): queda pendiente de reenviar al cliente.'),
+               CONCAT('Certificado ', v_num, ' subido para el equipo (os_equipo ', p_id_os_equipo, ').')),
+            p_id_usuario, NOW(),
+            JSON_OBJECT('idCertificadoOm', v_id, 'idOsEquipo', p_id_os_equipo, 'numeroCertificado', v_num, 'idTipoCertificado', v_tipo,
+                        'reemplazado', v_reemplazar, 'numeroAnterior', v_num_ant));
+
+    COMMIT;
+
+    SELECT 2 AS IdTipoMensaje,
+           IF(v_reemplazar = 1, CONCAT('Certificado ', v_num, ' reemplazado: queda pendiente de reenviar al cliente.'),
+                                CONCAT('Certificado ', v_num, ' subido: el equipo quedó Finalizado.')) AS Mensaje;
+    SELECT v_id AS id_certificado_om, p_id_os_equipo AS id_os_equipo, v_num AS numero_certificado, v_tipo AS id_tipo_certificado,
+           (SELECT COUNT(*) FROM os_equipo WHERE id_os = p_id_om AND eliminado_en IS NULL) AS n_equipos,
+           (SELECT COUNT(*) FROM certificado_om_equipo WHERE id_os = p_id_om AND eliminado_en IS NULL) AS n_subidos,
+           v_reemplazar AS reemplazado, v_ruta_ant AS ruta_anterior;
+END$$
+
+DELIMITER ;
+

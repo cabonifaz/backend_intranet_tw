@@ -39,11 +39,21 @@ public class EditarCorrelativoPruebas
 
     [Theory]
     [InlineData("CC-12-2026")]
-    [InlineData("XX-0001-2026")]
-    public async Task Un_correlativo_con_mal_formato_se_rechaza(string codigo)
+    [InlineData("xx-0001/26")]
+    [InlineData("2026-A-15")]
+    public async Task El_formato_del_correlativo_es_libre_y_se_guarda_en_mayusculas(string codigo)
     {
         var (caso, repo) = Armar();
         var r = await caso.EditarAsync(1, 5, new EditarCorrelativoDto { Correlativo = codigo });
+        Assert.NotNull(repo.Llamada);
+        Assert.Equal(codigo.ToUpperInvariant(), ValidacionCorrelativos.NormalizarCorrelativo(codigo).Codigo);
+    }
+
+    [Fact]
+    public async Task Un_correlativo_de_mas_de_20_caracteres_se_rechaza()
+    {
+        var (caso, repo) = Armar();
+        var r = await caso.EditarAsync(1, 5, new EditarCorrelativoDto { Correlativo = new string('A', 21) });
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Null(repo.Llamada);
     }
