@@ -461,9 +461,15 @@ public static class HojaCabeceraPdf
                 x.Item().Height(30);
                 x.Item().LineHorizontal(0.8f).LineColor(Azul);
                 x.Item().AlignCenter().Element(t => Rotulo(t, "Cliente (Firma y Sello)"));
-                x.Item().Text($"Nombre: {d.ResponsableNombre}").FontSize(8);
-                x.Item().Text($"Cargo: {d.ResponsableCargo}").FontSize(8);
-                x.Item().Text($"Teléfono: {d.ResponsableTelefono}").FontSize(8);
+                // Hoja para llenar a mano: los datos de quien firma por el cliente se dejan en blanco.
+                foreach (var etiqueta in new[] { "Nombre:", "Cargo:", "Teléfono:" })
+                {
+                    x.Item().Row(f =>
+                    {
+                        f.AutoItem().PaddingRight(3).Text(etiqueta).FontSize(8);
+                        f.RelativeItem().Height(11).BorderBottom(0.5f).BorderColor(Azul);
+                    });
+                }
             });
         });
 
