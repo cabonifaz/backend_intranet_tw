@@ -78,10 +78,12 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
     public const long MaxAdjuntosBytes  = 15L * 1024 * 1024;
     private const string Remitente = "Total Weight · Metrología";
 
-    private static readonly Dictionary<string, string> TiposExcel = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Formatos del certificado (pedido 22/12/2026): la plantilla Excel o el PDF firmado/escaneado.</summary>
+    private static readonly Dictionary<string, string> TiposCertificado = new(StringComparer.OrdinalIgnoreCase)
     {
         [".xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         [".xls"]  = "application/vnd.ms-excel",
+        [".pdf"]  = "application/pdf",
     };
 
     private static readonly Dictionary<string, string> TiposFoto = new(StringComparer.OrdinalIgnoreCase)
@@ -115,20 +117,24 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
                                                                     CancellationToken ct = default, bool reemplazar = false)
     {
         if (idOm <= 0 || idOsEquipo <= 0) return new(1, "El equipo no pertenece a la orden de metrología.");
-        if (archivo is null || archivo.TamanoBytes <= 0) return new(1, "Adjunta el archivo Excel del certificado.");
+        if (archivo is null || archivo.TamanoBytes <= 0) return new(1, "Adjunta el archivo del certificado (.xlsx o .pdf).");
         var ext = Path.GetExtension(archivo.NombreArchivo ?? "");
-        if (!TiposExcel.TryGetValue(ext, out var tipoContenido)) return new(1, "El certificado debe ser un archivo Excel (.xlsx o .xls).");
+        if (!TiposCertificado.TryGetValue(ext, out var tipoContenido)) return new(1, "El certificado debe ser un archivo Excel (.xlsx o .xls) o PDF (.pdf).");
         if (archivo.TamanoBytes > TamanoMaximoBytes) return new(1, "El archivo debe pesar hasta 10 MB.");
 
-        // El contenido debe ser realmente un Excel (firma del archivo), no solo la extensión
+        // El contenido debe coincidir con la extensión (firma del archivo), no basta con el nombre
         using var ms = new MemoryStream();
         await archivo.Contenido.CopyToAsync(ms, ct);
         if (ms.Length == 0 || ms.Length > TamanoMaximoBytes) return new(1, "El archivo debe pesar hasta 10 MB.");
         var b = ms.GetBuffer();
-        var esXlsx = ms.Length > 4 && b[0] == 0x50 && b[1] == 0x4B && b[2] == 0x03 && b[3] == 0x04;
-        var esXls  = ms.Length > 8 && b[0] == 0xD0 && b[1] == 0xCF && b[2] == 0x11 && b[3] == 0xE0;
-        if (ext.Equals(".xlsx", StringComparison.OrdinalIgnoreCase) ? !esXlsx : !esXls)
-            return new(1, "El archivo no es un Excel válido.");
+        var firmaValida = ext.ToLowerInvariant() switch
+        {
+            ".xlsx" => ms.Length > 4 && b[0] == 0x50 && b[1] == 0x4B && b[2] == 0x03 && b[3] == 0x04,
+            ".xls"  => ms.Length > 8 && b[0] == 0xD0 && b[1] == 0xCF && b[2] == 0x11 && b[3] == 0xE0,
+            _       => ms.Length > 5 && b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46 && b[4] == 0x2D, // %PDF-
+        };
+        if (!firmaValida)
+            return new(1, ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase) ? "El archivo no es un PDF válido." : "El archivo no es un Excel válido.");
 
         var numero = NumeroDelArchivo(archivo.NombreArchivo);
         var tipo   = idTipoCertificado is > 0 ? idTipoCertificado : null;

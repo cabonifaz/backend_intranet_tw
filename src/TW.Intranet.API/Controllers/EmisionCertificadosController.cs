@@ -45,7 +45,7 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
         return File(r.Datos.Contenido, r.Datos.TipoContenido, enableRangeProcessing: true);
     }
 
-    /// <summary>Formulario multipart de la subida: idTipoCertificado (TIPO_CERTIFICADO_MET; opcional, por defecto el del ticket) y archivo (.xlsx/.xls ≤ 10 MB).</summary>
+    /// <summary>Formulario multipart de la subida: idTipoCertificado (TIPO_CERTIFICADO_MET; opcional, por defecto el del ticket) y archivo (.xlsx/.xls/.pdf ≤ 10 MB).</summary>
     public class CertificadoForm
     {
         public int?       IdTipoCertificado { get; set; }
@@ -134,7 +134,7 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
 
     private async Task<IActionResult> Guardar(long idOm, long idOsEquipo, CertificadoForm f, bool reemplazar, CancellationToken ct)
     {
-        if (f.Archivo is null || f.Archivo.Length == 0) return BadRequest(new RespuestaDto<object>(1, "Adjunta el archivo Excel del certificado."));
+        if (f.Archivo is null || f.Archivo.Length == 0) return BadRequest(new RespuestaDto<object>(1, "Adjunta el archivo del certificado (.xlsx o .pdf)."));
         await using var s = f.Archivo.OpenReadStream();
         return Responder(await gestionar.SubirAsync(idOm, idOsEquipo, f.IdTipoCertificado,
             new GestionarCertificadosOmCasoDeUso.ArchivoEntrada(s, f.Archivo.FileName, f.Archivo.Length), IdUsuarioActual, ct, reemplazar));
@@ -154,7 +154,7 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
     public async Task<IActionResult> EnviarTodos(long idOm, [FromBody] EnviarCertificadosOmDto? d, CancellationToken ct = default)
         => Responder(await gestionar.EnviarAsync(idOm, null, d, IdUsuarioActual, ct));
 
-    /// <summary>Descarga el Excel del certificado del equipo.</summary>
+    /// <summary>Descarga el certificado del equipo (Excel o PDF, con el Content-Type guardado al subirlo).</summary>
     [RequierePermiso("emision_certificados")]
     [HttpGet("om/{idOm:long}/equipo/{idOsEquipo:long}/certificado/descargar")]
     public async Task<IActionResult> Descargar(long idOm, long idOsEquipo, CancellationToken ct = default)
