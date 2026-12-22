@@ -315,6 +315,7 @@ builder.Services.AddScoped<IEnsayosMovilRepositorio, EnsayosMovilRepositorio>();
 builder.Services.AddScoped<ObtenerEnsayosMovilCasoDeUso>();
 builder.Services.AddScoped<GuardarEnsayosMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarLlamadaEnsayoMovilCasoDeUso>();
+builder.Services.AddScoped<AjustarEspecificacionEquipoMovilCasoDeUso>();
 // App Mobile HU-11 / HU-12 / HU-13 — registro fotográfico con validación IA, evidencia forzada y microvideo de encendido
 builder.Services.AddScoped<IEvidenciasMovilRepositorio, EvidenciasMovilRepositorio>();
 builder.Services.AddScoped<ObtenerEvidenciasMovilCasoDeUso>();

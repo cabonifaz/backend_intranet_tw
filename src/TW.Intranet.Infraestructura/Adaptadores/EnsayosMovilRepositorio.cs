@@ -86,4 +86,24 @@ public class EnsayosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<ResultadoLlamadaEnsayoMovilDto>(2, mensaje, new ResultadoLlamadaEnsayoMovilDto(
                     Texto(r, "nombre") ?? string.Empty, Texto(r, "cargo"), Texto(r, "telefono") ?? string.Empty, Texto(r, "area")));
             }, ct);
+
+    public Task<RespuestaDto<ResultadoAjusteEspecificacionMovilDto>> AjustarEspecificacionAsync(
+        long idUsuario, long idOs, long idOsEquipo, decimal capacidad, decimal d, decimal e, CancellationToken ct) =>
+        EjecutarAsync<ResultadoAjusteEspecificacionMovilDto>("SP_AjustarEspecificacionEquipoMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_os",        idOs);
+                p.AddWithValue("p_id_os_equipo", idOsEquipo);
+                p.AddWithValue("p_capacidad",    capacidad);
+                p.AddWithValue("p_d",            d);
+                p.AddWithValue("p_e",            e);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct))
+                    return new RespuestaDto<ResultadoAjusteEspecificacionMovilDto>(1, "No se pudieron guardar los datos del equipo.");
+                return new RespuestaDto<ResultadoAjusteEspecificacionMovilDto>(2, mensaje, new ResultadoAjusteEspecificacionMovilDto(Entero(r, "cambios"), Entero(r, "notificados")));
+            }, ct);
 }

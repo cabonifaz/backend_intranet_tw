@@ -103,3 +103,38 @@ public class RegistrarLlamadaEnsayoMovilCasoDeUso(IEnsayosMovilRepositorio repos
         return repositorio.RegistrarLlamadaAsync(idUsuario, idOs, idOsEquipo, detalle, ct);
     }
 }
+
+/// <summary>
+/// El técnico corrige la capacidad, d y e del equipo (kg). El servidor guarda el cambio en el equipo (se ve en la intranet) y avisa a Jefatura.
+/// Devuelve los ensayos ya actualizados (con las especificaciones nuevas).
+/// </summary>
+public class AjustarEspecificacionEquipoMovilCasoDeUso(IEnsayosMovilRepositorio repositorio)
+{
+    public const int MaxDecimales = 4;
+
+    /// <summary>Valida lo que llega; null si está bien, o el mensaje para el técnico (el SP vuelve a validar el orden d ≤ e ≤ capacidad).</summary>
+    public static string? Validar(AjustarEspecificacionEquipoMovilDto? d)
+    {
+        if (d is null || d.Capacidad is null || d.D is null || d.E is null) return "Indica la capacidad, d y e.";
+        foreach (var v in new[] { d.Capacidad.Value, d.D.Value, d.E.Value })
+        {
+            if (v <= 0) return "La capacidad, d y e deben ser mayores que 0.";
+            if (v > EntradaEnsayosMovil.MaxValor) return "Revisa los valores: son demasiado grandes.";
+            if (Math.Round(v, MaxDecimales) != v) return $"La capacidad, d y e admiten hasta {MaxDecimales} decimales.";
+        }
+        return null;
+    }
+
+    public async Task<RespuestaDto<EnsayosMovilDto>> EjecutarAsync(
+        long idUsuario, long idOs, long idOsEquipo, AjustarEspecificacionEquipoMovilDto? d, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0 || idOs <= 0 || idOsEquipo <= 0) return new(1, "Servicio o equipo no encontrado.");
+        if (Validar(d) is { } error) return new(1, error);
+
+        var r = await repositorio.AjustarEspecificacionAsync(idUsuario, idOs, idOsEquipo, d!.Capacidad!.Value, d.D!.Value, d.E!.Value, ct);
+        if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
+
+        var ensayos = await repositorio.ObtenerAsync(idUsuario, idOs, idOsEquipo, ct);
+        return new(2, r.Mensaje, ensayos.IdTipoMensaje == 2 ? ensayos.Datos : null);
+    }
+}

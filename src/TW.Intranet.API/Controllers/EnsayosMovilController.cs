@@ -14,6 +14,7 @@ public class EnsayosMovilController(
     ObtenerEnsayosMovilCasoDeUso            obtener,
     GuardarEnsayosMovilCasoDeUso            guardar,
     RegistrarLlamadaEnsayoMovilCasoDeUso    llamar,
+    AjustarEspecificacionEquipoMovilCasoDeUso ajustar,
     ILogger<EnsayosMovilController>         logger) : ControladorAppMovil(logger)
 {
     /// <summary>Especificaciones del equipo (unidad, clase, capacidad, d, e), lecturas guardadas con su error, EMP y conformidad, y el encargado del área. Exige las variables ambientales guardadas.</summary>
@@ -35,4 +36,13 @@ public class EnsayosMovilController(
     [RequestSizeLimit(2 * 1024)]
     public async Task<IActionResult> Llamar(long idOs, long idOsEquipo, [FromBody] PeticionLlamadaEnsayoMovilDto? d, CancellationToken ct)
         => Responder(await llamar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, d, ct));
+
+    /// <summary>
+    /// El técnico corrige la capacidad, d y e del equipo (kg, hasta 4 decimales). Se guarda en el equipo (la intranet lo muestra) y Jefatura recibe un aviso con
+    /// el valor anterior y el nuevo. Exige el equipo en ejecución. Devuelve los ensayos con las especificaciones nuevas.
+    /// </summary>
+    [HttpPut("especificacion")]
+    [RequestSizeLimit(2 * 1024)]
+    public async Task<IActionResult> AjustarEspecificacion(long idOs, long idOsEquipo, [FromBody] AjustarEspecificacionEquipoMovilDto? d, CancellationToken ct)
+        => Responder(await ajustar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, d, ct));
 }

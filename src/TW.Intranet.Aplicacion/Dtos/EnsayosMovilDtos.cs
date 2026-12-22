@@ -72,3 +72,13 @@ public class PeticionLlamadaEnsayoMovilDto
 }
 
 public record ResultadoLlamadaEnsayoMovilDto(string Nombre, string? Cargo, string Telefono, string? Area);
+
+/// <summary>Lo que envía la app al corregir las especificaciones del equipo: capacidad, d y e en kg (mayores que 0, hasta 4 decimales).</summary>
+public class AjustarEspecificacionEquipoMovilDto
+{
+    public decimal? Capacidad { get; set; }
+    public decimal? D         { get; set; }
+    public decimal? E         { get; set; }
+}
+
+public record ResultadoAjusteEspecificacionMovilDto(int Cambios, int Notificados);
