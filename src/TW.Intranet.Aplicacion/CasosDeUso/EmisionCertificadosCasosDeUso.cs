@@ -9,7 +9,8 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 /// <summary>HU-98 a HU-101, lecturas: bandeja, resumen de la OM, equipos, proceso de calibración y certificados.</summary>
 public class ConsultarEmisionCertificadosCasoDeUso(IEmisionCertificadosRepositorio repositorio)
 {
-    private static readonly string[] EstadosBandeja = ["", "todos", "con_certificados_pendientes", "todos_subidos"];
+    private static readonly string[] EstadosBandeja = ["", "todos", "todas", "en_recepcion", "en_calibracion", "sin_certificado", "emitidas",
+                                                       "con_certificados_pendientes", "todos_subidos"];
     private static readonly string[] Lugares        = ["", "todos", "laboratorio", "in_situ"];
     private static readonly string[] EstadosEquipo  = ["", "todos", "creado", "asignado", "finalizado"];
     private static readonly string[] Situaciones    = ["", "todos", "subidos", "subido", "enviado", "listo_para_subir", "en_calibracion", "pendiente"];
@@ -22,14 +23,14 @@ public class ConsultarEmisionCertificadosCasoDeUso(IEmisionCertificadosRepositor
         var estado = Codigo(f.Estado);
         var lugar  = Codigo(f.Lugar);
         if (!EstadosBandeja.Contains(estado))
-            return Task.FromResult(new RespuestaDto<BandejaCertificadosDto>(1, "Estado no válido. Use todos, con_certificados_pendientes o todos_subidos."));
+            return Task.FromResult(new RespuestaDto<BandejaCertificadosDto>(1, "Estado no válido. Use en_recepcion, en_calibracion, sin_certificado o emitidas."));
         if (!Lugares.Contains(lugar))
             return Task.FromResult(new RespuestaDto<BandejaCertificadosDto>(1, "Lugar no válido. Use laboratorio o in_situ."));
         if (f.Desde is { } d && f.Hasta is { } h && d > h)
             return Task.FromResult(new RespuestaDto<BandejaCertificadosDto>(1, "La fecha desde no puede ser posterior a la fecha hasta."));
         return repositorio.ListarBandejaAsync(f with
         {
-            Q = Texto(f.Q, 200), Estado = estado, Lugar = lugar == "todos" ? "" : lugar, IdMetrologo = f.IdMetrologo is > 0 ? f.IdMetrologo : null,
+            Q = Texto(f.Q, 200), Estado = estado == "todas" ? "" : estado, Lugar = lugar == "todos" ? "" : lugar, IdMetrologo = f.IdMetrologo is > 0 ? f.IdMetrologo : null,
             Pagina = Math.Max(1, f.Pagina), Limite = f.Limite is < 1 or > 100 ? 20 : f.Limite,
         }, idUsuario, ct);
     }
@@ -96,17 +97,22 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
     /// <summary>N° candidato = nombre del archivo sin extensión (por ejemplo CC-0012-2026.xlsx → CC-0012-2026).</summary>
     public static string NumeroDelArchivo(string? nombreArchivo) => Path.GetFileNameWithoutExtension(Path.GetFileName(nombreArchivo ?? "")).Trim();
 
-    /// <summary>Validación en vivo (antes de subir): solo revisa el N° contra el que guardó el técnico.</summary>
-    public Task<RespuestaDto<CertificadoSubidoDto>> ValidarAsync(long idOm, long idOsEquipo, string? numero, long idUsuario, CancellationToken ct = default)
+    /// <summary>Validación en vivo (antes de subir o reemplazar): solo revisa el N° contra el que guardó el técnico.</summary>
+    public Task<RespuestaDto<CertificadoSubidoDto>> ValidarAsync(long idOm, long idOsEquipo, string? numero, long idUsuario, CancellationToken ct = default,
+                                                                 bool reemplazar = false)
     {
         if (idOm <= 0 || idOsEquipo <= 0) return Task.FromResult(new RespuestaDto<CertificadoSubidoDto>(1, "El equipo no pertenece a la orden de metrología."));
         var n = NumeroDelArchivo(numero);
         if (n.Length == 0) return Task.FromResult(new RespuestaDto<CertificadoSubidoDto>(1, "Indica el N° de certificado o el nombre del archivo."));
-        return repositorio.GuardarCertificadoAsync(idOm, idOsEquipo, null, n, null, null, null, 0, true, idUsuario, ct);
+        return repositorio.GuardarCertificadoAsync(idOm, idOsEquipo, null, n, null, null, null, 0, true, reemplazar, idUsuario, ct);
     }
 
+    /// <summary>
+    /// reemplazar = false: sube el certificado del equipo (no debe tener uno). reemplazar = true (pedido 18/12/2026): sobrescribe el ya subido,
+    /// sin versionado, con las mismas validaciones; el envío al cliente queda en blanco para reenviarlo y se borra el archivo anterior.
+    /// </summary>
     public async Task<RespuestaDto<CertificadoSubidoDto>> SubirAsync(long idOm, long idOsEquipo, int? idTipoCertificado, ArchivoEntrada? archivo, long idUsuario,
-                                                                    CancellationToken ct = default)
+                                                                    CancellationToken ct = default, bool reemplazar = false)
     {
         if (idOm <= 0 || idOsEquipo <= 0) return new(1, "El equipo no pertenece a la orden de metrología.");
         if (archivo is null || archivo.TamanoBytes <= 0) return new(1, "Adjunta el archivo Excel del certificado.");
@@ -127,7 +133,7 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
         var numero = NumeroDelArchivo(archivo.NombreArchivo);
         var tipo   = idTipoCertificado is > 0 ? idTipoCertificado : null;
 
-        var validacion = await repositorio.GuardarCertificadoAsync(idOm, idOsEquipo, tipo, numero, null, null, null, 0, true, idUsuario, ct);
+        var validacion = await repositorio.GuardarCertificadoAsync(idOm, idOsEquipo, tipo, numero, null, null, null, 0, true, reemplazar, idUsuario, ct);
         if (validacion.IdTipoMensaje != 2) return validacion;
 
         var nombre = $"{numero.ToUpperInvariant()}{ext.ToLowerInvariant()}";
@@ -135,13 +141,16 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
         ms.Position = 0;
         await almacen.GuardarAsync(ruta, ms, ct);
 
-        var r = await repositorio.GuardarCertificadoAsync(idOm, idOsEquipo, tipo, numero, ruta, nombre, tipoContenido, ms.Length, false, idUsuario, ct);
+        var r = await repositorio.GuardarCertificadoAsync(idOm, idOsEquipo, tipo, numero, ruta, nombre, tipoContenido, ms.Length, false, reemplazar, idUsuario, ct);
         if (r.IdTipoMensaje != 2 || r.Datos is null)
         {
             await almacen.EliminarAsync(ruta, CancellationToken.None);
             return r;
         }
-        await notificador.CertificadoSubidoAsync(idOm, r.Datos);
+        // Reemplazo sin versionado: el archivo anterior ya no lo usa ningún registro
+        if (r.Datos.Reemplazado && !string.IsNullOrWhiteSpace(r.Datos.RutaAnterior) && r.Datos.RutaAnterior != ruta)
+            await almacen.EliminarAsync(r.Datos.RutaAnterior, CancellationToken.None);
+        await notificador.CertificadoSubidoAsync(repositorio, idOm, r.Datos);
         return r;
     }
 
@@ -201,7 +210,7 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
         var ids = System.Text.Json.JsonSerializer.Serialize(p.Certificados.Select(c => c.IdCertificadoOm));
         var r = await repositorio.RegistrarEnvioAsync(idOm, ids, string.Join(", ", destinatarios), envio.IdMensaje, idUsuario, ct);
         if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
-        await notificador.CertificadosEnviadosAsync(idOm, r.Datos);
+        await notificador.CertificadosEnviadosAsync(repositorio, idOm, r.Datos);
         return new(2, r.Mensaje, new EnvioCertificadosOmDto(r.Datos, destinatarios));
     }
 

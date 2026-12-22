@@ -44,8 +44,12 @@ public static partial class ValidacionCorrelativos
     }
 }
 
-/// <summary>Lado del técnico (HU-14): datos de la solicitud, solicitar, mis tickets, guardar el certificado y su reserva diaria.</summary>
-public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio repositorio)
+/// <summary>
+/// Lado del técnico (HU-14): datos de la solicitud, solicitar, mis tickets, guardar el certificado y su reserva diaria.
+/// Al guardar el N° de certificado de un equipo de OM avisa al M17 en tiempo real (equipo.finalizado si quedó listo para subir, y om.avance).
+/// </summary>
+public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio repositorio, IEmisionCertificadosRepositorio certificados,
+                                               INotificadorTiempoReal notificador)
 {
     private const string SinUsuario = "No se pudo identificar al usuario.";
     private const string SinEquipo = "Servicio o equipo no válido.";
@@ -74,14 +78,16 @@ public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio rep
             : repositorio.ObtenerTicketsAsync(idUsuario, f, idOs is > 0 ? idOs : null, ct);
     }
 
-    public Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, GuardarCertificadoDto? d, CancellationToken ct = default)
+    public async Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, GuardarCertificadoDto? d,
+                                                                                   CancellationToken ct = default)
     {
-        if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<CertificadoGuardadoDto>(1, SinUsuario));
-        if (idOs <= 0 || idOsEquipo <= 0) return Task.FromResult(new RespuestaDto<CertificadoGuardadoDto>(1, SinEquipo));
+        if (idUsuario <= 0) return new(1, SinUsuario);
+        if (idOs <= 0 || idOsEquipo <= 0) return new(1, SinEquipo);
         var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.NumeroCertificado);
-        return !valido || codigo is null
-            ? Task.FromResult(new RespuestaDto<CertificadoGuardadoDto>(1, "El certificado debe ser el correlativo que asignó Metrología, con el formato CC-0000-2026."))
-            : repositorio.GuardarCertificadoAsync(idUsuario, idOs, idOsEquipo, codigo, ct);
+        if (!valido || codigo is null) return new(1, "El certificado debe ser el correlativo que asignó Metrología, con el formato CC-0000-2026.");
+        var r = await repositorio.GuardarCertificadoAsync(idUsuario, idOs, idOsEquipo, codigo, ct);
+        if (r.IdTipoMensaje == 2) await notificador.EquipoOmActualizadoAsync(certificados, idOs, idOsEquipo);
+        return r;
     }
 
     /// <summary>"Pedir correlativo anticipado" (Servicio Programado): objetivos de la OS, tipos de certificado y si ya se puede pedir (en ruta a la planta).</summary>

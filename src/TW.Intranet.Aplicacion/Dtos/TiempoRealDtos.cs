@@ -46,8 +46,9 @@ public static class EventosTiempoReal
     public const string ExpedienteDocumentoAgregado  = "expediente.documento_agregado";
     public const string ExpedienteDocumentoEliminado = "expediente.documento_eliminado";
 
-    // M17 Emisión de Certificados (16/12/2026) → om_{idOm} (detalle) + permiso_emision_certificados (bandeja: om.avance)
+    // M17 Emisión de Certificados (16/12/2026, ampliado 21/12/2026) → om_{idOm} (detalle) + permiso_emision_certificados (bandeja)
     public const string CertificadoSubido            = "certificado.subido";
+    public const string CertificadoReemplazado       = "certificado.reemplazado";
     public const string CertificadoEnviado           = "certificado.enviado";
     public const string EquipoFinalizado             = "equipo.finalizado";
     public const string OmAvance                     = "om.avance";

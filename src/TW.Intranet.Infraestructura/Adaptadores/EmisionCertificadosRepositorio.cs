@@ -42,9 +42,14 @@ public class EmisionCertificadosRepositorio(CadenaConexionBd conexion) : Reposit
                     filas.Add(new FilaBandejaCertificadosDto(Convert.ToInt64(r["id_om"]), Tx(r, "numero_om") ?? "", Tx(r, "estado_om"), FH(r, "fecha_emision"),
                         Convert.ToInt64(r["id_cliente"]), Tx(r, "cliente"), Tx(r, "ruc"), Tx(r, "psm_rq"), Tx(r, "lugar") ?? "in_situ",
                         LargoNulo(r, "id_metrologo"), Tx(r, "metrologo"), Ent(r, "n_equipos"), Ent(r, "n_equipos_calibrados"),
-                        Ent(r, "n_en_calibracion"), Ent(r, "n_certificados_subidos"), Ent(r, "n_certificados_enviados")));
+                        Ent(r, "n_en_calibracion"), Ent(r, "n_certificados_subidos"), Ent(r, "n_certificados_enviados"),
+                        Tx(r, "etapa") ?? "en_recepcion"));
                 var total = await LeerTotalAsync(r, ct);
-                return new RespuestaDto<BandejaCertificadosDto>(2, mensaje, new BandejaCertificadosDto(kpis, filas, total, f.Pagina, f.Limite));
+                var conteo = await r.NextResultAsync(ct) && await r.ReadAsync(ct)
+                    ? new ConteoEstadosBandejaCertificadosDto(Ent(r, "todas"), Ent(r, "en_recepcion"), Ent(r, "en_calibracion"), Ent(r, "sin_certificado"),
+                                                              Ent(r, "emitidas"))
+                    : new ConteoEstadosBandejaCertificadosDto(0, 0, 0, 0, 0);
+                return new RespuestaDto<BandejaCertificadosDto>(2, mensaje, new BandejaCertificadosDto(kpis, filas, total, f.Pagina, f.Limite, conteo));
             }, ct);
 
     public Task<RespuestaDto<ResumenOmCertificadosDto>> ObtenerResumenAsync(long idOm, long idUsuario, CancellationToken ct) =>
@@ -177,7 +182,7 @@ public class EmisionCertificadosRepositorio(CadenaConexionBd conexion) : Reposit
 
     public Task<RespuestaDto<CertificadoSubidoDto>> GuardarCertificadoAsync(long idOm, long idOsEquipo, int? idTipoCertificado, string numeroCandidato,
                                                                             string? ruta, string? nombreArchivo, string? tipoContenido, long tamanoBytes,
-                                                                            bool soloValidar, long idUsuario, CancellationToken ct) =>
+                                                                            bool soloValidar, bool reemplazar, long idUsuario, CancellationToken ct) =>
         EjecutarAsync<CertificadoSubidoDto>("SP_GuardarCertificadoOmEquipo",
             p =>
             {
@@ -191,13 +196,29 @@ public class EmisionCertificadosRepositorio(CadenaConexionBd conexion) : Reposit
                 p.AddWithValue("p_tipo_contenido",      Valor(tipoContenido));
                 p.AddWithValue("p_tamano_bytes",        tamanoBytes);
                 p.AddWithValue("p_solo_validar",        Bit(soloValidar));
+                p.AddWithValue("p_reemplazar",          Bit(reemplazar));
             },
             async (r, mensaje) =>
             {
                 if (!await r.NextResultAsync(ct) || !await r.ReadAsync(ct)) return new RespuestaDto<CertificadoSubidoDto>(2, mensaje);
                 return new RespuestaDto<CertificadoSubidoDto>(2, mensaje, new CertificadoSubidoDto(Convert.ToInt64(r["id_certificado_om"]),
                     Convert.ToInt64(r["id_os_equipo"]), Tx(r, "numero_certificado") ?? "", EntNulo(r, "id_tipo_certificado"), Ent(r, "n_equipos"),
-                    Ent(r, "n_subidos")));
+                    Ent(r, "n_subidos"), Si(r, "reemplazado"), Tx(r, "ruta_anterior")));
+            }, ct);
+
+    public Task<RespuestaDto<AvanceOmCertificadosDto>> ObtenerAvanceAsync(long idOs, long? idOsEquipo, CancellationToken ct) =>
+        EjecutarAsync<AvanceOmCertificadosDto>("SP_ObtenerAvanceOmCertificados",
+            p =>
+            {
+                p.AddWithValue("p_id_os",        idOs);
+                p.AddWithValue("p_id_os_equipo", Valor(idOsEquipo));
+            },
+            async (r, mensaje) =>
+            {
+                if (!await r.NextResultAsync(ct) || !await r.ReadAsync(ct)) return new RespuestaDto<AvanceOmCertificadosDto>(1, "Orden no encontrada.");
+                return new RespuestaDto<AvanceOmCertificadosDto>(2, mensaje, new AvanceOmCertificadosDto(Si(r, "es_om"), Tx(r, "numero_om"),
+                    Ent(r, "n_equipos"), Ent(r, "n_calibrados"), Ent(r, "n_subidos"), Ent(r, "n_enviados"), Si(r, "listo_para_subir"),
+                    Tx(r, "resultado")));
             }, ct);
 
     public Task<RespuestaDto<PreparacionEnvioCertificadosDto>> PrepararEnvioAsync(long idOm, long? idOsEquipo, long idUsuario, CancellationToken ct) =>

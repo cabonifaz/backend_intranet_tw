@@ -67,8 +67,10 @@ public class ObtenerEnsayosMovilCasoDeUso(IEnsayosMovilRepositorio repositorio)
 /// <summary>
 /// Guarda (o finaliza) los ensayos. El servidor calcula error, EMP y conformidad; el motivo de "Guardar de todas formas" se guarda y avisa al encargado.
 /// Devuelve los ensayos ya actualizados para que la app los pinte sin otra consulta.
+/// En una OM, al finalizar avisa al M17 en tiempo real (equipo.finalizado si quedó listo para subir el certificado, y om.avance).
 /// </summary>
-public class GuardarEnsayosMovilCasoDeUso(IEnsayosMovilRepositorio repositorio)
+public class GuardarEnsayosMovilCasoDeUso(IEnsayosMovilRepositorio repositorio, IEmisionCertificadosRepositorio certificados,
+                                          INotificadorTiempoReal notificador)
 {
     public async Task<RespuestaDto<EnsayosMovilDto>> EjecutarAsync(
         long idUsuario, long idOs, long idOsEquipo, GuardarEnsayosMovilDto? d, CancellationToken ct = default)
@@ -80,6 +82,7 @@ public class GuardarEnsayosMovilCasoDeUso(IEnsayosMovilRepositorio repositorio)
         var r = await repositorio.GuardarAsync(idUsuario, idOs, idOsEquipo, forma, EntradaEnsayosMovil.ArmarJson(d),
             EntradaObjetivosMovil.Limpiar(d.MotivoErrorCritico), d.Finalizar, ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
+        await notificador.EquipoOmActualizadoAsync(certificados, idOs, idOsEquipo);
 
         var ensayos = await repositorio.ObtenerAsync(idUsuario, idOs, idOsEquipo, ct);
         return new(2, r.Mensaje, ensayos.IdTipoMensaje == 2 ? ensayos.Datos : null);

@@ -11,10 +11,13 @@ public interface IEmisionCertificadosRepositorio
     Task<RespuestaDto<ProcesoCalibracionDto>> ObtenerProcesoAsync(long idOm, long idOsEquipo, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<CertificadosOmDto>> ListarCertificadosAsync(long idOm, string? situacion, int? idTipoCertificado, long idUsuario, CancellationToken ct);
 
-    /// <summary>soloValidar = true: solo valida el N° (ruta y nombre pueden ir vacíos).</summary>
+    /// <summary>soloValidar = true: solo valida el N° (ruta y nombre pueden ir vacíos). reemplazar = true: actualiza el certificado ya subido.</summary>
     Task<RespuestaDto<CertificadoSubidoDto>> GuardarCertificadoAsync(long idOm, long idOsEquipo, int? idTipoCertificado, string numeroCandidato,
                                                                      string? ruta, string? nombreArchivo, string? tipoContenido, long tamanoBytes,
-                                                                     bool soloValidar, long idUsuario, CancellationToken ct);
+                                                                     bool soloValidar, bool reemplazar, long idUsuario, CancellationToken ct);
+
+    /// <summary>Uso interno (eventos en tiempo real): avance de la orden y, si se indica, si el equipo quedó listo para subir.</summary>
+    Task<RespuestaDto<AvanceOmCertificadosDto>> ObtenerAvanceAsync(long idOs, long? idOsEquipo, CancellationToken ct);
 
     /// <summary>idOsEquipo null: todos los subidos pendientes de envío.</summary>
     Task<RespuestaDto<PreparacionEnvioCertificadosDto>> PrepararEnvioAsync(long idOm, long? idOsEquipo, long idUsuario, CancellationToken ct);

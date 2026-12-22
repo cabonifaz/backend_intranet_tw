@@ -168,27 +168,46 @@ public static class EventosTiempoRealCasosDeUso
     private static List<string> GruposOs(long idOs)
         => [GruposTiempoReal.Permiso("os_bandeja"), GruposTiempoReal.Permiso("os_bandeja_operaciones"), GruposTiempoReal.Entidad("os", idOs)];
 
-    // ── M17 Emisión de Certificados: detalle om_{idOm} y bandeja permiso_emision_certificados (om.avance) ──
+    // ── M17 Emisión de Certificados (pedido 21/12/2026): todos los eventos van a om_{idOm} (detalle) y a permiso_emision_certificados
+    //    (bandeja). Cada acción termina con om.avance y sus conteos recalculados (SP_ObtenerAvanceOmCertificados). ──
 
-    /// <summary>certificado.subido + equipo.finalizado (detalle de la OM) y om.avance (bandeja).</summary>
-    public static async Task CertificadoSubidoAsync(this INotificadorTiempoReal n, long idOm, CertificadoSubidoDto c)
+    private static string[] GruposOm(long idOm) => [GruposTiempoReal.Entidad("om", idOm), GruposTiempoReal.Permiso("emision_certificados")];
+
+    /// <summary>certificado.subido o certificado.reemplazado, y luego om.avance.</summary>
+    public static async Task CertificadoSubidoAsync(this INotificadorTiempoReal n, IEmisionCertificadosRepositorio repositorio, long idOm,
+                                                    CertificadoSubidoDto c)
     {
-        string[] detalle = [GruposTiempoReal.Entidad("om", idOm)];
-        await n.EnviarAGruposAsync(detalle, EventosTiempoReal.CertificadoSubido,
-                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado, c.NEquipos, c.NSubidos), CancellationToken.None);
-        await n.EnviarAGruposAsync(detalle, EventosTiempoReal.EquipoFinalizado,
-                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado), CancellationToken.None);
-        await n.EnviarAGruposAsync([GruposTiempoReal.Permiso("emision_certificados")], EventosTiempoReal.OmAvance,
-                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado, c.NEquipos, c.NSubidos), CancellationToken.None);
+        await n.EnviarAGruposAsync(GruposOm(idOm), c.Reemplazado ? EventosTiempoReal.CertificadoReemplazado : EventosTiempoReal.CertificadoSubido,
+                                   new CertificadoOmEventoDto(idOm, c.IdOsEquipo, c.NumeroCertificado, c.IdCertificadoOm), CancellationToken.None);
+        await n.OmAvanceAsync(repositorio, idOm, null, false);
     }
 
-    /// <summary>certificado.enviado por cada certificado (detalle) y om.avance (bandeja).</summary>
-    public static async Task CertificadosEnviadosAsync(this INotificadorTiempoReal n, long idOm, IEnumerable<CertificadoEnviadoDto> enviados)
+    /// <summary>certificado.enviado por cada certificado y luego om.avance.</summary>
+    public static async Task CertificadosEnviadosAsync(this INotificadorTiempoReal n, IEmisionCertificadosRepositorio repositorio, long idOm,
+                                                       IEnumerable<CertificadoEnviadoDto> enviados)
     {
         foreach (var e in enviados)
-            await n.EnviarAGruposAsync([GruposTiempoReal.Entidad("om", idOm)], EventosTiempoReal.CertificadoEnviado,
-                                       new CertificadoOmEventoDto(idOm, e.IdOsEquipo, e.NumeroCertificado), CancellationToken.None);
-        await n.EnviarAGruposAsync([GruposTiempoReal.Permiso("emision_certificados")], EventosTiempoReal.OmAvance,
-                                   new CertificadoOmEventoDto(idOm, null, null), CancellationToken.None);
+            await n.EnviarAGruposAsync(GruposOm(idOm), EventosTiempoReal.CertificadoEnviado,
+                                       new CertificadoOmEventoDto(idOm, e.IdOsEquipo, e.NumeroCertificado, e.IdCertificadoOm), CancellationToken.None);
+        await n.OmAvanceAsync(repositorio, idOm, null, false);
+    }
+
+    /// <summary>
+    /// Desde la app (cerrar ensayos o guardar el N° de certificado): si la orden es una OM, equipo.finalizado cuando el equipo quedó listo
+    /// para subir su certificado, y om.avance. Si la orden no es una OM no se emite nada.
+    /// </summary>
+    public static Task EquipoOmActualizadoAsync(this INotificadorTiempoReal n, IEmisionCertificadosRepositorio repositorio, long idOs, long idOsEquipo)
+        => n.OmAvanceAsync(repositorio, idOs, idOsEquipo, true);
+
+    private static async Task OmAvanceAsync(this INotificadorTiempoReal n, IEmisionCertificadosRepositorio repositorio, long idOm, long? idOsEquipo,
+                                            bool avisarEquipoListo)
+    {
+        var r = await repositorio.ObtenerAvanceAsync(idOm, idOsEquipo, CancellationToken.None);
+        if (r.IdTipoMensaje != 2 || r.Datos is not { EsOm: true } a) return;
+        if (avisarEquipoListo && idOsEquipo is > 0 && a.ListoParaSubir)
+            await n.EnviarAGruposAsync(GruposOm(idOm), EventosTiempoReal.EquipoFinalizado,
+                                       new EquipoFinalizadoOmEventoDto(idOm, idOsEquipo.Value, a.Resultado), CancellationToken.None);
+        await n.EnviarAGruposAsync(GruposOm(idOm), EventosTiempoReal.OmAvance,
+                                   new OmAvanceEventoDto(idOm, a.NumeroOm, a.NEquipos, a.NCalibrados, a.NSubidos, a.NEnviados), CancellationToken.None);
     }
 }
