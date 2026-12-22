@@ -130,6 +130,18 @@ public class CorrelativosJefaturaMovilCasoDeUso(ICorrelativosMovilRepositorio re
             : repositorio.AsignarAsync(idUsuario, idTicket, codigo, ct);
     }
 
+    /// <summary>Corrige el correlativo y/o el responsable de un ticket asignado y aún sin usar (antes de emitir el documento).</summary>
+    public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, EditarCorrelativoDto? d, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, SinUsuario));
+        if (idTicket <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "Ticket no encontrado."));
+        var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.Correlativo);
+        if (!valido) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "El correlativo debe tener el formato CC-0000-2026."));
+        if (d?.IdResponsable is <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "El responsable no es válido."));
+        if (codigo is null && d?.IdResponsable is null) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "No hay cambios que guardar."));
+        return repositorio.EditarAsync(idUsuario, idTicket, codigo, d?.IdResponsable, ct);
+    }
+
     /// <summary>La reserva de TODOS los técnicos de Metrología (la dispara el jefe al abrir la pantalla; idempotente por día).</summary>
     public Task<RespuestaDto<ReservaGeneradaDto>> GenerarReservaAsync(long idUsuario, CancellationToken ct = default) =>
         idUsuario <= 0 ? Task.FromResult(new RespuestaDto<ReservaGeneradaDto>(1, SinUsuario)) : repositorio.GenerarReservaAsync(idUsuario, "todos", ct);

@@ -1,0 +1,75 @@
+using TW.Intranet.Aplicacion.CasosDeUso;
+using TW.Intranet.Aplicacion.Dtos;
+using TW.Intranet.Aplicacion.Puertos;
+using Xunit;
+
+namespace TW.Intranet.Pruebas;
+
+public class EditarCorrelativoPruebas
+{
+    private sealed class RepoFalso : ICorrelativosMovilRepositorio
+    {
+        public (long Ticket, string? Codigo, long? Resp)? Llamada;
+        public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, CancellationToken ct)
+        {
+            Llamada = (idTicket, correlativo, idResponsable);
+            return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(2, "ok", new CorrelativoEditadoDto(idTicket, "TK-MET-00001", "asignado", correlativo ?? "CC-0001-2026", idResponsable, null, null)));
+        }
+        public Task<RespuestaDto<SolicitudCorrelativoDto>> ObtenerSolicitudAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<CorrelativosJefaturaDto>> ObtenerPanelJefaturaAsync(long idUsuario, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<TicketCreadoDto>> SolicitarAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? obs, string? tipoOtro, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<IReadOnlyList<TicketCorrelativoDto>>> ObtenerTicketsAsync(long idUsuario, string filtro, long? idOs, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, string codigo, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<CorrelativoAnticipadoDto>> ObtenerAnticipadoAsync(long idUsuario, long idOs, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<TicketCreadoDto>> SolicitarAnticipadoAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? obs, string? tipoOtro, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<ReservaGeneradaDto>> GenerarReservaAsync(long idUsuario, string alcance, CancellationToken ct) => throw new NotImplementedException();
+    }
+
+    private static (CorrelativosJefaturaMovilCasoDeUso Caso, RepoFalso Repo) Armar() { var r = new RepoFalso(); return (new CorrelativosJefaturaMovilCasoDeUso(r), r); }
+
+    [Fact]
+    public async Task Sin_cambios_no_llega_al_repositorio()
+    {
+        var (caso, repo) = Armar();
+        var r = await caso.EditarAsync(1, 5, new EditarCorrelativoDto());
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Llamada);
+    }
+
+    [Theory]
+    [InlineData("CC-12-2026")]
+    [InlineData("XX-0001-2026")]
+    public async Task Un_correlativo_con_mal_formato_se_rechaza(string codigo)
+    {
+        var (caso, repo) = Armar();
+        var r = await caso.EditarAsync(1, 5, new EditarCorrelativoDto { Correlativo = codigo });
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Llamada);
+    }
+
+    [Fact]
+    public async Task Un_responsable_invalido_se_rechaza()
+    {
+        var (caso, repo) = Armar();
+        Assert.Equal(1, (await caso.EditarAsync(1, 5, new EditarCorrelativoDto { IdResponsable = 0 })).IdTipoMensaje);
+        Assert.Null(repo.Llamada);
+    }
+
+    [Fact]
+    public async Task Correlativo_y_responsable_llegan_normalizados()
+    {
+        var (caso, repo) = Armar();
+        var r = await caso.EditarAsync(1, 5, new EditarCorrelativoDto { Correlativo = " cc-0042-2026 ", IdResponsable = 9 });
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal((5L, "CC-0042-2026", (long?)9), repo.Llamada);
+    }
+
+    [Fact]
+    public async Task Solo_el_responsable_tambien_se_puede_cambiar()
+    {
+        var (caso, repo) = Armar();
+        await caso.EditarAsync(1, 5, new EditarCorrelativoDto { IdResponsable = 7 });
+        Assert.Equal((5L, (string?)null, (long?)7), repo.Llamada);
+    }
+}

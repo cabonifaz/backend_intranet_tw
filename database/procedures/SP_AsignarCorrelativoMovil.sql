@@ -122,7 +122,7 @@ proc: BEGIN
     SET v_id_corr = LAST_INSERT_ID();
 
     UPDATE ticket_metrologia
-    SET    estado = 'asignado', correlativo_asignado = v_cod, id_correlativo = v_id_corr, id_metrologo_asignado = p_id_usuario,
+    SET    estado = 'asignado', correlativo_asignado = v_cod, id_correlativo = v_id_corr, id_metrologo_asignado = p_id_usuario, id_responsable = v_tecnico,
            fecha_asignacion = v_ahora, modificado_por = p_id_usuario
     WHERE  id_ticket_met = p_id_ticket;
 

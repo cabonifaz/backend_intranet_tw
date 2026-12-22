@@ -116,7 +116,12 @@ proc: BEGIN
            v_cap AS capacidad_max, v_d AS d, IF(ec.division_verif_igual = 1, v_d, v_verif) AS e,
            NULLIF(ec.ubicacion_especifica, '') AS ubicacion, ec.clase_exactitud AS clase, ec.clasificacion AS tipo_equipo,
            pr.numero AS propuesta, NULLIF(TRIM(CONCAT(IFNULL(ucom.nombre, ''), ' ', IFNULL(ucom.apellido, ''))), '') AS comercial,
-           NULLIF(TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))), '') AS tecnico,
+           -- Con correlativo asignado, el responsable que se registró en él; si no, quien abre la cabecera
+           COALESCE((SELECT NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), '')
+            FROM ticket_metrologia tkr JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
+            WHERE tkr.id_os = p_id_os AND tkr.id_equipo = v_id_eq AND tkr.estado IN ('asignado', 'despachado') AND tkr.eliminado_en IS NULL
+            ORDER BY tkr.id_ticket_met DESC LIMIT 1),
+                    NULLIF(TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))), '')) AS tecnico,
            os.fecha_ejecucion AS fecha,
            TIME_FORMAT(COALESCE(os.hora_llegada_real, os.hora_inicio), '%H:%i') AS hora_inicio,
            TIME_FORMAT(COALESCE(os.hora_fin_real, os.hora_fin_estimada), '%H:%i') AS hora_fin,

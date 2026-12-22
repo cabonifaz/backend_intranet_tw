@@ -70,6 +70,12 @@ public class CorrelativosMovilController(
     public async Task<IActionResult> GenerarReserva(CancellationToken ct)
         => Responder(await jefatura.GenerarReservaAsync(IdUsuarioActual, ct));
 
+    /// <summary>Corrige el correlativo (CC-0000-AAAA) y/o el metrólogo responsable de un ticket asignado y aún sin usar, antes de emitir el documento; avisa al técnico y deja auditoría.</summary>
+    [HttpPut("jefatura/tickets/{idTicket:long}")]
+    [RequestSizeLimit(1024)]
+    public async Task<IActionResult> Editar(long idTicket, [FromBody] EditarCorrelativoDto? d, CancellationToken ct)
+        => Responder(await jefatura.EditarAsync(IdUsuarioActual, idTicket, d, ct));
+
     /// <summary>Asigna el correlativo a un ticket solicitado (vacío = el siguiente sugerido; editable con el formato CC-0000-AAAA) y avisa al técnico.</summary>
     [HttpPost("jefatura/tickets/{idTicket:long}/asignar")]
     [RequestSizeLimit(1024)]
