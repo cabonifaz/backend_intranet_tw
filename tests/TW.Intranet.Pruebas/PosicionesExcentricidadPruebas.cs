@@ -74,7 +74,7 @@ public class PosicionesExcentricidadPruebas
     [InlineData("otro", "camiones", 8, 8)]
     [InlineData("otro", "camiones", 30, 12)]
     [InlineData("otro", "laboratorio", null, null)]
-    [InlineData("otro", "unicelda", null, null)]
+    [InlineData("otro", "unicelda", null, 1)]
     [InlineData("balanza_precision_analitica", null, null, null)]
     public void El_tipo_de_equipo_fija_las_posiciones(string tipoEquipo, string? tipoFormato, int? celdas, int? esperado)
         => Assert.Equal(esperado, HojaCabeceraPdf.PosicionesExcentricidad(Hoja(tipoEquipo, tipoFormato, celdas)));
@@ -89,6 +89,7 @@ public class PosicionesExcentricidadPruebas
     [InlineData("camiones", 7)]
     [InlineData("camiones", 8)]
     [InlineData("camiones", 12)]
+    [InlineData("unicelda", 1)]
     [InlineData("laboratorio", null)]
     public void La_hoja_se_genera_con_cualquier_cantidad_de_posiciones(string tipo, int? celdas)
     {

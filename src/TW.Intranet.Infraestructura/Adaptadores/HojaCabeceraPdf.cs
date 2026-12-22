@@ -316,7 +316,7 @@ public static class HojaCabeceraPdf
 
     /// <summary>Pesaje y excentricidad como en la hoja. Las lecturas registradas en la app van en la fila "Después".</summary>
     /// <summary>
-    /// Posiciones de la prueba de excentricidad según el tipo de equipo (informe de mantenimiento): una por celda de carga. Plataforma = 4 y camiones = las celdas que
+    /// Posiciones de la prueba de excentricidad según el tipo de equipo (informe de mantenimiento): una por celda de carga. Unicelda = 1, plataforma = 4 y camiones = las celdas que
     /// tenga; el resto de tipos conservan las 5 de siempre (centro + 4 esquinas). Misma regla que la app (`posicionesPorTipo`).
     /// </summary>
     public static int? PosicionesExcentricidad(CabeceraInformeMovilDto c)
@@ -330,6 +330,7 @@ public static class HojaCabeceraPdf
         };
         return tipo switch
         {
+            "unicelda" => 1,
             "plataforma" => 4,
             "camiones" => Math.Clamp(f?.CantidadCeldas ?? (c.Detalle.Celdas.Count > 0 ? c.Detalle.Celdas.Count : 4), 1, 12),
             _ => null,
