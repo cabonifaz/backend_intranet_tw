@@ -11,6 +11,7 @@
 --   · Salida de planta (HU-20): confirma que el técnico concluyó el servicio programado en ejecución. Si a sus equipos (los visibles en la app) les falta ejecutar alguno,
 --     NO deja salir (regla de negocio); si están todos, la OS pasa a «finalizada» (evento de campo CIERRE, hora fin real, auditoría) y sale del Seguimiento Operativo (queda en
 --     Revisión de Informes). Con otro servicio del día en ejecución la salida se puede marcar de nuevo (jornada_salida guarda cada salida; jornada_marcacion solo la primera).
+--   · Salir con la firma del cliente pendiente se permite (sin señal, o el cliente ya no está en planta): SP_AvisarFirmaPendienteSalidaMovil avisa a Jefatura con la hora real.
 --   · Cada marcación deja también una posición en ubicacion_tecnico: el técnico aparece de inmediato en el mapa del Seguimiento Operativo de la intranet.
 --   · Programación parcial (FN_OsPorVisitas = 1): la salida de planta concluye la VISITA del día del técnico (no la OS): se exigen ejecutados
 --     solo los equipos de esa visita, la visita pasa a finalizada (hora_fin_real), el evento CIERRE lleva su id_programacion y el estado de la
@@ -251,6 +252,8 @@ proc: BEGIN
                     p_id_usuario, NOW(), JSON_OBJECT('id_os', v_id_os, 'fecha', DATE_FORMAT(v_fecha, '%Y-%m-%d'),
                                                      'id_programacion', IF(v_visitas = 1, v_id_prog, NULL)));
             SET v_cerro = 1;
+            -- El técnico puede salir aunque el cliente no haya firmado: se avisa a Jefatura que la firma sigue pendiente (no puede hacer fallar la marcación)
+            CALL SP_AvisarFirmaPendienteSalidaMovil(p_id_usuario, v_id_os, IF(v_visitas = 1, v_id_prog, NULL), v_marcado, IFNULL(p_sin_conexion, 0));
         END IF;
     END IF;
 
