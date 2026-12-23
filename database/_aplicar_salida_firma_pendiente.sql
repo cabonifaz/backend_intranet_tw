@@ -1,5 +1,6 @@
 -- Salir de planta con la firma del cliente pendiente: permitido, y se avisa a Jefatura (notificación «Firma del cliente pendiente», con la hora real y si fue sin señal).
--- 1 SP nuevo (SP_AvisarFirmaPendienteSalidaMovil) y 1 existente (SP_RegistrarMarcacionJornadaMovil, misma firma). Idempotente.
+-- El aviso se marca como atendido cuando el cliente firma después (en el teléfono del técnico, formato físico o desde el link / QR).
+-- 1 SP nuevo (SP_AvisarFirmaPendienteSalidaMovil) y 3 existentes sin cambio de firma (SP_RegistrarMarcacionJornadaMovil, SP_GuardarConstanciaMovil, SP_FirmarEnlaceCliente). Idempotente.
 -- Ejecutar con Alt+X en DBeaver sobre total_weight_stg ANTES de desplegar el backend. Primero el SP nuevo (lo llama el otro).
 
 -- ============================================================
@@ -365,6 +366,274 @@ proc: BEGIN
                                             CONCAT(' El servicio ', v_num_os, ' quedó finalizado.')), '')) AS Mensaje;
     SELECT p_tipo AS tipo, 0 AS repetida, v_estado2 AS estado, v_sig2 AS siguiente,
            TIME_FORMAT(CONVERT_TZ(v_marcado, '+00:00', '-05:00'), '%H:%i:%s') AS hora, v_lugar AS lugar, v_punt AS puntualidad, v_dif AS minutos_diferencia;
+END$$
+
+DELIMITER ;
+
+-- ============================================================
+-- SP_GuardarConstanciaMovil  (App Mobile HU-17 — firma del cliente, formato físico y "Generar constancia")
+-- Una fila por OS o por visita (os_constancia). El estado de los informes lo arma SP_ArmarFirmasOsMovil (una sola vez). Se necesita al menos un informe completo.
+--   p_accion = firma   : firma del cliente por dispositivo (p_trazos ≤ 30 000 caracteres + p_hash SHA-256) y p_nombre (quien firmó, 3 a 150).
+--              fisico  : foto del formato en papel (p_ruta_foto, guardada por el caso de uso) y p_nombre (quien firmó). Es OPCIONAL: se suma a la firma del cliente.
+--              generar : "Generar constancia": exige la firma del cliente; deja la constancia generada (una sola vez).
+--   Con el servicio ya cerrado no se cambia nada. Orden de bloqueos: orden_servicio → constancia. Auditoría: auditoria_evento (entidad os_constancia).
+-- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) generada, listo (todos los informes completos y los responsables resueltos),
+--   cierre_listo (listo + firmada + generada y sin cerrar: el caso de uso genera el PDF y registra el cierre), ruta_foto_anterior.
+-- La firma del cliente cubre también los informes (SP_CubrirFirmasConConstancia); por dispositivo exige que estén generados los de todos los equipos.
+-- p_id_programacion (programación parcial): obligatoria si la OS va por visitas: una constancia por visita (os_constancia.id_programacion),
+--   que cubre solo los informes de esa visita. NULL en una OS por OS = como siempre.
+-- Requiere la migración 105, la de la HU-15 y la 153.
+-- ============================================================
+DROP PROCEDURE IF EXISTS SP_GuardarConstanciaMovil;
+
+DELIMITER $$
+
+CREATE PROCEDURE SP_GuardarConstanciaMovil(
+    IN p_id_usuario BIGINT,
+    IN p_id_os      BIGINT,
+    IN p_accion     VARCHAR(10)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_trazos     MEDIUMTEXT   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_hash       VARCHAR(64)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_nombre     VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_ruta_foto  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_id_programacion BIGINT
+)
+proc: BEGIN
+    DECLARE v_prog   BIGINT DEFAULT NULL;
+    DECLARE v_msg_v  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_msg    VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_num    VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
+    DECLARE v_inf INT; DECLARE v_comp INT; DECLARE v_firm INT; DECLARE v_resp INT; DECLARE v_ok INT; DECLARE v_listo TINYINT;
+    DECLARE v_lock   BIGINT DEFAULT NULL;
+    DECLARE v_firmada DATETIME DEFAULT NULL; DECLARE v_gen DATETIME DEFAULT NULL; DECLARE v_cierre DATETIME DEFAULT NULL;
+    DECLARE v_foto_ant VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ahora  DATETIME DEFAULT UTC_TIMESTAMP();
+    DECLARE v_texto  VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_cierre_listo TINYINT DEFAULT 0;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+        DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+        SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
+    END;
+
+    SET p_accion = LOWER(TRIM(IFNULL(p_accion, '')));
+    SET p_nombre = NULLIF(TRIM(IFNULL(p_nombre, '')), '');
+    IF p_accion NOT IN ('firma', 'fisico', 'generar') THEN
+        SELECT 1 AS IdTipoMensaje, 'La acción de la constancia no es válida.' AS Mensaje; LEAVE proc;
+    ELSEIF p_accion = 'firma' AND (p_trazos IS NULL OR CHAR_LENGTH(p_trazos) < 20 OR CHAR_LENGTH(p_trazos) > 30000 OR NOT JSON_VALID(p_trazos)
+                                   OR IFNULL(p_hash, '') NOT REGEXP '^[0-9a-f]{64}$' OR p_nombre IS NULL OR CHAR_LENGTH(p_nombre) < 3) THEN
+        SELECT 1 AS IdTipoMensaje, 'El cliente debe firmar e indicar su nombre.' AS Mensaje; LEAVE proc;
+    ELSEIF p_accion = 'fisico' AND (NULLIF(TRIM(IFNULL(p_ruta_foto, '')), '') IS NULL OR p_nombre IS NULL OR CHAR_LENGTH(p_nombre) < 3) THEN
+        SELECT 1 AS IdTipoMensaje, 'Toma la foto del formato físico e indica el nombre de quien firmó.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    CALL SP_ContextoFirmaMovil(p_id_usuario, p_id_os, v_msg, v_num);
+    IF v_msg IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_msg AS Mensaje; LEAVE proc;
+    END IF;
+    SET v_prog = p_id_programacion;
+    CALL SP_ResolverProgramacionTecnicoMovil(p_id_usuario, p_id_os, 1, 1, v_prog, v_msg_v);
+    IF v_msg_v IS NOT NULL THEN
+        SELECT 1 AS IdTipoMensaje, v_msg_v AS Mensaje; LEAVE proc;
+    END IF;
+
+    START TRANSACTION;
+    SELECT os.id_os INTO v_lock FROM orden_servicio os WHERE os.id_os = p_id_os FOR UPDATE;
+
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+    IF v_comp = 0 THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'Aún no hay informes técnicos generados en este servicio.' AS Mensaje; LEAVE proc;
+    ELSEIF p_accion = 'firma' AND v_comp < v_inf THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('La firma del cliente vale para todos los informes: primero genera los que faltan (', v_inf - v_comp, ').') AS Mensaje; LEAVE proc;
+    END IF;
+
+    INSERT IGNORE INTO os_constancia (id_os, id_programacion, creado_por) VALUES (p_id_os, v_prog, p_id_usuario);
+    SELECT k.firmado_en, k.generada_en, k.cerrada_en, k.ruta_foto INTO v_firmada, v_gen, v_cierre, v_foto_ant
+    FROM   os_constancia k WHERE k.id_os = p_id_os AND k.clave_visita = IFNULL(v_prog, 0) FOR UPDATE;
+    IF v_cierre IS NOT NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'El servicio ya está cerrado: la constancia no se puede cambiar.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    IF p_accion = 'firma' THEN
+        UPDATE os_constancia SET modo = 'dispositivo', firmante_nombre = p_nombre, trazos = p_trazos, hash_firma = p_hash, firmado_en = v_ahora, firmado_por = p_id_usuario,
+               modificado_por = p_id_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
+        SET v_firmada = v_ahora, v_texto = CONCAT('Firma del cliente (', p_nombre, ') por dispositivo.');
+    ELSEIF p_accion = 'fisico' THEN
+        UPDATE os_constancia SET ruta_foto = p_ruta_foto, firmante_nombre = p_nombre, firmado_en = IFNULL(firmado_en, v_ahora), firmado_por = IFNULL(firmado_por, p_id_usuario),
+               modo = IF(trazos IS NULL, 'fisico', modo), modificado_por = p_id_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
+        SET v_firmada = IFNULL(v_firmada, v_ahora), v_texto = CONCAT('Formato físico de la constancia firmado por ', p_nombre, '.');
+    ELSE
+        -- Sin firma todavía solo se genera si el cliente ya tiene su link o QR vigente; el servicio no se cierra hasta que firme
+        IF v_firmada IS NULL AND (v_comp < v_inf OR NOT EXISTS (SELECT 1 FROM os_firma_enlace e
+                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND (e.id_programacion <=> v_prog)
+                                    AND e.usado_en IS NULL AND e.vence_en > v_ahora)) THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia o debes enviarle el link o QR.' AS Mensaje; LEAVE proc;
+        END IF;
+        IF v_gen IS NULL THEN
+            UPDATE os_constancia SET generada_en = v_ahora, generada_por = p_id_usuario, modificado_por = p_id_usuario
+            WHERE  id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
+            SET v_gen = v_ahora;
+        END IF;
+        SET v_texto = 'Constancia de servicio generada.';
+    END IF;
+
+    INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
+    VALUES ('os_constancia', p_id_os, CONCAT('constancia_', p_accion), NULL, p_accion, LEFT(CONCAT(v_texto, ' ', v_num), 900), p_id_usuario, NOW(),
+            JSON_OBJECT('id_os', p_id_os, 'id_programacion', v_prog, 'hash', p_hash, 'firmante', p_nombre));
+
+    -- Una sola firma del cliente cubre los informes pendientes (de la visita)
+    CALL SP_CubrirFirmasConConstancia(p_id_os, v_prog);
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+
+    SET v_cierre_listo = IF(v_listo = 1 AND v_firmada IS NOT NULL AND v_gen IS NOT NULL, 1, 0);
+    -- El cliente ya firmó: el aviso «Firma del cliente pendiente» a Jefatura (si se creó al salir de planta) deja de estar pendiente
+    UPDATE notificacion SET leido = 1, fecha_lectura = IFNULL(fecha_lectura, NOW())
+    WHERE  clave_alerta = CONCAT('firma_pendiente:', p_id_os, ':', IFNULL(v_prog, 0)) AND IFNULL(leido, 0) = 0
+      AND  EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = p_id_os AND k.clave_visita = IFNULL(v_prog, 0) AND k.firmado_en IS NOT NULL);
+    COMMIT;
+
+    SELECT 2 AS IdTipoMensaje, v_texto AS Mensaje;
+    SELECT IF(v_gen IS NULL, 0, 1) AS generada, v_listo AS listo, v_cierre_listo AS cierre_listo, IF(p_accion = 'fisico', v_foto_ant, NULL) AS ruta_foto_anterior;
+END$$
+
+DELIMITER ;
+
+-- ============================================================
+-- SP_FirmarEnlaceCliente  (página pública de firma)
+-- Enlace de un responsable (clave): firma solo sus informes. Enlace de conformidad: el cliente firma desde el enlace: queda firmada y generada la constancia, la firma cubre los informes, el enlace deja de servir y se avisa a los técnicos
+--   del servicio. Después el caso de uso genera el PDF y cierra el servicio (igual que desde la app).
+-- Programación parcial: si el enlace es de una visita (os_firma_enlace.id_programacion) la firma va a la constancia de ESA visita, cubre solo
+--   sus informes y deja sin uso solo los enlaces de esa visita. El caso de uso cierra esa visita (id_programacion en el resultado).
+-- Resultados: 1 mensaje · 2 (solo éxito) id_os, id_usuario (técnico del enlace), id_programacion (NULL = por OS).
+-- Requiere las migraciones 105, 144 y 153.
+-- ============================================================
+DROP PROCEDURE IF EXISTS SP_FirmarEnlaceCliente;
+
+DELIMITER $$
+
+CREATE PROCEDURE SP_FirmarEnlaceCliente(
+    IN p_token  VARCHAR(43)  CHARACTER SET ascii COLLATE ascii_bin,
+    IN p_trazos MEDIUMTEXT   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_hash   VARCHAR(64)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_nombre VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_ip     VARCHAR(45)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+)
+proc: BEGIN
+    DECLARE p_id_os BIGINT DEFAULT NULL;
+    DECLARE v_usuario BIGINT DEFAULT NULL;
+    DECLARE v_clave VARCHAR(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_responsable VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_cargo VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_tel VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_lock BIGINT DEFAULT NULL;
+    DECLARE v_prog BIGINT DEFAULT NULL;
+    DECLARE v_num VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_ahora DATETIME DEFAULT UTC_TIMESTAMP();
+    DECLARE v_horas INT; DECLARE v_vence DATETIME; DECLARE v_seg INT;
+    DECLARE v_inf INT; DECLARE v_comp INT; DECLARE v_firm INT; DECLARE v_resp INT; DECLARE v_ok INT; DECLARE v_listo TINYINT;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+        DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+        SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
+    END;
+
+    SET p_nombre = NULLIF(TRIM(IFNULL(p_nombre, '')), '');
+    IF p_nombre IS NULL OR CHAR_LENGTH(p_nombre) < 3 OR p_trazos IS NULL OR CHAR_LENGTH(p_trazos) > 30000 OR NOT JSON_VALID(p_trazos)
+       OR IFNULL(p_hash, '') NOT REGEXP '^[0-9a-f]{64}$' THEN
+        SELECT 1 AS IdTipoMensaje, 'Escribe tu nombre y dibuja tu firma.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    START TRANSACTION;
+    -- Primero se bloquea la orden y recién entonces se valida el enlace: dos envíos a la vez no firman dos veces
+    SELECT os.id_os, os.numero INTO v_lock, v_num FROM os_firma_enlace e JOIN orden_servicio os ON os.id_os = e.id_os WHERE e.token = p_token LIMIT 1 FOR UPDATE;
+    CALL SP_ValidarEnlaceFirma(p_token, p_id_os, v_usuario, v_clave, v_prog);
+    IF p_id_os IS NULL THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'Este enlace ya no está disponible.' AS Mensaje; LEAVE proc;
+    END IF;
+    CALL SP_ArmarFirmasOsMovil(p_id_os, v_prog, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
+    SELECT r.nombre, r.cargo, r.telefono INTO v_responsable, v_cargo, v_tel FROM tmp_fm_resp r WHERE r.clave = v_clave;
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_inf;
+    DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
+
+    -- ── Firma de un responsable: solo sus informes; el servicio sigue esperando la conformidad ──
+    IF v_clave IS NOT NULL THEN
+        IF v_responsable IS NULL THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'Los informes del servicio se están actualizando. Vuelve a intentarlo más tarde.' AS Mensaje; LEAVE proc;
+        END IF;
+        INSERT INTO os_firma_responsable (id_os, clave, nombre, cargo, telefono, modo, trazos, hash_firma, nombre_firmante, firmado_en, firmado_por, creado_por)
+        VALUES (p_id_os, v_clave, v_responsable, v_cargo, v_tel, 'dispositivo', p_trazos, p_hash, p_nombre, v_ahora, v_usuario, v_usuario)
+        ON DUPLICATE KEY UPDATE modo = VALUES(modo), trazos = VALUES(trazos), hash_firma = VALUES(hash_firma), nombre_firmante = VALUES(nombre_firmante),
+                                ruta_foto = NULL, motivo = NULL, firmado_en = VALUES(firmado_en), firmado_por = VALUES(firmado_por), version = version + 1;
+        UPDATE os_firma_enlace SET usado_en = v_ahora, usado_ip = p_ip WHERE token = p_token;
+        INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+        SELECT u.id_usuario, 5, LEFT(CONCAT('Informes firmados: ', v_num), 150),
+               LEFT(CONCAT(p_nombre, ' firmó desde el enlace los informes de ', v_responsable, ' en ', v_num, '.'), 3000), 'orden_servicio', p_id_os, NOW(), v_usuario
+        FROM   usuario u
+        WHERE  u.eliminado_en IS NULL AND u.estado = 'activo'
+          AND (u.id_usuario = v_usuario
+               OR u.id_usuario = (SELECT os.id_tecnico_principal FROM orden_servicio os WHERE os.id_os = p_id_os)
+               OR EXISTS (SELECT 1 FROM os_personal op WHERE op.id_os = p_id_os AND op.id_usuario = u.id_usuario AND op.eliminado_en IS NULL));
+        INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
+        VALUES ('os_firma_responsable', p_id_os, 'firma_enlace', 'pendiente', 'dispositivo', LEFT(CONCAT('Firma de ', v_responsable, ' (', p_nombre, ') desde el enlace · ', v_num), 900),
+                v_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'clave', v_clave, 'hash', p_hash, 'firmante', p_nombre, 'ip', p_ip));
+        COMMIT;
+        SELECT 2 AS IdTipoMensaje, 'Firma registrada. ¡Gracias!' AS Mensaje;
+        SELECT p_id_os AS id_os, v_usuario AS id_usuario, v_prog AS id_programacion;
+        LEAVE proc;
+    END IF;
+
+    IF v_inf = 0 OR v_comp < v_inf THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'Los informes del servicio se están actualizando. Vuelve a intentarlo más tarde.' AS Mensaje; LEAVE proc;
+    END IF;
+
+    INSERT IGNORE INTO os_constancia (id_os, id_programacion, creado_por) VALUES (p_id_os, v_prog, v_usuario);
+    UPDATE os_constancia SET modo = 'dispositivo', firmante_nombre = p_nombre, trazos = p_trazos, hash_firma = p_hash, firmado_en = v_ahora, firmado_por = v_usuario,
+           generada_en = v_ahora, generada_por = v_usuario, modificado_por = v_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
+    CALL SP_CubrirFirmasConConstancia(p_id_os, v_prog);
+    -- Dejan de servir los enlaces de esa visita (los de otras visitas siguen)
+    UPDATE os_firma_enlace SET usado_en = v_ahora, usado_ip = p_ip WHERE id_os = p_id_os AND (id_programacion <=> v_prog) AND usado_en IS NULL;
+
+    INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+    SELECT u.id_usuario, 5, LEFT(CONCAT('El cliente firmó la conformidad: ', v_num), 150),
+           LEFT(CONCAT(p_nombre, ' firmó desde el enlace la constancia e informes de ', v_num, '. El servicio se cierra con esta firma.'), 3000),
+           'orden_servicio', p_id_os, NOW(), v_usuario
+    FROM   usuario u
+    WHERE  u.eliminado_en IS NULL AND u.estado = 'activo'
+      AND (u.id_usuario = v_usuario
+           OR u.id_usuario = (SELECT os.id_tecnico_principal FROM orden_servicio os WHERE os.id_os = p_id_os)
+           OR EXISTS (SELECT 1 FROM os_personal op WHERE op.id_os = p_id_os AND op.id_usuario = u.id_usuario AND op.eliminado_en IS NULL));
+
+    INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
+    VALUES ('os_constancia', p_id_os, 'constancia_firma_enlace', 'pendiente', 'firma', LEFT(CONCAT('Firma del cliente (', p_nombre, ') desde el enlace · ', v_num), 900),
+            v_usuario, NOW(), JSON_OBJECT('id_os', p_id_os, 'id_programacion', v_prog, 'hash', p_hash, 'firmante', p_nombre, 'ip', p_ip));
+    -- El cliente ya firmó: el aviso «Firma del cliente pendiente» a Jefatura (si se creó al salir de planta) deja de estar pendiente
+    UPDATE notificacion SET leido = 1, fecha_lectura = IFNULL(fecha_lectura, NOW())
+    WHERE  clave_alerta = CONCAT('firma_pendiente:', p_id_os, ':', IFNULL(v_prog, 0)) AND IFNULL(leido, 0) = 0
+      AND  EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = p_id_os AND k.clave_visita = IFNULL(v_prog, 0) AND k.firmado_en IS NOT NULL);
+    COMMIT;
+
+    SELECT 2 AS IdTipoMensaje, 'Firma registrada. ¡Gracias!' AS Mensaje;
+    SELECT p_id_os AS id_os, v_usuario AS id_usuario, v_prog AS id_programacion;
 END$$
 
 DELIMITER ;
