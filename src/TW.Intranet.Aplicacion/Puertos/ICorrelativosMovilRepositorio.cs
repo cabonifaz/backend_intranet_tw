@@ -16,6 +16,6 @@ public interface ICorrelativosMovilRepositorio
 
     // Jefe de Metrología
     Task<RespuestaDto<CorrelativosJefaturaDto>> ObtenerPanelJefaturaAsync(long idUsuario, CancellationToken ct);
-    Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, CancellationToken ct);
+    Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, CancellationToken ct);
     Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, CancellationToken ct);
 }

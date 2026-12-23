@@ -95,6 +95,8 @@ public record CorrelativosJefaturaDto(KpisCorrelativosDto Kpis, IReadOnlyList<Ti
 public class AsignarCorrelativoDto
 {
     public string? Correlativo { get; set; }
+    /// <summary>Obligatorio: el metrólogo responsable (sale en los PDF). Lo elige el jefe; la app solo le sugiere al técnico solicitante.</summary>
+    public long? IdResponsable { get; set; }
 }
 
 public record AsignacionCorrelativoDto(

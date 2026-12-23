@@ -17,7 +17,7 @@ public class EditarCorrelativoPruebas
         }
         public Task<RespuestaDto<SolicitudCorrelativoDto>> ObtenerSolicitudAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<CorrelativosJefaturaDto>> ObtenerPanelJefaturaAsync(long idUsuario, CancellationToken ct) => throw new NotImplementedException();
-        public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<TicketCreadoDto>> SolicitarAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? obs, string? tipoOtro, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<IReadOnlyList<TicketCorrelativoDto>>> ObtenerTicketsAsync(long idUsuario, string filtro, long? idOs, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, string codigo, CancellationToken ct) => throw new NotImplementedException();
@@ -58,6 +58,18 @@ public class EditarCorrelativoPruebas
         Assert.Null(repo.Llamada);
     }
 
+    [Fact]
+    public async Task Asignar_sin_elegir_el_responsable_se_rechaza_antes_del_correlativo()
+    {
+        var (caso, _) = Armar();
+        foreach (var id in new long?[] { null, 0, -3 })
+        {
+            var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = "CC-0001-2026", IdResponsable = id });
+            Assert.Equal(1, r.IdTipoMensaje);
+            Assert.Equal("Elige el responsable del correlativo.", r.Mensaje);
+        }
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -65,7 +77,7 @@ public class EditarCorrelativoPruebas
     public async Task Asignar_sin_escribir_el_correlativo_se_rechaza_porque_el_sistema_no_sugiere_ninguno(string? codigo)
     {
         var (caso, _) = Armar();
-        var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = codigo });
+        var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = codigo, IdResponsable = 11 });
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal("Escribe el correlativo.", r.Mensaje);
     }

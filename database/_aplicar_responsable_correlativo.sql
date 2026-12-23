@@ -21,6 +21,8 @@ FROM   information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME
 --     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), de 0001 a 9999, y si es mayor que el último emitido la secuencia salta a ese número.
 --   Orden de bloqueos: ticket → fila del año de la secuencia → correlativo (índices únicos como red de seguridad ante cualquier carrera).
 --   Avisa al técnico ("Correlativo asignado · TK… · BAL-… · Metrología asignó el correlativo CC-…") y deja auditoría (auditoria_evento, ticket_metrologia).
+--   p_id_responsable OBLIGATORIO: el metrólogo que sale como responsable en los PDF y en la cabecera del informe. Lo elige el jefe escribiendo su nombre
+--     (la app solo le señala como sugerencia al técnico solicitante). Debe ser un usuario activo del área Metrología, el técnico solicitante o quien asigna.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) id_ticket, numero, estado, correlativo, asignado_en (hora de Lima), asignado_por, tecnico,
 --   siguiente_sugerido (el que sigue ahora).
 -- ============================================================
@@ -31,7 +33,8 @@ DELIMITER $$
 CREATE PROCEDURE SP_AsignarCorrelativoMovil(
     IN p_id_usuario  BIGINT,
     IN p_id_ticket   BIGINT,
-    IN p_correlativo VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_correlativo VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_id_responsable BIGINT
 )
 proc: BEGIN
     DECLARE v_area        VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -60,6 +63,8 @@ proc: BEGIN
     DECLARE v_sig_num     INT;
     DECLARE v_sig_cod     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_sig_anio    SMALLINT;
+    DECLARE v_ok_resp     INT DEFAULT 0;
+    DECLARE v_nombre_resp VARCHAR(220) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR 1062
     BEGIN
@@ -79,6 +84,9 @@ proc: BEGIN
     CALL SP_ResolverJefaturaMovil(p_id_usuario, v_area, v_sede, v_aut_area, v_aut_general);
     IF v_area IS NULL OR v_area <> 'metrologia' THEN
         SELECT 1 AS IdTipoMensaje, 'Solo el área de Metrología puede asignar correlativos.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF IFNULL(p_id_responsable, 0) <= 0 THEN
+        SELECT 1 AS IdTipoMensaje, 'Elige el responsable del correlativo.' AS Mensaje; LEAVE proc;
     END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
     IF v_cod_in IS NULL THEN
@@ -120,6 +128,18 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, CONCAT(v_numero_tk, ' fue cancelado.') AS Mensaje; LEAVE proc;
     END IF;
 
+    -- Responsable: usuario activo del área Metrología, el técnico solicitante o quien asigna
+    CALL SP_ArmarTecnicosMetrologiaMovil();
+    SELECT COUNT(*) INTO v_ok_resp
+    FROM   usuario u
+    WHERE  u.id_usuario = p_id_responsable AND u.eliminado_en IS NULL AND u.estado = 'activo'
+      AND (u.id_usuario IN (SELECT tt.id_usuario FROM tmp_tm_tec tt) OR u.id_usuario = v_tecnico OR u.id_usuario = p_id_usuario);
+    DROP TEMPORARY TABLE IF EXISTS tmp_tm_tec;
+    IF v_ok_resp = 0 THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'El responsable debe ser un usuario activo del área de Metrología.' AS Mensaje; LEAVE proc;
+    END IF;
+
     IF v_estruct = 1 THEN
         SET v_anio = v_anio_in, v_num = v_num_in, v_cod = v_cod_in;
         INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
@@ -147,24 +167,32 @@ proc: BEGIN
     SET v_id_corr = LAST_INSERT_ID();
 
     UPDATE ticket_metrologia
-    SET    estado = 'asignado', correlativo_asignado = v_cod, id_correlativo = v_id_corr, id_metrologo_asignado = p_id_usuario, id_responsable = v_tecnico,
+    SET    estado = 'asignado', correlativo_asignado = v_cod, id_correlativo = v_id_corr, id_metrologo_asignado = p_id_usuario, id_responsable = p_id_responsable,
            fecha_asignacion = v_ahora, modificado_por = p_id_usuario
     WHERE  id_ticket_met = p_id_ticket;
 
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_jf  FROM usuario u WHERE u.id_usuario = p_id_usuario LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_tec FROM usuario u WHERE u.id_usuario = v_tecnico LIMIT 1;
+    SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_resp FROM usuario u WHERE u.id_usuario = p_id_responsable LIMIT 1;
     SELECT COALESCE(ec.codigo_cliente, ec.codigo_tw) INTO v_cod_eq FROM equipo_cliente ec WHERE ec.id_equipo = v_id_eq LIMIT 1;
 
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
     VALUES (v_tecnico, 5, 'Correlativo asignado',
             LEFT(CONCAT(v_numero_tk, ' · ', IFNULL(v_cod_eq, ''), ' · Metrología asignó el correlativo ', v_cod, '.'), 500),
             'ticket_metrologia', p_id_ticket, NOW(), p_id_usuario);
+    -- Si el responsable es otra persona, también se le avisa
+    IF p_id_responsable <> v_tecnico THEN
+        INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
+        VALUES (p_id_responsable, 5, 'Correlativo asignado',
+                LEFT(CONCAT(v_numero_tk, ' · ', IFNULL(v_cod_eq, ''), ' · Metrología te asignó como responsable del correlativo ', v_cod, '.'), 500),
+                'ticket_metrologia', p_id_ticket, NOW(), p_id_usuario);
+    END IF;
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('ticket_metrologia', p_id_ticket, 'asignar_correlativo', 'solicitado', 'asignado',
             LEFT(CONCAT(v_nombre_jf, ' asignó el correlativo ', v_cod, ' al ticket ', v_numero_tk, ' de ', IFNULL(v_nombre_tec, ''), '.'), 900),
             p_id_usuario, NOW(),
-            JSON_OBJECT('ticket', v_numero_tk, 'correlativo', v_cod, 'id_correlativo', v_id_corr, 'sugerido', FALSE, 'id_tecnico', v_tecnico));
+            JSON_OBJECT('ticket', v_numero_tk, 'correlativo', v_cod, 'id_correlativo', v_id_corr, 'sugerido', FALSE, 'id_tecnico', v_tecnico, 'id_responsable', p_id_responsable, 'responsable', v_nombre_resp));
 
     COMMIT;
 
