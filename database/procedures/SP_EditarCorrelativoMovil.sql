@@ -3,7 +3,7 @@
 -- El Jefe de Metrología (SP_ResolverJefaturaMovil = metrologia) corrige el correlativo y/o el metrólogo responsable de un ticket ya ASIGNADO.
 --   Solo mientras el correlativo no se haya usado: ticket en estado «asignado» (no «despachado»), sin informe del equipo con ese N° de certificado y sin certificado subido.
 --   p_correlativo NULL / vacío = no se cambia el número. Si viene: formato LIBRE (hasta 20 caracteres; la empresa lo genera en otro sistema), no emitido antes (asignado, reservado o usado).
---     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), desde 0001, y si es mayor que el último emitido la secuencia salta a ese número. El número anterior queda sin emitir.
+--     Texto libre (desde una letra hasta 20 caracteres): no se valida año ni número y no toca ninguna secuencia; solo no se repite el mismo texto.
 --   p_id_responsable NULL = no se cambia. Si viene: usuario activo del área Metrología (técnico, sin jefaturas ni asistentes), el técnico solicitante o quien edita.
 --   Avisa al técnico solicitante y deja auditoría. El responsable es el que sale en los PDF del cliente y en la cabecera del informe.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) id_ticket, numero, estado, correlativo, id_responsable, responsable, tecnico.
@@ -23,7 +23,6 @@ proc: BEGIN
     DECLARE v_sede        VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aut_area    VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aut_general TINYINT DEFAULT 0;
-    DECLARE v_estruct     TINYINT DEFAULT 0;
     DECLARE v_cod_in      VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_estado      VARCHAR(12)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_numero_tk   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -75,16 +74,7 @@ proc: BEGIN
         IF CHAR_LENGTH(v_cod_in) > 20 THEN
             SELECT 1 AS IdTipoMensaje, 'El correlativo puede tener hasta 20 caracteres.' AS Mensaje; LEAVE proc;
         END IF;
-        -- Formato libre (la empresa lo genera en otro sistema). Solo CC-####-AAAA sigue la secuencia propia de la app.
-        IF v_cod_in REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
-            SET v_estruct = 1;
-            IF CAST(RIGHT(v_cod_in, 4) AS UNSIGNED) <> YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
-                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo debe ser del año ', YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR), '.') AS Mensaje; LEAVE proc;
-            END IF;
-            IF CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED) < 1 THEN
-                SELECT 1 AS IdTipoMensaje, 'El número del correlativo debe ser desde 0001.' AS Mensaje; LEAVE proc;
-            END IF;
-        END IF;
+        -- Texto libre: cualquier nombre, desde una letra hasta 20 caracteres (la empresa lo genera en otro sistema). No sigue ninguna secuencia ni formato.
     END IF;
 
     START TRANSACTION;
@@ -133,26 +123,13 @@ proc: BEGIN
     -- Número
     IF v_cod_in IS NOT NULL AND v_cod_in <> IFNULL(v_corr_ant, '') THEN
         SET v_cod = v_cod_in;
-        IF v_estruct = 1 THEN
-            SET v_anio = CAST(RIGHT(v_cod_in, 4) AS UNSIGNED), v_num = CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED);
-            INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
-            SELECT s.ultimo INTO v_ultimo FROM correlativo_secuencia s WHERE s.anio = v_anio FOR UPDATE;
-            IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.anio = v_anio AND c.numero = v_num AND c.id_correlativo <> IFNULL(v_id_corr, 0)) THEN
-                ROLLBACK;
-                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
-            END IF;
-            IF v_num > v_ultimo THEN
-                UPDATE correlativo_secuencia SET ultimo = v_num WHERE anio = v_anio;
-            END IF;
-        ELSE
-            -- Formato libre: no toca la secuencia; año 0 y un número interno consecutivo (solo para los índices únicos)
-            SET v_anio = 0;
-            IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.codigo = v_cod AND c.id_correlativo <> IFNULL(v_id_corr, 0)) THEN
-                ROLLBACK;
-                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
-            END IF;
-            SELECT IFNULL(MAX(c.numero), 0) + 1 INTO v_num FROM correlativo_metrologia c WHERE c.anio = 0;
+        -- Texto libre: no toca ninguna secuencia; año 0 y un número interno consecutivo (solo para los índices únicos). No se repite el mismo texto.
+        SET v_anio = 0;
+        IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.codigo = v_cod AND c.id_correlativo <> IFNULL(v_id_corr, 0)) THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
         END IF;
+        SELECT IFNULL(MAX(c.numero), 0) + 1 INTO v_num FROM correlativo_metrologia c WHERE c.anio = 0;
         UPDATE correlativo_metrologia SET anio = v_anio, numero = v_num, codigo = v_cod, modificado_por = p_id_usuario WHERE id_correlativo = v_id_corr;
         SET v_cambia_cod = 1;
     ELSE

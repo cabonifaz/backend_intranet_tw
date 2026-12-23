@@ -34,9 +34,6 @@ proc: BEGIN
     DECLARE v_id_eq       BIGINT DEFAULT NULL;
     DECLARE v_tecnico     BIGINT DEFAULT NULL;
     DECLARE v_anio        SMALLINT;
-    DECLARE v_anio_in     INT;
-    DECLARE v_estruct     TINYINT DEFAULT 0;
-    DECLARE v_num_in      INT;
     DECLARE v_num         INT DEFAULT NULL;
     DECLARE v_cod         VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_ultimo      INT DEFAULT 0;
@@ -81,18 +78,7 @@ proc: BEGIN
         IF CHAR_LENGTH(v_cod_in) > 20 THEN
             SELECT 1 AS IdTipoMensaje, 'El correlativo puede tener hasta 20 caracteres.' AS Mensaje; LEAVE proc;
         END IF;
-        -- El formato es libre (la empresa lo genera en otro sistema). Solo el formato CC-####-AAAA sigue la secuencia propia de la app.
-        IF v_cod_in REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
-            SET v_estruct = 1;
-            SET v_anio_in = CAST(RIGHT(v_cod_in, 4) AS UNSIGNED);
-            SET v_num_in  = CAST(SUBSTRING(v_cod_in, 4, 4) AS UNSIGNED);
-            IF v_anio_in <> YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR) THEN
-                SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo debe ser del año ', YEAR(UTC_TIMESTAMP() - INTERVAL 5 HOUR), '.') AS Mensaje; LEAVE proc;
-            END IF;
-            IF v_num_in < 1 THEN
-                SELECT 1 AS IdTipoMensaje, 'El número del correlativo debe ser desde 0001.' AS Mensaje; LEAVE proc;
-            END IF;
-        END IF;
+        -- Texto libre: cualquier nombre, desde una letra hasta 20 caracteres (la empresa lo genera en otro sistema). No sigue ninguna secuencia ni formato.
     END IF;
 
     START TRANSACTION;
@@ -125,26 +111,13 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'El responsable debe ser un usuario activo del área de Metrología.' AS Mensaje; LEAVE proc;
     END IF;
 
-    IF v_estruct = 1 THEN
-        SET v_anio = v_anio_in, v_num = v_num_in, v_cod = v_cod_in;
-        INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
-        SELECT s.ultimo INTO v_ultimo FROM correlativo_secuencia s WHERE s.anio = v_anio FOR UPDATE;
-        IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.anio = v_anio AND c.numero = v_num) THEN
-            ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
-        END IF;
-        IF v_num > v_ultimo THEN
-            UPDATE correlativo_secuencia SET ultimo = v_num WHERE anio = v_anio;
-        END IF;
-    ELSE
-        -- Formato libre: no toca la secuencia; se guarda con año 0 y un número interno consecutivo (solo para los índices únicos)
-        SET v_cod = v_cod_in, v_anio = 0;
-        IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.codigo = v_cod) THEN
-            ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
-        END IF;
-        SELECT IFNULL(MAX(c.numero), 0) + 1 INTO v_num FROM correlativo_metrologia c WHERE c.anio = 0;
+    -- Texto libre: no toca ninguna secuencia; se guarda con año 0 y un número interno consecutivo (solo para los índices únicos). No se repite el mismo texto.
+    SET v_cod = v_cod_in, v_anio = 0;
+    IF EXISTS (SELECT 1 FROM correlativo_metrologia c WHERE c.codigo = v_cod) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('El correlativo ', v_cod, ' ya está asignado, reservado o usado.') AS Mensaje; LEAVE proc;
     END IF;
+    SELECT IFNULL(MAX(c.numero), 0) + 1 INTO v_num FROM correlativo_metrologia c WHERE c.anio = 0;
 
     SET v_ahora = UTC_TIMESTAMP();
     INSERT INTO correlativo_metrologia (anio, numero, codigo, estado, id_ticket_met, id_tecnico, id_os, id_equipo, creado_por)
