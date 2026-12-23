@@ -34,6 +34,12 @@ public static class ValidacionCorrelativos
     }
 
     public const int MaxTipoOtro = 100;
+    /// <summary>Responsable escrito a mano (texto libre).</summary>
+    public const int MaxResponsableTexto = 100;
+    public const string MensajeResponsableLargo = "El responsable puede tener hasta 100 caracteres.";
+
+    /// <summary>Recorta el texto del responsable; vacío → null.</summary>
+    public static string? LimpiarResponsable(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
 
     public static string? ErrorSolicitud(SolicitarCorrelativoDto? d)
     {
@@ -124,14 +130,16 @@ public class CorrelativosJefaturaMovilCasoDeUso(ICorrelativosMovilRepositorio re
     {
         if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, SinUsuario));
         if (idTicket <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Ticket no encontrado."));
-        // Primero el responsable: sin él no se asigna el correlativo
-        if (d?.IdResponsable is null or <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Elige el responsable del correlativo."));
+        // Primero el responsable: sin él no se asigna el correlativo (una persona de la lista o un nombre escrito a mano)
+        var textoResp = ValidacionCorrelativos.LimpiarResponsable(d?.Responsable);
+        if (d?.IdResponsable is not > 0 && textoResp is null) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Elige o escribe el responsable del correlativo."));
+        if (textoResp is { Length: > ValidacionCorrelativos.MaxResponsableTexto }) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, ValidacionCorrelativos.MensajeResponsableLargo));
         var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d.Correlativo);
         // El correlativo lo escribe a mano el Jefe de Metrología: el sistema no sugiere ni genera ninguno
         if (valido && codigo is null) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Escribe el correlativo."));
         return !valido
             ? Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, ValidacionCorrelativos.MensajeCorrelativoLargo))
-            : repositorio.AsignarAsync(idUsuario, idTicket, codigo, d.IdResponsable.Value, ct);
+            : repositorio.AsignarAsync(idUsuario, idTicket, codigo, d!.IdResponsable is > 0 ? d.IdResponsable.Value : 0, d.IdResponsable is > 0 ? null : textoResp, ct);
     }
 
     /// <summary>Corrige el correlativo y/o el responsable de un ticket asignado y aún sin usar (antes de emitir el documento).</summary>
@@ -142,8 +150,10 @@ public class CorrelativosJefaturaMovilCasoDeUso(ICorrelativosMovilRepositorio re
         var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.Correlativo);
         if (!valido) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, ValidacionCorrelativos.MensajeCorrelativoLargo));
         if (d?.IdResponsable is <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "El responsable no es válido."));
-        if (codigo is null && d?.IdResponsable is null) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "No hay cambios que guardar."));
-        return repositorio.EditarAsync(idUsuario, idTicket, codigo, d?.IdResponsable, ct);
+        var textoResp = ValidacionCorrelativos.LimpiarResponsable(d?.Responsable);
+        if (textoResp is { Length: > ValidacionCorrelativos.MaxResponsableTexto }) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, ValidacionCorrelativos.MensajeResponsableLargo));
+        if (codigo is null && d?.IdResponsable is null && textoResp is null) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "No hay cambios que guardar."));
+        return repositorio.EditarAsync(idUsuario, idTicket, codigo, d?.IdResponsable, d?.IdResponsable is > 0 ? null : textoResp, ct);
     }
 
     /// <summary>La reserva de TODOS los técnicos de Metrología (la dispara el jefe al abrir la pantalla; idempotente por día).</summary>

@@ -10,14 +10,19 @@ public class EditarCorrelativoPruebas
     private sealed class RepoFalso : ICorrelativosMovilRepositorio
     {
         public (long Ticket, string? Codigo, long? Resp)? Llamada;
-        public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, CancellationToken ct)
+        public (long Resp, string? Texto)? Asignada;
+        public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, string? responsableTexto, CancellationToken ct)
         {
             Llamada = (idTicket, correlativo, idResponsable);
             return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(2, "ok", new CorrelativoEditadoDto(idTicket, "TK-MET-00001", "asignado", correlativo ?? "CC-0001-2026", idResponsable, null, null)));
         }
         public Task<RespuestaDto<SolicitudCorrelativoDto>> ObtenerSolicitudAsync(long idUsuario, long idOs, long idOsEquipo, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<CorrelativosJefaturaDto>> ObtenerPanelJefaturaAsync(long idUsuario, CancellationToken ct) => throw new NotImplementedException();
-        public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, string? responsableTexto, CancellationToken ct)
+        {
+            Asignada = (idResponsable, responsableTexto);
+            return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(2, "ok", new AsignacionCorrelativoDto(idTicket, "TK-MET-00001", "asignado", correlativo ?? "", null, null, null, null)));
+        }
         public Task<RespuestaDto<TicketCreadoDto>> SolicitarAsync(long idUsuario, long idOs, long idOsEquipo, int idTipo, string? obs, string? tipoOtro, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<IReadOnlyList<TicketCorrelativoDto>>> ObtenerTicketsAsync(long idUsuario, string filtro, long? idOs, CancellationToken ct) => throw new NotImplementedException();
         public Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, string codigo, CancellationToken ct) => throw new NotImplementedException();
@@ -66,7 +71,7 @@ public class EditarCorrelativoPruebas
         {
             var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = "CC-0001-2026", IdResponsable = id });
             Assert.Equal(1, r.IdTipoMensaje);
-            Assert.Equal("Elige el responsable del correlativo.", r.Mensaje);
+            Assert.Equal("Elige o escribe el responsable del correlativo.", r.Mensaje);
         }
     }
 
@@ -80,6 +85,32 @@ public class EditarCorrelativoPruebas
         var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = codigo, IdResponsable = 11 });
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal("Escribe el correlativo.", r.Mensaje);
+    }
+
+    [Fact]
+    public async Task Asignar_con_responsable_escrito_a_mano_envia_el_texto_y_ninguna_persona()
+    {
+        var (caso, repo) = Armar();
+        var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = "A", Responsable = "  AC  " });
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal((0L, (string?)"AC"), repo.Asignada);
+    }
+
+    [Fact]
+    public async Task Asignar_con_persona_y_texto_gana_la_persona()
+    {
+        var (caso, repo) = Armar();
+        await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = "B", IdResponsable = 11, Responsable = "AC" });
+        Assert.Equal((11L, (string?)null), repo.Asignada);
+    }
+
+    [Fact]
+    public async Task Responsable_escrito_de_mas_de_cien_caracteres_se_rechaza()
+    {
+        var (caso, repo) = Armar();
+        var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = "A", Responsable = new string('x', 101) });
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Asignada);
     }
 
     [Fact]

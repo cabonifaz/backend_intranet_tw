@@ -95,8 +95,8 @@ proc: BEGIN
            b.id_equipo, b.equipo, b.codigo_tw, b.numero_serie, b.marca, b.modelo, b.tipo_equipo,
            b.id_tipo_servicio, b.tipo_servicio,
            b.id_tecnico, b.tecnico,
-           (SELECT NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), '')
-            FROM ticket_metrologia tkr JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
+           (SELECT COALESCE(NULLIF(TRIM(tkr.responsable_texto), ''), NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), ''))
+            FROM ticket_metrologia tkr LEFT JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
             WHERE tkr.id_os = b.id_os AND tkr.id_equipo = b.id_equipo AND tkr.estado IN ('asignado', 'despachado') AND tkr.eliminado_en IS NULL
             ORDER BY tkr.id_ticket_met DESC LIMIT 1) AS responsable_correlativo,
            b.fecha_ejecucion, b.hora_inicio, b.hora_fin, b.duracion_min,

@@ -81,7 +81,9 @@ public record TicketJefaturaDto(
     // El técnico lo pidió en ruta a la planta, antes de los ensayos ("Pedir correlativo anticipado").
     bool Anticipado = false,
     // El metrólogo que figura como responsable en los PDF del cliente (por defecto el técnico solicitante; Jefatura puede cambiarlo mientras no se use el correlativo).
-    long? IdResponsable = null, string? Responsable = null);
+    long? IdResponsable = null, string? Responsable = null,
+    // El responsable se escribió a mano (texto libre): no es un usuario de la lista.
+    bool ResponsableLibre = false);
 
 public record ReservaTecnicoDto(long IdUsuario, string Tecnico, int Libres, string CodigosLibres, int Usados, string UsadosTexto);
 
@@ -97,6 +99,8 @@ public class AsignarCorrelativoDto
     public string? Correlativo { get; set; }
     /// <summary>Obligatorio: el metrólogo responsable (sale en los PDF). Lo elige el jefe; la app solo le sugiere al técnico solicitante.</summary>
     public long? IdResponsable { get; set; }
+    /// <summary>Alternativa a IdResponsable: un nombre escrito a mano (texto libre, hasta 100 caracteres; no es un usuario). Si vienen los dos gana la persona elegida.</summary>
+    public string? Responsable { get; set; }
 }
 
 public record AsignacionCorrelativoDto(
@@ -107,6 +111,8 @@ public class EditarCorrelativoDto
 {
     public string? Correlativo   { get; set; }
     public long?   IdResponsable { get; set; }
+    /// <summary>Responsable escrito a mano (texto libre, hasta 100 caracteres); se ignora si viene IdResponsable.</summary>
+    public string? Responsable   { get; set; }
 }
 
 public record CorrelativoEditadoDto(long IdTicket, string Numero, string Estado, string Correlativo, long? IdResponsable, string? Responsable, string? Tecnico);

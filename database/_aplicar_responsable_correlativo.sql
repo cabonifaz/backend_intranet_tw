@@ -1,4 +1,6 @@
--- Responsable del correlativo y correlativo de formato libre: columna nueva (migración 160), SP_EditarCorrelativoMovil (nuevo) y los SP que muestran al responsable. Idempotente. Ejecutar con Alt+X en DBeaver ANTES de desplegar el backend. No cambia firmas existentes.
+SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+-- Responsable del correlativo (elegido de la lista o escrito a mano) y correlativo de texto libre: columnas nuevas (migraciones 160 y 162), SP_EditarCorrelativoMovil (nuevo) y los SP que muestran al responsable. Idempotente. Ejecutar COMPLETO con Alt+X en DBeaver, en una sola ventana, ANTES de desplegar el backend. SP_AsignarCorrelativoMovil y SP_EditarCorrelativoMovil ganan el parámetro p_responsable_texto (se recrean con DROP).
 
 -- ============================================================
 -- 160 · Responsable del correlativo
@@ -14,6 +16,19 @@ SELECT 'Migración 160 · columna creada (debe ser 1)' AS verificacion, COUNT(*)
 FROM   information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_metrologia' AND COLUMN_NAME = 'id_responsable';
 
 -- ============================================================
+-- 162 · Responsable del correlativo escrito a mano
+--   ticket_metrologia.responsable_texto: nombre libre (hasta 100 caracteres) cuando Jefatura de Metrología escribe un responsable que no es un usuario de la lista.
+--   Si tiene valor, id_responsable queda NULL y ese texto es el que sale en los PDF y en la cabecera del informe. NULL = el responsable es la persona de id_responsable
+--   (o el técnico solicitante en los tickets anteriores). IDEMPOTENTE.
+-- ============================================================
+SET @sql := IF(NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_metrologia' AND COLUMN_NAME = 'responsable_texto'),
+    'ALTER TABLE ticket_metrologia ADD COLUMN responsable_texto VARCHAR(100) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+
+SELECT 'Migración 162 · columna creada (debe ser 1)' AS verificacion, COUNT(*) AS valor
+FROM   information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_metrologia' AND COLUMN_NAME = 'responsable_texto';
+
+-- ============================================================
 -- SP_AsignarCorrelativoMovil  (App Mobile HU-34 — "Asignar correlativo" del Jefe de Metrología)
 -- El Jefe de Metrología (o supervisor / administrador del área: SP_ResolverJefaturaMovil = metrologia) asigna el correlativo a un ticket solicitado.
 --   p_correlativo OBLIGATORIO: lo escribe a mano el Jefe de Metrología (el sistema NO sugiere ni genera ninguno; vacío → regla de negocio).
@@ -21,8 +36,9 @@ FROM   information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME
 --     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), de 0001 a 9999, y si es mayor que el último emitido la secuencia salta a ese número.
 --   Orden de bloqueos: ticket → fila del año de la secuencia → correlativo (índices únicos como red de seguridad ante cualquier carrera).
 --   Avisa al técnico ("Correlativo asignado · TK… · BAL-… · Metrología asignó el correlativo CC-…") y deja auditoría (auditoria_evento, ticket_metrologia).
---   p_id_responsable OBLIGATORIO: el metrólogo que sale como responsable en los PDF y en la cabecera del informe. Lo elige el jefe escribiendo su nombre
---     (la app solo le señala como sugerencia al técnico solicitante). Debe ser un usuario activo del área Metrología, el técnico solicitante o quien asigna.
+--   Responsable (el que sale en los PDF y en la cabecera del informe) OBLIGATORIO, de una de dos formas: p_id_responsable = una persona elegida de la lista (usuario activo del área
+--     Metrología, el técnico solicitante o quien asigna; se le avisa) o p_responsable_texto = un nombre escrito a mano (texto libre, 1 a 100 caracteres; no es un usuario ni recibe avisos).
+--     Si vienen los dos gana la persona elegida. La app solo le señala como sugerencia al técnico solicitante.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) id_ticket, numero, estado, correlativo, asignado_en (hora de Lima), asignado_por, tecnico,
 --   siguiente_sugerido (el que sigue ahora).
 -- ============================================================
@@ -34,13 +50,15 @@ CREATE PROCEDURE SP_AsignarCorrelativoMovil(
     IN p_id_usuario  BIGINT,
     IN p_id_ticket   BIGINT,
     IN p_correlativo VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_id_responsable BIGINT
+    IN p_id_responsable BIGINT,
+    IN p_responsable_texto VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
 )
 proc: BEGIN
     DECLARE v_area        VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_sede        VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aut_area    VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_aut_general TINYINT DEFAULT 0;
+    DECLARE v_resp_txt    VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_cod_in      VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_estado      VARCHAR(12)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_numero_tk   VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -82,8 +100,13 @@ proc: BEGIN
     IF v_area IS NULL OR v_area <> 'metrologia' THEN
         SELECT 1 AS IdTipoMensaje, 'Solo el área de Metrología puede asignar correlativos.' AS Mensaje; LEAVE proc;
     END IF;
-    IF IFNULL(p_id_responsable, 0) <= 0 THEN
-        SELECT 1 AS IdTipoMensaje, 'Elige el responsable del correlativo.' AS Mensaje; LEAVE proc;
+    -- Responsable: una persona elegida de la lista o un texto libre (gana la persona)
+    SET v_resp_txt = IF(IFNULL(p_id_responsable, 0) > 0, NULL, NULLIF(TRIM(IFNULL(p_responsable_texto, '')), ''));
+    IF IFNULL(p_id_responsable, 0) <= 0 AND v_resp_txt IS NULL THEN
+        SELECT 1 AS IdTipoMensaje, 'Elige o escribe el responsable del correlativo.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF CHAR_LENGTH(v_resp_txt) > 100 THEN
+        SELECT 1 AS IdTipoMensaje, 'El responsable puede tener hasta 100 caracteres.' AS Mensaje; LEAVE proc;
     END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
     IF v_cod_in IS NULL THEN
@@ -114,16 +137,18 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, CONCAT(v_numero_tk, ' fue cancelado.') AS Mensaje; LEAVE proc;
     END IF;
 
-    -- Responsable: usuario activo del área Metrología, el técnico solicitante o quien asigna
-    CALL SP_ArmarTecnicosMetrologiaMovil();
-    SELECT COUNT(*) INTO v_ok_resp
-    FROM   usuario u
-    WHERE  u.id_usuario = p_id_responsable AND u.eliminado_en IS NULL AND u.estado = 'activo'
-      AND (u.id_usuario IN (SELECT tt.id_usuario FROM tmp_tm_tec tt) OR u.id_usuario = v_tecnico OR u.id_usuario = p_id_usuario);
-    DROP TEMPORARY TABLE IF EXISTS tmp_tm_tec;
-    IF v_ok_resp = 0 THEN
-        ROLLBACK;
-        SELECT 1 AS IdTipoMensaje, 'El responsable debe ser un usuario activo del área de Metrología.' AS Mensaje; LEAVE proc;
+    -- Responsable elegido de la lista: usuario activo del área Metrología, el técnico solicitante o quien asigna (el texto libre no se valida contra usuarios)
+    IF v_resp_txt IS NULL THEN
+        CALL SP_ArmarTecnicosMetrologiaMovil();
+        SELECT COUNT(*) INTO v_ok_resp
+        FROM   usuario u
+        WHERE  u.id_usuario = p_id_responsable AND u.eliminado_en IS NULL AND u.estado = 'activo'
+          AND (u.id_usuario IN (SELECT tt.id_usuario FROM tmp_tm_tec tt) OR u.id_usuario = v_tecnico OR u.id_usuario = p_id_usuario);
+        DROP TEMPORARY TABLE IF EXISTS tmp_tm_tec;
+        IF v_ok_resp = 0 THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje, 'El responsable debe ser un usuario activo del área de Metrología.' AS Mensaje; LEAVE proc;
+        END IF;
     END IF;
 
     -- Texto libre: no toca ninguna secuencia; se guarda con año 0 y un número interno consecutivo (solo para los índices únicos). No se repite el mismo texto.
@@ -140,13 +165,15 @@ proc: BEGIN
     SET v_id_corr = LAST_INSERT_ID();
 
     UPDATE ticket_metrologia
-    SET    estado = 'asignado', correlativo_asignado = v_cod, id_correlativo = v_id_corr, id_metrologo_asignado = p_id_usuario, id_responsable = p_id_responsable,
+    SET    estado = 'asignado', correlativo_asignado = v_cod, id_correlativo = v_id_corr, id_metrologo_asignado = p_id_usuario,
+           id_responsable = IF(v_resp_txt IS NULL, p_id_responsable, NULL), responsable_texto = v_resp_txt,
            fecha_asignacion = v_ahora, modificado_por = p_id_usuario
     WHERE  id_ticket_met = p_id_ticket;
 
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_jf  FROM usuario u WHERE u.id_usuario = p_id_usuario LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_tec FROM usuario u WHERE u.id_usuario = v_tecnico LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_resp FROM usuario u WHERE u.id_usuario = p_id_responsable LIMIT 1;
+    SET v_nombre_resp = IFNULL(v_resp_txt, v_nombre_resp);
     SELECT COALESCE(ec.codigo_cliente, ec.codigo_tw) INTO v_cod_eq FROM equipo_cliente ec WHERE ec.id_equipo = v_id_eq LIMIT 1;
 
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
@@ -154,7 +181,7 @@ proc: BEGIN
             LEFT(CONCAT(v_numero_tk, ' · ', IFNULL(v_cod_eq, ''), ' · Metrología asignó el correlativo ', v_cod, '.'), 500),
             'ticket_metrologia', p_id_ticket, NOW(), p_id_usuario);
     -- Si el responsable es otra persona, también se le avisa
-    IF p_id_responsable <> v_tecnico THEN
+    IF v_resp_txt IS NULL AND p_id_responsable <> v_tecnico THEN
         INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
         VALUES (p_id_responsable, 5, 'Correlativo asignado',
                 LEFT(CONCAT(v_numero_tk, ' · ', IFNULL(v_cod_eq, ''), ' · Metrología te asignó como responsable del correlativo ', v_cod, '.'), 500),
@@ -165,7 +192,7 @@ proc: BEGIN
     VALUES ('ticket_metrologia', p_id_ticket, 'asignar_correlativo', 'solicitado', 'asignado',
             LEFT(CONCAT(v_nombre_jf, ' asignó el correlativo ', v_cod, ' al ticket ', v_numero_tk, ' de ', IFNULL(v_nombre_tec, ''), '.'), 900),
             p_id_usuario, NOW(),
-            JSON_OBJECT('ticket', v_numero_tk, 'correlativo', v_cod, 'id_correlativo', v_id_corr, 'sugerido', FALSE, 'id_tecnico', v_tecnico, 'id_responsable', p_id_responsable, 'responsable', v_nombre_resp));
+            JSON_OBJECT('ticket', v_numero_tk, 'correlativo', v_cod, 'id_correlativo', v_id_corr, 'sugerido', FALSE, 'id_tecnico', v_tecnico, 'id_responsable', IF(v_resp_txt IS NULL, p_id_responsable, NULL), 'responsable', v_nombre_resp, 'responsable_libre', v_resp_txt IS NOT NULL));
 
     COMMIT;
 
@@ -182,7 +209,7 @@ DELIMITER ;
 -- El Jefe de Metrología (SP_ResolverJefaturaMovil = metrologia) corrige el correlativo y/o el metrólogo responsable de un ticket ya ASIGNADO.
 --   Solo mientras el correlativo no se haya usado: ticket en estado «asignado» (no «despachado»), sin informe del equipo con ese N° de certificado y sin certificado subido.
 --   p_correlativo NULL / vacío = no se cambia el número. Si viene: formato LIBRE (hasta 20 caracteres; la empresa lo genera en otro sistema), no emitido antes (asignado, reservado o usado).
---     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), desde 0001, y si es mayor que el último emitido la secuencia salta a ese número. El número anterior queda sin emitir.
+--     Texto libre (desde una letra hasta 20 caracteres): no se valida año ni número y no toca ninguna secuencia; solo no se repite el mismo texto.
 --   p_id_responsable NULL = no se cambia. Si viene: usuario activo del área Metrología (técnico, sin jefaturas ni asistentes), el técnico solicitante o quien edita.
 --   Avisa al técnico solicitante y deja auditoría. El responsable es el que sale en los PDF del cliente y en la cabecera del informe.
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) id_ticket, numero, estado, correlativo, id_responsable, responsable, tecnico.
@@ -195,7 +222,8 @@ CREATE PROCEDURE SP_EditarCorrelativoMovil(
     IN p_id_usuario      BIGINT,
     IN p_id_ticket       BIGINT,
     IN p_correlativo     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_id_responsable  BIGINT
+    IN p_id_responsable  BIGINT,
+    IN p_responsable_texto VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
 )
 proc: BEGIN
     DECLARE v_area        VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -211,6 +239,9 @@ proc: BEGIN
     DECLARE v_id_eq       BIGINT DEFAULT NULL;
     DECLARE v_tecnico     BIGINT DEFAULT NULL;
     DECLARE v_resp_ant    BIGINT DEFAULT NULL;
+    DECLARE v_txt_ant     VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_txt_in      VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_txt         VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_resp        BIGINT DEFAULT NULL;
     DECLARE v_anio        SMALLINT;
     DECLARE v_num         INT DEFAULT NULL;
@@ -248,6 +279,10 @@ proc: BEGIN
     IF v_area IS NULL OR v_area <> 'metrologia' THEN
         SELECT 1 AS IdTipoMensaje, 'Solo el área de Metrología puede corregir correlativos.' AS Mensaje; LEAVE proc;
     END IF;
+    SET v_txt_in = IF(IFNULL(p_id_responsable, 0) > 0, NULL, NULLIF(TRIM(IFNULL(p_responsable_texto, '')), ''));
+    IF CHAR_LENGTH(v_txt_in) > 100 THEN
+        SELECT 1 AS IdTipoMensaje, 'El responsable puede tener hasta 100 caracteres.' AS Mensaje; LEAVE proc;
+    END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
     IF v_cod_in IS NOT NULL THEN
         IF CHAR_LENGTH(v_cod_in) > 20 THEN
@@ -258,8 +293,8 @@ proc: BEGIN
 
     START TRANSACTION;
 
-    SELECT t.estado, t.numero, t.correlativo_asignado, t.id_correlativo, t.id_os, t.id_equipo, t.id_tecnico_solicitante, COALESCE(t.id_responsable, t.id_tecnico_solicitante)
-    INTO   v_estado, v_numero_tk, v_corr_ant, v_id_corr, v_id_os, v_id_eq, v_tecnico, v_resp_ant
+    SELECT t.estado, t.numero, t.correlativo_asignado, t.id_correlativo, t.id_os, t.id_equipo, t.id_tecnico_solicitante, COALESCE(t.id_responsable, t.id_tecnico_solicitante), NULLIF(TRIM(t.responsable_texto), '')
+    INTO   v_estado, v_numero_tk, v_corr_ant, v_id_corr, v_id_os, v_id_eq, v_tecnico, v_resp_ant, v_txt_ant
     FROM   ticket_metrologia t
     WHERE  t.id_ticket_met = p_id_ticket AND t.eliminado_en IS NULL
     FOR UPDATE;
@@ -284,8 +319,14 @@ proc: BEGIN
     END IF;
 
     -- Responsable
-    SET v_resp = IFNULL(p_id_responsable, v_resp_ant);
-    IF p_id_responsable IS NOT NULL AND p_id_responsable <> IFNULL(v_resp_ant, 0) THEN
+    -- Con un responsable escrito a mano el id no cuenta (no es un usuario)
+    IF v_txt_ant IS NOT NULL THEN SET v_resp_ant = NULL; END IF;
+    SET v_resp = IF(IFNULL(p_id_responsable, 0) > 0, p_id_responsable, v_resp_ant);
+    SET v_txt  = IF(IFNULL(p_id_responsable, 0) > 0, NULL, v_txt_ant);
+    IF v_txt_in IS NOT NULL AND v_txt_in <> IFNULL(v_txt_ant, '') THEN
+        -- Responsable escrito a mano (no es un usuario: no se valida ni recibe avisos)
+        SET v_resp = NULL, v_txt = v_txt_in, v_cambia_resp = 1;
+    ELSEIF IFNULL(p_id_responsable, 0) > 0 AND (p_id_responsable <> IFNULL(v_resp_ant, 0) OR v_txt_ant IS NOT NULL) THEN
         CALL SP_ArmarTecnicosMetrologiaMovil();
         SELECT COUNT(*) INTO v_ok_resp
         FROM   usuario u
@@ -321,13 +362,15 @@ proc: BEGIN
     END IF;
 
     UPDATE ticket_metrologia
-    SET    correlativo_asignado = v_cod, id_responsable = v_resp, modificado_por = p_id_usuario
+    SET    correlativo_asignado = v_cod, id_responsable = v_resp, responsable_texto = v_txt, modificado_por = p_id_usuario
     WHERE  id_ticket_met = p_id_ticket;
 
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_jf   FROM usuario u WHERE u.id_usuario = p_id_usuario LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_tec  FROM usuario u WHERE u.id_usuario = v_tecnico LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_ant  FROM usuario u WHERE u.id_usuario = v_resp_ant LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_resp FROM usuario u WHERE u.id_usuario = v_resp LIMIT 1;
+    SET v_nombre_ant  = IFNULL(v_txt_ant, v_nombre_ant);
+    SET v_nombre_resp = IFNULL(v_txt, v_nombre_resp);
     SELECT COALESCE(ec.codigo_cliente, ec.codigo_tw) INTO v_cod_eq FROM equipo_cliente ec WHERE ec.id_equipo = v_id_eq LIMIT 1;
 
     IF v_cambia_cod = 1 THEN SET v_cambios = CONCAT('correlativo ', IFNULL(v_corr_ant, ''), ' → ', v_cod); END IF;
@@ -355,7 +398,6 @@ proc: BEGIN
 END$$
 
 DELIMITER ;
-
 
 -- ============================================================
 -- SP_ObtenerCorrelativosJefaturaMovil  (App Mobile HU-34 — "Correlativos · Solicitudes de los técnicos" del Jefe de Metrología · solo lectura)
@@ -447,8 +489,9 @@ proc: BEGIN
            CONVERT_TZ(t.fecha_asignacion, '+00:00', '-05:00') AS asignado_en,
            TRIM(CONCAT(IFNULL(uj.nombre, ''), ' ', IFNULL(uj.apellido, ''))) AS asignado_por,
            IFNULL(t.anticipado, 0) AS anticipado,
-           COALESCE(t.id_responsable, t.id_tecnico_solicitante) AS id_responsable,
-           TRIM(CONCAT(IFNULL(ur.nombre, ''), ' ', IFNULL(ur.apellido, ''))) AS responsable
+           IF(NULLIF(TRIM(t.responsable_texto), '') IS NULL, COALESCE(t.id_responsable, t.id_tecnico_solicitante), NULL) AS id_responsable,
+           COALESCE(NULLIF(TRIM(t.responsable_texto), ''), TRIM(CONCAT(IFNULL(ur.nombre, ''), ' ', IFNULL(ur.apellido, '')))) AS responsable,
+           IF(NULLIF(TRIM(t.responsable_texto), '') IS NULL, 0, 1) AS responsable_libre
     FROM   ticket_metrologia t
     JOIN   orden_servicio os ON os.id_os = t.id_os
     LEFT JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo
@@ -486,7 +529,6 @@ proc: BEGIN
 END$$
 
 DELIMITER ;
-
 
 -- ============================================================
 -- SP_ObtenerCabeceraInformeMovil  (App Mobile HU-15 — Cabecera del informe: Datos · Detalle Serv. · Observación y pruebas · solo lectura)
@@ -607,8 +649,8 @@ proc: BEGIN
            NULLIF(ec.ubicacion_especifica, '') AS ubicacion, ec.clase_exactitud AS clase, ec.clasificacion AS tipo_equipo,
            pr.numero AS propuesta, NULLIF(TRIM(CONCAT(IFNULL(ucom.nombre, ''), ' ', IFNULL(ucom.apellido, ''))), '') AS comercial,
            -- Con correlativo asignado, el responsable que se registró en él; si no, quien abre la cabecera
-           COALESCE((SELECT NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), '')
-            FROM ticket_metrologia tkr JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
+           COALESCE((SELECT COALESCE(NULLIF(TRIM(tkr.responsable_texto), ''), NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), ''))
+            FROM ticket_metrologia tkr LEFT JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
             WHERE tkr.id_os = p_id_os AND tkr.id_equipo = v_id_eq AND tkr.estado IN ('asignado', 'despachado') AND tkr.eliminado_en IS NULL
             ORDER BY tkr.id_ticket_met DESC LIMIT 1),
                     NULLIF(TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))), '')) AS tecnico,
@@ -704,7 +746,6 @@ proc: BEGIN
 END$$
 
 DELIMITER ;
-
 
 -- HU-57 (Sprint 5) Revisión Técnica: modal "Detalle del Servicio Técnico" y pantalla de edición (HU-58).
 -- Acceso: rt_bandeja (y el informe debe estar en el alcance del usuario, ver SP_ArmarBaseInformes).
@@ -803,8 +844,8 @@ proc: BEGIN
            b.id_equipo, b.equipo, b.codigo_tw, b.numero_serie, b.marca, b.modelo, b.tipo_equipo,
            b.id_tipo_servicio, b.tipo_servicio,
            b.id_tecnico, b.tecnico,
-           (SELECT NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), '')
-            FROM ticket_metrologia tkr JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
+           (SELECT COALESCE(NULLIF(TRIM(tkr.responsable_texto), ''), NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), ''))
+            FROM ticket_metrologia tkr LEFT JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
             WHERE tkr.id_os = b.id_os AND tkr.id_equipo = b.id_equipo AND tkr.estado IN ('asignado', 'despachado') AND tkr.eliminado_en IS NULL
             ORDER BY tkr.id_ticket_met DESC LIMIT 1) AS responsable_correlativo,
            b.fecha_ejecucion, b.hora_inicio, b.hora_fin, b.duracion_min,
@@ -961,7 +1002,6 @@ END$$
 
 DELIMITER ;
 
-
 -- ============================================================
 -- SP_GuardarCertificadoMovil  (App Mobile HU-14 — "Correlativo y certificado" → Guardar; marca el correlativo como USADO)
 -- Guarda el N° de certificado / constancia del equipo en su informe técnico (informe_tecnico.numero_certificado) y marca el correlativo como usado.
@@ -1102,7 +1142,6 @@ proc: BEGIN
 END$$
 
 DELIMITER ;
-
 
 -- ============================================================
 -- SP_GuardarCertificadoOmEquipo  (M17 · HU-101 Subir o reemplazar el certificado de un equipo · validación y escritura)

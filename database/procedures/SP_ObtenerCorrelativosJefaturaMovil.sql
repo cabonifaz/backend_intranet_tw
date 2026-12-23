@@ -88,8 +88,9 @@ proc: BEGIN
            CONVERT_TZ(t.fecha_asignacion, '+00:00', '-05:00') AS asignado_en,
            TRIM(CONCAT(IFNULL(uj.nombre, ''), ' ', IFNULL(uj.apellido, ''))) AS asignado_por,
            IFNULL(t.anticipado, 0) AS anticipado,
-           COALESCE(t.id_responsable, t.id_tecnico_solicitante) AS id_responsable,
-           TRIM(CONCAT(IFNULL(ur.nombre, ''), ' ', IFNULL(ur.apellido, ''))) AS responsable
+           IF(NULLIF(TRIM(t.responsable_texto), '') IS NULL, COALESCE(t.id_responsable, t.id_tecnico_solicitante), NULL) AS id_responsable,
+           COALESCE(NULLIF(TRIM(t.responsable_texto), ''), TRIM(CONCAT(IFNULL(ur.nombre, ''), ' ', IFNULL(ur.apellido, '')))) AS responsable,
+           IF(NULLIF(TRIM(t.responsable_texto), '') IS NULL, 0, 1) AS responsable_libre
     FROM   ticket_metrologia t
     JOIN   orden_servicio os ON os.id_os = t.id_os
     LEFT JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo

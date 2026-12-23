@@ -194,7 +194,8 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                         FechaHora(r, "solicitado_en"), Entero(r, "minutos"),
                         Texto(r, "correlativo"), FechaHora(r, "asignado_en"), Texto(r, "asignado_por") is { Length: > 0 } a ? a : null,
                         Booleano(r, "anticipado"),
-                        r.IsDBNull(r.GetOrdinal("id_responsable")) ? null : EnteroLargo(r, "id_responsable"), Texto(r, "responsable") is { Length: > 0 } rs ? rs : null));
+                        r.IsDBNull(r.GetOrdinal("id_responsable")) ? null : EnteroLargo(r, "id_responsable"), Texto(r, "responsable") is { Length: > 0 } rs ? rs : null,
+                        Booleano(r, "responsable_libre")));
 
                 // 4 Reserva por técnico
                 await r.NextResultAsync(ct);
@@ -212,7 +213,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<CorrelativosJefaturaDto>(2, mensaje, new CorrelativosJefaturaDto(kpis, tickets, reserva, responsables));
             }, ct);
 
-    public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, CancellationToken ct) =>
+    public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, string? responsableTexto, CancellationToken ct) =>
         EjecutarAsync<AsignacionCorrelativoDto>("SP_AsignarCorrelativoMovil",
             p =>
             {
@@ -220,6 +221,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_ticket",   idTicket);
                 p.AddWithValue("p_correlativo", Valor(correlativo));
                 p.AddWithValue("p_id_responsable", idResponsable);
+                p.AddWithValue("p_responsable_texto", Valor(responsableTexto));
             },
             async (r, mensaje) =>
             {
@@ -230,7 +232,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                     FechaHora(r, "asignado_en"), Texto(r, "asignado_por"), Texto(r, "tecnico"), Texto(r, "siguiente_sugerido")));
             }, ct);
 
-    public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, CancellationToken ct) =>
+    public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, string? responsableTexto, CancellationToken ct) =>
         EjecutarAsync<CorrelativoEditadoDto>("SP_EditarCorrelativoMovil",
             p =>
             {
@@ -238,6 +240,7 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_ticket",      idTicket);
                 p.AddWithValue("p_correlativo",    Valor(correlativo));
                 p.AddWithValue("p_id_responsable", Valor(idResponsable));
+                p.AddWithValue("p_responsable_texto", Valor(responsableTexto));
             },
             async (r, mensaje) =>
             {

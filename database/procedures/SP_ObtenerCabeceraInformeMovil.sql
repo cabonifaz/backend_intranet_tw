@@ -117,8 +117,8 @@ proc: BEGIN
            NULLIF(ec.ubicacion_especifica, '') AS ubicacion, ec.clase_exactitud AS clase, ec.clasificacion AS tipo_equipo,
            pr.numero AS propuesta, NULLIF(TRIM(CONCAT(IFNULL(ucom.nombre, ''), ' ', IFNULL(ucom.apellido, ''))), '') AS comercial,
            -- Con correlativo asignado, el responsable que se registró en él; si no, quien abre la cabecera
-           COALESCE((SELECT NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), '')
-            FROM ticket_metrologia tkr JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
+           COALESCE((SELECT COALESCE(NULLIF(TRIM(tkr.responsable_texto), ''), NULLIF(TRIM(CONCAT(IFNULL(urc.nombre, ''), ' ', IFNULL(urc.apellido, ''))), ''))
+            FROM ticket_metrologia tkr LEFT JOIN usuario urc ON urc.id_usuario = COALESCE(tkr.id_responsable, tkr.id_tecnico_solicitante)
             WHERE tkr.id_os = p_id_os AND tkr.id_equipo = v_id_eq AND tkr.estado IN ('asignado', 'despachado') AND tkr.eliminado_en IS NULL
             ORDER BY tkr.id_ticket_met DESC LIMIT 1),
                     NULLIF(TRIM(CONCAT(IFNULL(ut.nombre, ''), ' ', IFNULL(ut.apellido, ''))), '')) AS tecnico,

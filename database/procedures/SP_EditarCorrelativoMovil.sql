@@ -16,7 +16,8 @@ CREATE PROCEDURE SP_EditarCorrelativoMovil(
     IN p_id_usuario      BIGINT,
     IN p_id_ticket       BIGINT,
     IN p_correlativo     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_id_responsable  BIGINT
+    IN p_id_responsable  BIGINT,
+    IN p_responsable_texto VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
 )
 proc: BEGIN
     DECLARE v_area        VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
@@ -32,6 +33,9 @@ proc: BEGIN
     DECLARE v_id_eq       BIGINT DEFAULT NULL;
     DECLARE v_tecnico     BIGINT DEFAULT NULL;
     DECLARE v_resp_ant    BIGINT DEFAULT NULL;
+    DECLARE v_txt_ant     VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_txt_in      VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_txt         VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_resp        BIGINT DEFAULT NULL;
     DECLARE v_anio        SMALLINT;
     DECLARE v_num         INT DEFAULT NULL;
@@ -69,6 +73,10 @@ proc: BEGIN
     IF v_area IS NULL OR v_area <> 'metrologia' THEN
         SELECT 1 AS IdTipoMensaje, 'Solo el área de Metrología puede corregir correlativos.' AS Mensaje; LEAVE proc;
     END IF;
+    SET v_txt_in = IF(IFNULL(p_id_responsable, 0) > 0, NULL, NULLIF(TRIM(IFNULL(p_responsable_texto, '')), ''));
+    IF CHAR_LENGTH(v_txt_in) > 100 THEN
+        SELECT 1 AS IdTipoMensaje, 'El responsable puede tener hasta 100 caracteres.' AS Mensaje; LEAVE proc;
+    END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
     IF v_cod_in IS NOT NULL THEN
         IF CHAR_LENGTH(v_cod_in) > 20 THEN
@@ -79,8 +87,8 @@ proc: BEGIN
 
     START TRANSACTION;
 
-    SELECT t.estado, t.numero, t.correlativo_asignado, t.id_correlativo, t.id_os, t.id_equipo, t.id_tecnico_solicitante, COALESCE(t.id_responsable, t.id_tecnico_solicitante)
-    INTO   v_estado, v_numero_tk, v_corr_ant, v_id_corr, v_id_os, v_id_eq, v_tecnico, v_resp_ant
+    SELECT t.estado, t.numero, t.correlativo_asignado, t.id_correlativo, t.id_os, t.id_equipo, t.id_tecnico_solicitante, COALESCE(t.id_responsable, t.id_tecnico_solicitante), NULLIF(TRIM(t.responsable_texto), '')
+    INTO   v_estado, v_numero_tk, v_corr_ant, v_id_corr, v_id_os, v_id_eq, v_tecnico, v_resp_ant, v_txt_ant
     FROM   ticket_metrologia t
     WHERE  t.id_ticket_met = p_id_ticket AND t.eliminado_en IS NULL
     FOR UPDATE;
@@ -105,8 +113,14 @@ proc: BEGIN
     END IF;
 
     -- Responsable
-    SET v_resp = IFNULL(p_id_responsable, v_resp_ant);
-    IF p_id_responsable IS NOT NULL AND p_id_responsable <> IFNULL(v_resp_ant, 0) THEN
+    -- Con un responsable escrito a mano el id no cuenta (no es un usuario)
+    IF v_txt_ant IS NOT NULL THEN SET v_resp_ant = NULL; END IF;
+    SET v_resp = IF(IFNULL(p_id_responsable, 0) > 0, p_id_responsable, v_resp_ant);
+    SET v_txt  = IF(IFNULL(p_id_responsable, 0) > 0, NULL, v_txt_ant);
+    IF v_txt_in IS NOT NULL AND v_txt_in <> IFNULL(v_txt_ant, '') THEN
+        -- Responsable escrito a mano (no es un usuario: no se valida ni recibe avisos)
+        SET v_resp = NULL, v_txt = v_txt_in, v_cambia_resp = 1;
+    ELSEIF IFNULL(p_id_responsable, 0) > 0 AND (p_id_responsable <> IFNULL(v_resp_ant, 0) OR v_txt_ant IS NOT NULL) THEN
         CALL SP_ArmarTecnicosMetrologiaMovil();
         SELECT COUNT(*) INTO v_ok_resp
         FROM   usuario u
@@ -142,13 +156,15 @@ proc: BEGIN
     END IF;
 
     UPDATE ticket_metrologia
-    SET    correlativo_asignado = v_cod, id_responsable = v_resp, modificado_por = p_id_usuario
+    SET    correlativo_asignado = v_cod, id_responsable = v_resp, responsable_texto = v_txt, modificado_por = p_id_usuario
     WHERE  id_ticket_met = p_id_ticket;
 
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_jf   FROM usuario u WHERE u.id_usuario = p_id_usuario LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_tec  FROM usuario u WHERE u.id_usuario = v_tecnico LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_ant  FROM usuario u WHERE u.id_usuario = v_resp_ant LIMIT 1;
     SELECT TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))) INTO v_nombre_resp FROM usuario u WHERE u.id_usuario = v_resp LIMIT 1;
+    SET v_nombre_ant  = IFNULL(v_txt_ant, v_nombre_ant);
+    SET v_nombre_resp = IFNULL(v_txt, v_nombre_resp);
     SELECT COALESCE(ec.codigo_cliente, ec.codigo_tw) INTO v_cod_eq FROM equipo_cliente ec WHERE ec.id_equipo = v_id_eq LIMIT 1;
 
     IF v_cambia_cod = 1 THEN SET v_cambios = CONCAT('correlativo ', IFNULL(v_corr_ant, ''), ' → ', v_cod); END IF;
