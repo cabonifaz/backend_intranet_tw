@@ -7,7 +7,7 @@
 --        y se registran en seguimiento_adjunto en la misma transacción que el cierre.
 --     b. p_adjuntos NULL: el front sube la evidencia enseguida con el endpoint de adjuntos del
 --        seguimiento (HU-19), como hace hoy el modal de aceptación, que no deja guardar sin archivos.
---   Al cerrar se cancelan los recordatorios pendientes de la propuesta.
+--   Al cerrar se cancelan los recordatorios pendientes de la propuesta y sus llamadas automáticas semanales (observación 4515).
 -- Reglas comunes: acción propuesta_seguimiento_cerrar, propuesta en seguimiento ABIERTO y del área
 --   del usuario. Fecha del cierre (NULL = ahora) no futura ni anterior al envío de la propuesta.
 -- Aceptación: tipo de aceptación (TIPO_ACEPTACION_PROPUESTA) y contacto que confirma obligatorios.
@@ -206,6 +206,11 @@ proc: BEGIN
     UPDATE seguimiento_recordatorio
     SET estado = 'cancelado', fecha_procesado = NOW(), modificado_por = p_id_usuario
     WHERE id_propuesta = p_id_propuesta AND estado = 'pendiente';
+
+    -- Observación 4515: las llamadas automáticas semanales que faltaban ya no se disparan
+    UPDATE seguimiento_accion_automatica
+    SET estado = 'cancelada', resuelto_en = NOW(), modificado_por = p_id_usuario
+    WHERE id_propuesta = p_id_propuesta AND estado = 'pendiente' AND eliminado_en IS NULL;
 
     -- La propuesta refleja la respuesta del cliente:
     --   aceptación → 'aceptado' (habilita el registro de la OC); rechazo → 'rechazado' (sale del pipeline)

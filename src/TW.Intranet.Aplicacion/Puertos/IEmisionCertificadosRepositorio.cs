@@ -24,6 +24,9 @@ public interface IEmisionCertificadosRepositorio
     Task<RespuestaDto<IReadOnlyList<CertificadoEnviadoDto>>> RegistrarEnvioAsync(long idOm, string idsJson, string enviadoA, string? idMensaje,
                                                                                  long idUsuario, CancellationToken ct);
 
+    /// <summary>#4512 fase B: plantilla del correo de envío (Datos null si no hay texto base predeterminado activo).</summary>
+    Task<RespuestaDto<PlantillaCorreoCertificadoDto>> ObtenerPlantillaCorreoAsync(CancellationToken ct);
+
     /// <summary>origen: certificado · recepcion · calibracion.</summary>
     Task<RespuestaDto<RutaArchivoCertificadoDto>> ObtenerArchivoAsync(long idOm, long idOsEquipo, string origen, long? id, long idUsuario, CancellationToken ct);
 }

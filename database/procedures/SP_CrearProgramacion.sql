@@ -26,6 +26,9 @@
 --   · la OC no es una validación: se puede programar con o sin OC
 --   · flujo 14/12/2026 (Operaciones antes de SSOMA): si la OS tiene pre-asignación vigente, todos los técnicos deben ser de
 --     los pre-asignados (los que SSOMA habilitó y el cliente aceptó); la fecha exacta sí puede ser otra que la tentativa
+--   · #4519 (observación del cliente 18/12/2026): una OS con venta de suministros (clase Equipo, Instrumento o Pesa, en sus
+--     conceptos o en los ítems de su propuesta) exige p_coordinacion_st = 1: el asistente confirmó con Servicio Técnico la
+--     disponibilidad de los suministros. Queda en programacion.coordinacion_st_confirmada_en / _por (migración 165).
 -- Resultados: 1 mensaje, 2 programación creada, 3 advertencias (texto).
 DROP PROCEDURE IF EXISTS SP_CrearProgramacion;
 
@@ -40,7 +43,8 @@ CREATE PROCEDURE SP_CrearProgramacion(
     IN p_id_tecnico_principal BIGINT,
     IN p_ids_apoyo            JSON,
     IN p_ids_equipos          JSON,
-    IN p_observaciones        VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_observaciones        VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_coordinacion_st      TINYINT
 )
 proc: BEGIN
     DECLARE v_numero     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -62,6 +66,7 @@ proc: BEGIN
     DECLARE v_param      DECIMAL(18,6) DEFAULT 0;
     DECLARE v_parcial    TINYINT      DEFAULT 0;
     DECLARE v_otras      INT          DEFAULT 0;
+    DECLARE v_venta      TINYINT      DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -259,6 +264,27 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
+    -- #4519: una OS con venta de suministros exige la confirmación de Servicio Técnico
+    SELECT IF(v_tipo = 'OS'
+              AND (EXISTS (SELECT 1 FROM os_concepto oc JOIN suministros s ON s.id_suministro = oc.id_suministro
+                           WHERE oc.id_os = p_id_os AND oc.eliminado_en IS NULL AND s.clase IN ('equipo', 'instrumento', 'pesa'))
+                   OR EXISTS (SELECT 1 FROM orden_servicio o
+                              JOIN propuesta_item i ON i.id_propuesta = o.id_propuesta AND i.eliminado_en IS NULL
+                                                   AND IFNULL(i.es_espaciado, 0) = 0
+                              JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase IN ('equipo', 'instrumento', 'pesa')
+                              WHERE o.id_os = p_id_os)), 1, 0)
+      INTO v_venta;
+    IF v_venta = 1 AND IFNULL(p_coordinacion_st, 0) <> 1 THEN
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+        DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+        DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+        CALL SP_LimpiarSsomaProgramacion();
+        SELECT 1 AS IdTipoMensaje,
+               'Esta OS requiere confirmar la disponibilidad de suministros con Servicio Técnico antes de programar.' AS Mensaje;
+        LEAVE proc;
+    END IF;
+
     -- Flujo 14/12/2026 (paso 2 de M8): con pre-asignación, solo los técnicos tentativos que SSOMA habilitó y el cliente aceptó.
     -- Cambiar técnicos exige que SSOMA devuelva la OS a Operaciones y se pre-asigne de nuevo.
     SELECT MAX(id_preasignacion) INTO v_id_pre
@@ -422,9 +448,11 @@ proc: BEGIN
     FOR UPDATE;
 
     INSERT INTO programacion (codigo, id_os, estado, fecha_ejecucion, hora_inicio, hora_fin_estimada,
-                              id_tecnico_principal, observaciones, creado_por)
+                              id_tecnico_principal, observaciones, creado_por,
+                              coordinacion_st_confirmada_en, coordinacion_st_confirmada_por)
     VALUES (v_codigo, p_id_os, 'pendiente_confirmacion', p_fecha, p_hora_inicio, p_hora_fin,
-            p_id_tecnico_principal, v_obs, p_id_usuario);
+            p_id_tecnico_principal, v_obs, p_id_usuario,
+            IF(v_venta = 1, NOW(), NULL), IF(v_venta = 1, p_id_usuario, NULL));
     SET v_id = LAST_INSERT_ID();
 
     INSERT INTO programacion_tecnico (id_programacion, id_usuario, rol, estado_ssoma, creado_por)

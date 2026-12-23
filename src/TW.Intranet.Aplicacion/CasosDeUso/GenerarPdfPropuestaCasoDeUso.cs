@@ -9,7 +9,8 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 /// </summary>
 public class GenerarPdfPropuestaCasoDeUso(
     ObtenerDetallePropuestaCasoDeUso obtenerDetalle,
-    IPropuestaPdfGenerador           generador)
+    IPropuestaPdfGenerador           generador,
+    ResolverTextoBaseCliente         textosBase)
 {
     public async Task<RespuestaDto<byte[]>> EjecutarAsync(long idPropuesta, CancellationToken ct = default)
     {
@@ -17,6 +18,7 @@ public class GenerarPdfPropuestaCasoDeUso(
         if (detalle.IdTipoMensaje != 2 || detalle.Datos is null)
             return new RespuestaDto<byte[]>(detalle.IdTipoMensaje, detalle.Mensaje);
 
+        detalle.Datos.SaludoPdf = await SaludoPdfAsync(textosBase, detalle.Datos.Propuesta, ct);
         try
         {
             var pdf = generador.Generar(detalle.Datos);
@@ -27,6 +29,25 @@ public class GenerarPdfPropuestaCasoDeUso(
             return new RespuestaDto<byte[]>(3, $"Error al generar el PDF: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// #4512 — Saludo del PDF desde el texto base propuesta_saludo (activo y predeterminado). Variables: {Cliente}, {RUC},
+    /// {Fecha}, {Propuesta} y {Contacto}. Sin texto configurado → null (el PDF sale sin saludo, como antes).
+    /// </summary>
+    internal static async Task<string?> SaludoPdfAsync(ResolverTextoBaseCliente textosBase, PropuestaDetalleDto p, CancellationToken ct)
+    {
+        var t = await textosBase.ObtenerAsync(CategoriasTextoBaseCliente.PropuestaSaludo, VariablesPropuesta(p), ct);
+        return string.IsNullOrWhiteSpace(t?.Cuerpo) ? null : t!.Cuerpo;
+    }
+
+    internal static Dictionary<string, string?> VariablesPropuesta(PropuestaDetalleDto p) => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Cliente"]   = p.RazonSocial,
+        ["RUC"]       = p.Ruc,
+        ["Fecha"]     = DateTime.Now.ToString("dd/MM/yyyy"),
+        ["Propuesta"] = p.Numero,
+        ["Contacto"]  = string.IsNullOrWhiteSpace(p.NombreContacto) ? p.RazonSocial : p.NombreContacto,
+    };
 }
 
 /// <summary>
@@ -37,7 +58,8 @@ public class GenerarPdfPropuestaCasoDeUso(
 /// </summary>
 public class GenerarPdfPreviewPropuestaCasoDeUso(
     ObtenerDetallePropuestaCasoDeUso obtenerDetalle,
-    IPropuestaPdfGenerador           generador)
+    IPropuestaPdfGenerador           generador,
+    ResolverTextoBaseCliente         textosBase)
 {
     private static readonly Dictionary<int, string> SimbolosMoneda = new() { [1] = "S/", [2] = "$", [3] = "COP$" };
 
@@ -63,6 +85,13 @@ public class GenerarPdfPreviewPropuestaCasoDeUso(
         p.IdMoneda           = borrador.IdMoneda;
         p.AplicaIgv          = borrador.AplicaIgv;
         p.PreciosIncluyenIgv = borrador.PreciosIncluyenIgv;
+
+        // #4510 / #4511 — Garantía y plazo de entrega del borrador
+        p.GarantiaMeses         = borrador.GarantiaMeses;
+        p.MostrarGarantia       = borrador.MostrarGarantia;
+        p.PlazoEntregaDias      = borrador.PlazoEntregaDias;
+        p.PlazoEntregaUnidad    = borrador.PlazoEntregaUnidad;
+        p.PlazoEntregaCondicion = borrador.PlazoEntregaCondicion;
 
         // Detalle
         foreach (var i in borrador.Items)
@@ -99,6 +128,7 @@ public class GenerarPdfPreviewPropuestaCasoDeUso(
         p.DescuentoOpcionales = descOpc;
         p.TotalOpcionales     = subOpc - descOpc;
 
+        detalle.Datos.SaludoPdf = await GenerarPdfPropuestaCasoDeUso.SaludoPdfAsync(textosBase, p, ct);
         try
         {
             return new RespuestaDto<byte[]>(2, "Vista previa generada (sin guardar).", generador.Generar(detalle.Datos));

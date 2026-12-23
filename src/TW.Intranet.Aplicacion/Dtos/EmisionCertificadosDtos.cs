@@ -115,6 +115,9 @@ public record EnvioCertificadosOmDto(IReadOnlyList<CertificadoEnviadoDto> Enviad
 public record PreparacionEnvioCertificadosDto(string? NumeroOm, string? Cliente, string? Contacto, string? ContactoCorreo, string? Usuario,
                                               string? CorreoUsuario, IReadOnlyList<ArchivoCertificadoEnvioDto> Certificados);
 
+/// <summary>#4512 fase B: plantilla del correo de certificados (texto base predeterminado de certificado_correo_envio).</summary>
+public record PlantillaCorreoCertificadoDto(string? Asunto, string Cuerpo);
+
 public record ArchivoCertificadoEnvioDto(long IdCertificadoOm, long IdOsEquipo, string NumeroCertificado, string? CodigoTw, string Ruta,
                                          string NombreArchivo, string? TipoContenido, long TamanoBytes);
 

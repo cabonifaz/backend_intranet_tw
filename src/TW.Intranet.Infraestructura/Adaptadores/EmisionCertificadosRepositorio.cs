@@ -266,6 +266,17 @@ public class EmisionCertificadosRepositorio(CadenaConexionBd conexion) : Reposit
                 return new RespuestaDto<IReadOnlyList<CertificadoEnviadoDto>>(2, mensaje, lista);
             }, ct);
 
+    public Task<RespuestaDto<PlantillaCorreoCertificadoDto>> ObtenerPlantillaCorreoAsync(CancellationToken ct) =>
+        EjecutarAsync<PlantillaCorreoCertificadoDto>("SP_ObtenerTextoBaseCorreoCertificado",
+            _ => { },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return await r.ReadAsync(ct) && Tx(r, "cuerpo") is { } cuerpo
+                    ? new RespuestaDto<PlantillaCorreoCertificadoDto>(2, mensaje, new PlantillaCorreoCertificadoDto(Tx(r, "asunto"), cuerpo))
+                    : new RespuestaDto<PlantillaCorreoCertificadoDto>(2, mensaje);
+            }, ct);
+
     public Task<RespuestaDto<RutaArchivoCertificadoDto>> ObtenerArchivoAsync(long idOm, long idOsEquipo, string origen, long? id, long idUsuario, CancellationToken ct) =>
         EjecutarAsync<RutaArchivoCertificadoDto>("SP_ObtenerArchivoCertificadoOm",
             p =>

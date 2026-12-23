@@ -271,6 +271,7 @@ public class SubirAdjuntosSeguimientoCasoDeUso(ISeguimientoComercialRepositorio 
         [".png"]  = "image/png",
         [".jpg"]  = "image/jpeg",
         [".jpeg"] = "image/jpeg",
+        [".webp"] = "image/webp",
         [".doc"]  = "application/msword",
         [".docx"] = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         [".xls"]  = "application/vnd.ms-excel",
@@ -450,12 +451,16 @@ public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialReposi
         var validacion = await repositorio.CerrarAsync(idPropuesta, comando, idUsuario, true, ct);
         if (validacion.IdTipoMensaje != 2) return validacion;
 
-        // 2. #4480: la IA valida la evidencia. Rechazada → no se registra; omitida (IA caída) → se registra "sin validar".
+        // 2. #4480 / #4516: la IA valida la evidencia. Bloqueo duro: solo "aprobada" registra; rechazada u omitida (IA caída o sin
+        //    poder leerla) no registran nada.
         var contenidos = await ValidacionAceptacionIa.LeerAsync(archivos, ct);
+        if (ValidacionAceptacionIa.VerificarFirmas(contenidos) is { } firma) return new(1, firma);
         var dictamen = await ValidacionAceptacionIa.ValidarAsync(repositorio, ia, idPropuesta, dto.IdContacto, contenidos, idUsuario, ct);
         if (dictamen.IdTipoMensaje != 2) return new(dictamen.IdTipoMensaje, dictamen.Mensaje);
         if (dictamen.Datos!.Estado == "rechazada")
             return new(1, $"La IA no validó la evidencia: {dictamen.Datos.Motivo}");
+        if (dictamen.Datos.Estado != "aprobada")
+            return new(1, $"La IA no pudo validar la evidencia, así que no se registra la aceptación: {dictamen.Datos.Motivo} Vuelva a intentarlo en unos minutos o adjunte una evidencia más clara.");
 
         // 3. Guardar la evidencia
         var guardados = new List<EvidenciaCierreDto>();
@@ -488,8 +493,7 @@ public class RegistrarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialReposi
             }
             catch { /* la auditoría no revierte la aceptación */ }
 
-            var mensaje = dictamen.Datos.Estado == "omitida" ? $"{r.Mensaje} Evidencia registrada sin validar por la IA." : r.Mensaje;
-            return new(2, mensaje, r.Datos! with { DictamenIa = dictamen.Datos });
+            return new(2, r.Mensaje, r.Datos! with { DictamenIa = dictamen.Datos });
         }
         catch
         {
@@ -524,6 +528,7 @@ public class ValidarAceptacionSeguimientoCasoDeUso(ISeguimientoComercialReposito
         if (SubirAdjuntosSeguimientoCasoDeUso.ValidarArchivos(archivos) is { } error) return new(1, error);
 
         var contenidos = await ValidacionAceptacionIa.LeerAsync(archivos, ct);
+        if (ValidacionAceptacionIa.VerificarFirmas(contenidos) is { } firma) return new(1, firma);
         return await ValidacionAceptacionIa.ValidarAsync(repositorio, ia, idPropuesta, idContacto, contenidos, idUsuario, ct);
     }
 }
@@ -542,6 +547,31 @@ public static class ValidacionAceptacionIa
             lista.Add(new ArchivoAceptacionIa(a.NombreArchivo ?? "archivo", Path.GetExtension(a.NombreArchivo ?? "").ToLowerInvariant(), ms.ToArray()));
         }
         return lista;
+    }
+
+    /// <summary>
+    /// #4516: el contenido debe coincidir con la extensión (firma del archivo), para que no pase, por ejemplo, un ejecutable renombrado a .png.
+    /// .eml y .txt son texto y no tienen firma. null = todos válidos.
+    /// </summary>
+    public static string? VerificarFirmas(IReadOnlyList<ArchivoAceptacionIa> archivos)
+    {
+        foreach (var a in archivos)
+        {
+            var b = a.Contenido;
+            bool Empieza(params byte[] f) => b.Length >= f.Length && b.AsSpan(0, f.Length).SequenceEqual(f);
+            var valida = a.Extension switch
+            {
+                ".jpg" or ".jpeg" => Empieza(0xFF, 0xD8, 0xFF),
+                ".png"            => Empieza(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A),
+                ".webp"           => b.Length >= 12 && Empieza(0x52, 0x49, 0x46, 0x46) && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50,
+                ".pdf"            => Empieza(0x25, 0x50, 0x44, 0x46, 0x2D),
+                ".msg" or ".doc" or ".xls" => Empieza(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1),
+                ".docx" or ".xlsx" => Empieza(0x50, 0x4B, 0x03, 0x04),
+                _                 => true,
+            };
+            if (!valida) return $"\"{a.Nombre}\": el contenido no corresponde a un archivo {a.Extension.TrimStart('.').ToUpperInvariant()} válido.";
+        }
+        return null;
     }
 
     /// <summary>Contexto de la propuesta (y permiso del usuario) desde la preparación del cierre; luego la IA.</summary>
@@ -563,7 +593,7 @@ public static class ValidacionAceptacionIa
         {
             "aprobada"  => "La IA validó la evidencia de aceptación.",
             "rechazada" => "La IA no validó la evidencia de aceptación.",
-            _           => "La IA no pudo validar la evidencia: la aceptación se registrará sin validar.",
+            _           => "La IA no pudo validar la evidencia: no se puede registrar la aceptación hasta que la valide.",
         };
         return new(2, mensaje, dictamen);
     }
@@ -600,4 +630,18 @@ public class ProcesarRecordatoriosSeguimientoCasoDeUso(ISeguimientoComercialRepo
 
     public Task<RespuestaDto<ResultadoRecordatoriosSeguimientoDto>> EjecutarAsync(CancellationToken ct = default)
         => repositorio.ProcesarRecordatoriosAsync(LimitePorPasada, ct);
+}
+
+// ══════════════════════ Observación 4515 — Llamadas automáticas semanales ══════════════════════
+
+/// <summary>
+/// Una pasada del worker: marca realizadas las llamadas semanales que ya tienen seguimiento registrado, avisa al comercial
+/// cuando la semana está por culminar sin registro y deja vencidas (con aviso) las que pasaron su fecha.
+/// </summary>
+public class ProcesarAccionesAutomaticasSeguimientoCasoDeUso(ISeguimientoComercialRepositorio repositorio)
+{
+    public const int LimitePorPasada = 200;
+
+    public Task<RespuestaDto<ResultadoAccionesAutomaticasSeguimientoDto>> EjecutarAsync(CancellationToken ct = default)
+        => repositorio.ProcesarAccionesAutomaticasAsync(LimitePorPasada, ct);
 }

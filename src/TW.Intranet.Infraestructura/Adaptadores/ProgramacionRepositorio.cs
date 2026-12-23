@@ -66,6 +66,7 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     ProgramacionParcialHabilitada = TieneCol(r, "programacion_parcial_habilitada") && Booleano(r, "programacion_parcial_habilitada"),
                     EquiposPendientesProgramar    = TieneCol(r, "equipos_pendientes_programar") ? Entero(r, "equipos_pendientes_programar") : 0,
                     NumeroProgramaciones          = TieneCol(r, "n_programaciones") ? Entero(r, "n_programaciones") : 0,
+                    IncluyeVenta                  = TieneCol(r, "incluye_venta") && Booleano(r, "incluye_venta"),
                 };
 
                 await r.NextResultAsync(ct);
@@ -207,6 +208,7 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                 p.AddWithValue("p_ids_apoyo",            JsonSerializer.Serialize(n.IdsApoyo));
                 p.AddWithValue("p_ids_equipos",          JsonSerializer.Serialize(n.IdsEquipos));
                 p.AddWithValue("p_observaciones",        Valor(n.Observaciones));
+                p.AddWithValue("p_coordinacion_st",      n.CoordinacionServicioTecnicoConfirmada ? 1 : 0);
             },
             async (r, mensaje) =>
             {

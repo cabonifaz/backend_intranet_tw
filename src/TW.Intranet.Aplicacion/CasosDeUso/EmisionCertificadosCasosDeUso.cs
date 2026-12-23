@@ -197,13 +197,36 @@ public class GestionarCertificadosOmCasoDeUso(IEmisionCertificadosRepositorio re
         var asunto = p.Certificados.Count == 1
             ? $"Certificado {p.Certificados[0].NumeroCertificado} · {p.NumeroOm} · Total Weight"
             : $"Certificados de calibración · {p.NumeroOm} · Total Weight";
-        var intro = mensaje ?? $"Les hacemos llegar {(p.Certificados.Count == 1 ? "el certificado" : "los certificados")} de la orden de metrología {p.NumeroOm}.";
-        var html = $"<p>Estimados {H(p.Contacto ?? p.Cliente)}:</p><p>{H(intro).Replace("\n", "<br>")}</p><ul>" +
-                   string.Concat(p.Certificados.Select(c => $"<li>{H(c.NumeroCertificado)}{(c.CodigoTw is null ? "" : $" · equipo {H(c.CodigoTw)}")}</li>")) +
+        var lista = string.Concat(p.Certificados.Select(c => $"<li>{H(c.NumeroCertificado)}{(c.CodigoTw is null ? "" : $" · equipo {H(c.CodigoTw)}")}</li>"));
+        var listaTexto = string.Concat(p.Certificados.Select(c => $"- {c.NumeroCertificado}{(c.CodigoTw is null ? "" : $" · equipo {c.CodigoTw}")}\n"));
+        string html, texto;
+
+        // #4512 fase B: si hay texto base predeterminado (certificado_correo_envio), el asunto y el cuerpo salen de ahí; el mensaje escrito en el
+        // modal sigue mandando sobre el cuerpo. Sin plantilla (o si falla la consulta), el texto fijo de siempre.
+        var plantilla = (await repositorio.ObtenerPlantillaCorreoAsync(ct)).Datos;
+        if (plantilla is not null)
+        {
+            string Variables(string s) => s
+                .Replace("{Cliente}", p.Cliente ?? "", StringComparison.OrdinalIgnoreCase)
+                .Replace("{Fecha}", DateTime.UtcNow.AddHours(-5).ToString("dd/MM/yyyy"), StringComparison.OrdinalIgnoreCase)
+                .Replace("{OM}", p.NumeroOm ?? "", StringComparison.OrdinalIgnoreCase)
+                .Replace("{CantidadCertificados}", p.Certificados.Count.ToString(), StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(plantilla.Asunto))
+            {
+                var a = Variables(plantilla.Asunto).Replace("\r", " ").Replace("\n", " ").Trim();
+                if (a.Length > 0) asunto = a.Length > 200 ? a[..200] : a;
+            }
+            var cuerpo = mensaje ?? Variables(plantilla.Cuerpo).Trim();
+            html = $"<p>{H(cuerpo).Replace("\r", "").Replace("\n", "<br>")}</p><ul>{lista}</ul><p>{H(p.Usuario)}<br>Metrología · Total Weight</p>";
+            texto = $"{cuerpo}\n\n{listaTexto}\n{p.Usuario}\nMetrología · Total Weight";
+        }
+        else
+        {
+            var intro = mensaje ?? $"Les hacemos llegar {(p.Certificados.Count == 1 ? "el certificado" : "los certificados")} de la orden de metrología {p.NumeroOm}.";
+            html = $"<p>Estimados {H(p.Contacto ?? p.Cliente)}:</p><p>{H(intro).Replace("\n", "<br>")}</p><ul>{lista}" +
                    $"</ul><p>Quedamos atentos a cualquier consulta.</p><p>{H(p.Usuario)}<br>Metrología · Total Weight</p>";
-        var texto = $"Estimados {p.Contacto ?? p.Cliente}:\n\n{intro}\n\n" +
-                    string.Concat(p.Certificados.Select(c => $"- {c.NumeroCertificado}{(c.CodigoTw is null ? "" : $" · equipo {c.CodigoTw}")}\n")) +
-                    $"\n{p.Usuario}\nMetrología · Total Weight";
+            texto = $"Estimados {p.Contacto ?? p.Cliente}:\n\n{intro}\n\n{listaTexto}\n{p.Usuario}\nMetrología · Total Weight";
+        }
 
         var envio = await correo.EnviarAsync("certificado_metrologia",
             new MensajeCorreoDto(destinatarios[0], p.Contacto, asunto, html, texto,

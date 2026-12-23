@@ -1,6 +1,7 @@
 -- #4483 (reunión con el cliente 14/12/2026) Qué órdenes genera una propuesta y cuánto queda por emitir de cada una.
 --   Una fila por tipo (OM primero) de FN_TiposOrdenPropuesta: RQ de Metrología → OM con todos los suministros y, si hay
 --   suministros mixtos (aplica_servicio = 1 y aplica_metrologia = 1), también OS solo con esos; otra área → OS con todos.
+--   #4517: la venta (Equipo / Instrumento / Pesa) va siempre en la OS y nunca en la OM.
 --   ids_suministros: arreglo JSON de los suministros que lleva la orden · n_equipos: equipos cotizados (los mismos en las dos)
 --   n_equipos_pendientes: cotizados que aún no están en una orden activa de ese tipo · n_locales_pendientes: órdenes que
 --   faltan (una por local) · ordenes_activas: arreglo JSON [{idOs, numero, estado}] · puede_emitir: queda algo por emitir y
@@ -56,13 +57,17 @@ proc: BEGIN
         SELECT t.tipo,
                (SELECT CONCAT('[', IFNULL(GROUP_CONCAT(DISTINCT s.id_suministro ORDER BY s.id_suministro), ''), ']')
                 FROM propuesta_item i
-                JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio'
+                JOIN suministros s ON s.id_suministro = i.id_catalogo_item
                 WHERE i.id_propuesta = p_id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-                  AND (t.tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))) AS ids_suministros,
+                  AND ((t.tipo = 'OM' AND s.clase = 'servicio')
+                       OR (t.tipo = 'OS' AND (s.clase IN ('equipo', 'instrumento', 'pesa')
+                                              OR (s.clase = 'servicio' AND (v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))))))) AS ids_suministros,
                (SELECT COUNT(*) FROM propuesta_item i
-                JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio'
+                JOIN suministros s ON s.id_suministro = i.id_catalogo_item
                 WHERE i.id_propuesta = p_id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-                  AND (t.tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))) AS n_conceptos,
+                  AND ((t.tipo = 'OM' AND s.clase = 'servicio')
+                       OR (t.tipo = 'OS' AND (s.clase IN ('equipo', 'instrumento', 'pesa')
+                                              OR (s.clase = 'servicio' AND (v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))))))) AS n_conceptos,
                (SELECT COUNT(DISTINCT pe.id_equipo) FROM propuesta_equipo pe
                 WHERE pe.id_propuesta = p_id_propuesta AND pe.id_equipo IS NOT NULL) AS n_equipos,
                (SELECT COUNT(DISTINCT pe.id_equipo) FROM propuesta_equipo pe

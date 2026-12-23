@@ -2,7 +2,8 @@
 -- propuesta aceptada: por cada tipo de FN_TiposOrdenPropuesta (OM y/o OS) y por cada local de los equipos pendientes de ese
 -- tipo (regla 14/12: una orden por local). Si una falla, no se emite ninguna.
 --   OM: todos los suministros de servicio de la propuesta · OS de una propuesta de Metrología: solo los mixtos · OS de otra
---   área: todos. Los conceptos aplican a todos los equipos de la orden (General), como sugiere la ficha.
+--   área: todos. #4517: la venta (Equipo / Instrumento / Pesa) va siempre en la OS. Los conceptos aplican a todos los equipos
+--   de la orden (General), como sugiere la ficha.
 --   p_datos: { idContacto (opcional: el de la propuesta), idTipoServicio?, fechaProgramadaDesde, fechaProgramadaHasta (obligatorias
 --              si se emite una OS, AAAA-MM-DD), observaciones?, certRazonSocial?, certRuc?, certDireccion?, certContacto? }
 -- Cada orden la crea SP_GuardarOrdenServicio en modo lote (@tw_os_lote = 1: no abre ni confirma su transacción). Sus
@@ -114,9 +115,12 @@ proc: BEGIN
                            ']') AS JSON)
           INTO v_conceptos
         FROM propuesta_item i
-        JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio' AND s.eliminado_en IS NULL
+        JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.eliminado_en IS NULL
         WHERE i.id_propuesta = p_id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-          AND (v_tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1));
+          -- #4517: la venta (Equipo / Instrumento / Pesa) va siempre en la OS y nunca en la OM
+          AND ((v_tipo = 'OM' AND s.clase = 'servicio')
+               OR (v_tipo = 'OS' AND (s.clase IN ('equipo', 'instrumento', 'pesa')
+                                      OR (s.clase = 'servicio' AND (v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))))));
 
         -- Equipos pendientes del tipo en ese local
         SELECT CAST(CONCAT('[', IFNULL(GROUP_CONCAT(DISTINCT JSON_OBJECT('idEquipo', pe.id_equipo) SEPARATOR ','), ''), ']') AS JSON)

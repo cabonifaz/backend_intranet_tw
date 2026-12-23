@@ -148,7 +148,8 @@ internal static partial class EntradaProgramar
             return (null, $"Las observaciones no pueden superar {MaxObservaciones} caracteres.");
 
         return (new NuevaProgramacion(d.IdOs, d.FechaEjecucion.Value.Date, inicio, fin, d.IdTecnicoPrincipal,
-                                      apoyo, equipos, string.IsNullOrEmpty(obs) ? null : obs), null);
+                                      apoyo, equipos, string.IsNullOrEmpty(obs) ? null : obs,
+                                      d.CoordinacionServicioTecnicoConfirmada == true), null);
     }
 }
 

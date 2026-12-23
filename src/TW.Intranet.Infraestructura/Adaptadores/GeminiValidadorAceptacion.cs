@@ -72,18 +72,18 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
 
         if (partes.Count == 0)
             return new("rechazada", false, null,
-                "La IA no puede leer los archivos adjuntos. Adjunte la evidencia como PDF, captura (PNG/JPG) o correo (.eml/.msg).",
+                "La IA no puede leer los archivos adjuntos. Adjunte la evidencia como captura (JPG, PNG o WEBP) o como el correo del cliente (.eml o .msg).",
                 null, null, null, noLeidos);
 
         if (!Disponible)
-            return new("omitida", false, null, "La IA no está configurada: la aceptación se registrará sin validar.", null, null, null, noLeidos);
+            return new("omitida", false, null, "La IA no está configurada.", null, null, null, noLeidos);
 
         partes.Add(new JsonObject { ["text"] = Contexto(s) });
 
         // 2. Consulta
         var (salida, error) = await GenerarAsync(Instruccion, partes, Esquema(), ct);
         if (error is not null)
-            return new("omitida", false, null, $"{error} La aceptación se registrará sin validar.", null, null, Motor, noLeidos);
+            return new("omitida", false, null, error, null, null, Motor, noLeidos);
 
         try
         {
@@ -104,8 +104,7 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
-            return new("omitida", false, null, "La IA devolvió una respuesta que no se pudo interpretar. La aceptación se registrará sin validar.",
-                       null, null, Motor, noLeidos);
+            return new("omitida", false, null, "La IA devolvió una respuesta que no se pudo interpretar.", null, null, Motor, noLeidos);
         }
     }
 
@@ -130,6 +129,7 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
         {
             case ".pdf":  return EnLinea("application/pdf", a.Contenido);
             case ".png":  return EnLinea("image/png", a.Contenido);
+            case ".webp": return EnLinea("image/webp", a.Contenido);
             case ".jpg":
             case ".jpeg": return EnLinea("image/jpeg", a.Contenido);
             case ".txt":  return Texto(DecodificarTexto(a.Contenido));
@@ -167,61 +167,80 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
         var sb = new StringBuilder();
 
         // Cabeceras del mensaje (hasta la primera línea en blanco)
+        // (las largas vienen partidas en varias líneas y el asunto puede venir codificado: =?UTF-8?B?...?=)
         var i = 0;
-        for (; i < lineas.Length && lineas[i].Length > 0; i++)
-            if (CabeceraPrincipal().IsMatch(lineas[i])) sb.Append(lineas[i]).Append('\n');
+        while (i < lineas.Length && lineas[i].Length > 0) i++;
+        foreach (var c in Desplegar(lineas, 0, i))
+            if (CabeceraPrincipal().IsMatch(c)) sb.Append(DecodificarPalabras(c)).Append('\n');
         sb.Append('\n');
 
         // Cuerpo: se recorre por partes; cada parte empieza con cabeceras (Content-Type / Content-Transfer-Encoding)
-        var tipo = TipoDeCabeceras(lineas, 0, i, out var codificacion);
+        var tipo = TipoDeCabeceras(lineas, 0, i, out var codificacion, out var juego);
         var cuerpo = new List<string>();
         for (i++; i < lineas.Length; i++)
         {
             var l = lineas[i];
             if (l.StartsWith("--", StringComparison.Ordinal) && l.Length > 2 && !l.Contains(' '))
             {
-                AgregarParte(sb, tipo, codificacion, cuerpo);
+                AgregarParte(sb, tipo, codificacion, juego, cuerpo);
                 cuerpo.Clear();
                 // Cabeceras de la parte siguiente
                 var inicio = i + 1;
                 var fin = inicio;
                 while (fin < lineas.Length && lineas[fin].Length > 0) fin++;
-                tipo = TipoDeCabeceras(lineas, inicio, fin, out codificacion);
+                tipo = TipoDeCabeceras(lineas, inicio, fin, out codificacion, out juego);
                 i = fin;
                 continue;
             }
             cuerpo.Add(l);
         }
-        AgregarParte(sb, tipo, codificacion, cuerpo);
+        AgregarParte(sb, tipo, codificacion, juego, cuerpo);
         return sb.ToString();
     }
 
-    private static string TipoDeCabeceras(string[] lineas, int inicio, int fin, out string codificacion)
+    /// <summary>Une las cabeceras partidas en varias líneas (las que siguen empiezan con espacio o tabulación).</summary>
+    private static List<string> Desplegar(string[] lineas, int inicio, int fin)
     {
-        var tipo = "text/plain";
-        codificacion = "";
+        var lista = new List<string>();
         for (var k = inicio; k < fin && k < lineas.Length; k++)
         {
             var l = lineas[k];
+            if (lista.Count > 0 && l.Length > 0 && (l[0] == ' ' || l[0] == '\t')) lista[^1] += " " + l.Trim();
+            else lista.Add(l);
+        }
+        return lista;
+    }
+
+    private static string TipoDeCabeceras(string[] lineas, int inicio, int fin, out string codificacion, out string? juego)
+    {
+        var tipo = "text/plain";
+        codificacion = "";
+        juego = null;
+        foreach (var l in Desplegar(lineas, inicio, fin))
+        {
             if (l.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase))
+            {
                 tipo = l["Content-Type:".Length..].Split(';')[0].Trim().ToLowerInvariant();
+                var m = JuegoCaracteres().Match(l);
+                if (m.Success) juego = m.Groups[1].Value.Trim('"', '\'', ' ');
+            }
             else if (l.StartsWith("Content-Transfer-Encoding:", StringComparison.OrdinalIgnoreCase))
                 codificacion = l["Content-Transfer-Encoding:".Length..].Trim().ToLowerInvariant();
         }
         return tipo;
     }
 
-    private static void AgregarParte(StringBuilder sb, string tipo, string codificacion, List<string> cuerpo)
+    private static void AgregarParte(StringBuilder sb, string tipo, string codificacion, string? juego, List<string> cuerpo)
     {
         if (cuerpo.Count == 0 || !tipo.StartsWith("text/", StringComparison.Ordinal)) return;
         string texto;
         if (codificacion == "base64")
         {
-            try { texto = DecodificarTexto(Convert.FromBase64String(string.Concat(cuerpo.Select(c => c.Trim())))); }
+            try { texto = Decodificar(Convert.FromBase64String(string.Concat(cuerpo.Select(c => c.Trim()))), juego); }
             catch (FormatException) { return; }
         }
         else if (codificacion == "quoted-printable")
-            texto = QuotedPrintable(string.Join("\n", cuerpo));
+            texto = QuotedPrintable(string.Join("\n", cuerpo), juego);
         else
             texto = string.Join("\n", cuerpo);
 
@@ -229,7 +248,30 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
         if (!string.IsNullOrWhiteSpace(texto)) sb.Append(texto.Trim()).Append("\n\n");
     }
 
-    private static string QuotedPrintable(string s)
+    /// <summary>Bytes a texto según el charset de la parte (UTF-8, ISO-8859-1, Windows-1252...); si no se conoce, UTF-8 o Latin-1.</summary>
+    private static string Decodificar(byte[] datos, string? juego)
+    {
+        var j = juego?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(j) || j is "utf-8" or "utf8") return DecodificarTexto(datos);
+        // Windows-1252 coincide con Latin-1 en las letras con tilde del español (la BCL no trae la página 1252 sin el paquete de códigos)
+        if (j is "iso-8859-1" or "latin1" or "windows-1252" or "cp1252" or "iso-8859-15" or "us-ascii" or "ascii") return Encoding.Latin1.GetString(datos);
+        try { return Encoding.GetEncoding(j).GetString(datos); }
+        catch (ArgumentException) { return DecodificarTexto(datos); }
+    }
+
+    /// <summary>Cabeceras con palabras codificadas (RFC 2047): =?charset?B?base64?= o =?charset?Q?texto?=.</summary>
+    private static string DecodificarPalabras(string cabecera) => PalabraCodificada().Replace(cabecera, m =>
+    {
+        try
+        {
+            return m.Groups[2].Value.Equals("B", StringComparison.OrdinalIgnoreCase)
+                ? Decodificar(Convert.FromBase64String(m.Groups[3].Value), m.Groups[1].Value)
+                : QuotedPrintable(m.Groups[3].Value.Replace('_', ' '), m.Groups[1].Value);
+        }
+        catch (FormatException) { return m.Value; }
+    });
+
+    private static string QuotedPrintable(string s, string? juego = null)
     {
         s = s.Replace("=\n", "");
         var bytes = new List<byte>(s.Length);
@@ -242,7 +284,7 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
             }
             else bytes.AddRange(Encoding.UTF8.GetBytes(s[k].ToString()));
         }
-        return DecodificarTexto(bytes.ToArray());
+        return Decodificar(bytes.ToArray(), juego);
     }
 
     private static string SinHtml(string html)
@@ -255,10 +297,26 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
     }
 
     /// <summary>
-    /// Correo de Outlook (.msg, formato binario OLE): se extraen las cadenas legibles (UTF-16 y ASCII de 4 o más caracteres),
-    /// donde están el remitente, el asunto y el cuerpo del correo.
+    /// Correo de Outlook (.msg): #4516 lee las propiedades del mensaje (remitente, destinatarios, asunto y cuerpo de texto o HTML) con
+    /// LectorCorreoMsg. Si el archivo no tiene la estructura esperada, se extraen las cadenas legibles (aproximado).
     /// </summary>
     internal static string? TextoDeMsg(byte[] datos)
+    {
+        var correo = LectorCorreoMsg.Leer(datos);
+        if (correo is null) return TextoLegibleDeMsg(datos);
+        var sb = new StringBuilder();
+        if (correo.De is not null || correo.CorreoDe is not null)
+            sb.Append("De: ").Append(correo.De).Append(correo.CorreoDe is null ? "" : $" <{correo.CorreoDe}>").Append('\n');
+        if (correo.Para is not null)   sb.Append("Para: ").Append(correo.Para).Append('\n');
+        if (correo.Asunto is not null) sb.Append("Asunto: ").Append(correo.Asunto).Append('\n');
+        sb.Append('\n');
+        var cuerpo = correo.Cuerpo ?? (correo.CuerpoHtml is null ? null : SinHtml(correo.CuerpoHtml));
+        if (cuerpo is not null) sb.Append(cuerpo.Trim());
+        return sb.ToString();
+    }
+
+    /// <summary>Respaldo para .msg: cadenas legibles (UTF-16 y ASCII de 4 o más caracteres), donde están el remitente, el asunto y el cuerpo.</summary>
+    private static string? TextoLegibleDeMsg(byte[] datos)
     {
         var sb = new StringBuilder();
         var actual = new StringBuilder();
@@ -319,12 +377,15 @@ public partial class GeminiValidadorAceptacion(HttpClient http, ConfiguracionGem
     private static partial Regex EspaciosRepetidos();
     [GeneratedRegex(@"</w:p>")]
     private static partial Regex ParrafosWord();
+    [GeneratedRegex(@"charset\s*=\s*(""[^""]*""|[^;\s]+)", RegexOptions.IgnoreCase)]
+    private static partial Regex JuegoCaracteres();
+    [GeneratedRegex(@"=\?([^?]+)\?([BbQq])\?([^?]*)\?=")]
+    private static partial Regex PalabraCodificada();
 }
 
 /// <summary>Sin API key de Gemini: la aceptación se registra sin validar ("omitida"), igual que los demás asistentes de IA.</summary>
 public class ValidadorAceptacionIaNoConfigurado : IValidadorAceptacionIa
 {
     public Task<DictamenAceptacionDto> ValidarAsync(SolicitudValidacionAceptacionIa solicitud, CancellationToken ct) =>
-        Task.FromResult(new DictamenAceptacionDto("omitida", false, null, "La IA no está configurada: la aceptación se registrará sin validar.",
-                                                  null, null, null, []));
+        Task.FromResult(new DictamenAceptacionDto("omitida", false, null, "La IA no está configurada.", null, null, null, []));
 }

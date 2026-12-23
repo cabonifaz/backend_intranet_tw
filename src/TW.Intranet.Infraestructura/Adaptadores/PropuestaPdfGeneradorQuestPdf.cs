@@ -113,6 +113,10 @@ public class PropuestaPdfGeneradorQuestPdf : IPropuestaPdfGenerador
             // 1. Carátula
             col.Item().Element(c => ComponerCaratula(c, d));
 
+            // 1b. Saludo (#4512: texto base propuesta_saludo; sin texto configurado no se imprime)
+            if (!string.IsNullOrWhiteSpace(d.SaludoPdf))
+                col.Item().Text(d.SaludoPdf!).FontSize(10).FontColor(ColorTitulo).LineHeight(1.4f);
+
             // 2. Introducción
             if (!string.IsNullOrWhiteSpace(p.Introduccion))
                 col.Item().Element(c => ComponerSeccion(c, "Introducción", p.Introduccion!));
@@ -326,27 +330,63 @@ public class PropuestaPdfGeneradorQuestPdf : IPropuestaPdfGenerador
             col.Item().PaddingBottom(6).Text("Forma de Pago").FontSize(13).Bold().FontColor(ColorPrimario);
 
             if (p.FormasPago.Count == 0)
-            {
                 col.Item().Text("Sin forma de pago definida.").FontSize(9).Italic().FontColor(ColorGrisTexto);
-                return;
-            }
-
-            col.Item().Table(table =>
-            {
-                table.ColumnsDefinition(c =>
+            else
+                col.Item().Table(table =>
                 {
-                    c.ConstantColumn(60);
-                    c.RelativeColumn();
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.ConstantColumn(60);
+                        c.RelativeColumn();
+                    });
+
+                    foreach (var fp in p.FormasPago.OrderBy(x => x.Orden))
+                    {
+                        table.Cell().Element(CeldaFila).Text($"{FormatearDecimal(fp.Porcentaje)} %").SemiBold();
+                        table.Cell().Element(CeldaFila).Text(fp.CondicionLabel ?? fp.Condicion ?? "—");
+                    }
                 });
 
-                foreach (var fp in p.FormasPago.OrderBy(x => x.Orden))
+            // #4510 / #4511 — Plazo de entrega y garantía: no se imprime una fila cuyo valor sea 0 o vacío
+            var plazo    = TextoPlazoEntrega(p);
+            var garantia = TextoGarantia(p);
+            if (plazo is not null || garantia is not null)
+                col.Item().PaddingTop(8).Column(c =>
                 {
-                    table.Cell().Element(CeldaFila).Text($"{FormatearDecimal(fp.Porcentaje)} %").SemiBold();
-                    table.Cell().Element(CeldaFila).Text(fp.CondicionLabel ?? fp.Condicion ?? "—");
-                }
-            });
+                    c.Spacing(3);
+                    if (plazo is not null)    FilaCondicion(c, "Plazo de entrega", plazo);
+                    if (garantia is not null) FilaCondicion(c, "Garantía", garantia);
+                });
         });
     }
+
+    /// <summary>#4511 — 1) la condición textual ("A definir con el cliente"); 2) los días si son &gt; 0; 3) null (no se imprime).</summary>
+    private static string? TextoPlazoEntrega(PropuestaDetalleDto p)
+    {
+        if (!string.IsNullOrWhiteSpace(p.PlazoEntregaCondicion)) return p.PlazoEntregaCondicion!.Trim();
+        if (p.PlazoEntregaDias is not > 0) return null;
+        var dias = p.PlazoEntregaDias.Value;
+        var unidad = p.PlazoEntregaUnidad switch
+        {
+            "dias_habiles"    => dias == 1 ? "día hábil" : "días hábiles",
+            "dias_calendario" => dias == 1 ? "día calendario" : "días calendario",
+            _                 => dias == 1 ? "día" : "días",
+        };
+        return $"{dias} {unidad}";
+    }
+
+    /// <summary>#4510 — Solo si mostrarGarantia y los meses son &gt; 0.</summary>
+    private static string? TextoGarantia(PropuestaDetalleDto p)
+        => p.MostrarGarantia && p.GarantiaMeses is > 0
+            ? $"{p.GarantiaMeses} {(p.GarantiaMeses == 1 ? "mes" : "meses")}"
+            : null;
+
+    private static void FilaCondicion(ColumnDescriptor col, string label, string valor)
+        => col.Item().Text(t =>
+        {
+            t.Span($"{label}: ").FontSize(10).SemiBold().FontColor(ColorTitulo);
+            t.Span(valor).FontSize(10).FontColor(ColorTitulo);
+        });
 
     // ──────────────────────────────────────────────────────────────────────────
     // LISTADO DE EQUIPOS

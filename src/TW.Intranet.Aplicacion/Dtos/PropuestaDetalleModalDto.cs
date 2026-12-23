@@ -21,6 +21,13 @@ public class PropuestaDetalleModalDto
     public List<DocumentoVinculadoDto> Documentos { get; set; } = new();
     public List<VersionPropuestaDto>   Versiones  { get; set; } = new();
     public List<ActividadPropuestaDto> Actividad  { get; set; } = new();
+
+    /// <summary>
+    /// #4512 — Saludo del PDF (texto base propuesta_saludo, variables ya reemplazadas). Solo lo usa el generador del PDF:
+    /// no viaja al front. Null = el PDF va sin saludo (como antes).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SaludoPdf { get; set; }
 }
 
 /// <summary>

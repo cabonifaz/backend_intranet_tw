@@ -31,6 +31,7 @@ public class PropuestasController(
     AnularPropuestaCasoDeUso                 anularPropuesta,
     PrepararEnvioClienteCasoDeUso            prepararEnvioCliente,
     EnviarPropuestaClienteCasoDeUso          enviarPropuestaCliente,
+    ReenviarPropuestaClienteCasoDeUso        reenviarPropuestaCliente,
     SolicitarRevocacionVbCasoDeUso           solicitarRevocacionVb,
     GenerarPdfPropuestaCasoDeUso             generarPdf,
     GenerarPdfPreviewPropuestaCasoDeUso      generarPdfPreview) : ControllerBase
@@ -194,7 +195,10 @@ public class PropuestasController(
     /// Marca la propuesta (estado 'aprobado') como enviada al cliente. Pasa a 'enviado',
     /// registra fecha_envio_cliente y entra al pipeline del seguimiento comercial (HU-17).
     /// </summary>
-    /// <summary>Datos del modal "Enviar al Cliente": cabecera + contactos del cliente + plantillas.</summary>
+    /// <summary>
+    /// Datos del modal "Enviar al Cliente": cabecera + contactos del cliente + plantillas (+ último correo enviado).
+    /// Sirve también para el reenvío (#4513): con la propuesta 'enviado' responde esReenvio = true y ultimoEnvio.
+    /// </summary>
     [RequierePermiso("propuesta_enviar_cliente")]
     [HttpGet("{id:long}/enviar-cliente/preparar")]
     public async Task<IActionResult> PrepararEnviarCliente(long id, CancellationToken ct = default)
@@ -204,6 +208,15 @@ public class PropuestasController(
     [HttpPost("{id:long}/enviar-cliente")]
     public async Task<IActionResult> EnviarCliente(long id, [FromBody] EnviarPropuestaClienteDto dto, CancellationToken ct = default)
         => Responder(await enviarPropuestaCliente.EjecutarAsync(id, dto, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// #4513 — Reenvía al cliente una propuesta ya enviada (seguimiento abierto). Mismo body y respuesta que enviar-cliente;
+    /// no cambia el estado y queda en el timeline del seguimiento (correo_reenviado). Si Brevo falla: correoEnviado = false.
+    /// </summary>
+    [RequierePermiso("propuesta_enviar_cliente")]
+    [HttpPost("{id:long}/reenviar-cliente")]
+    public async Task<IActionResult> ReenviarCliente(long id, [FromBody] EnviarPropuestaClienteDto dto, CancellationToken ct = default)
+        => Responder(await reenviarPropuestaCliente.EjecutarAsync(id, dto, IdUsuarioActual, ct));
 
     // ── HU-13b: solicitar revocación de VB (comercial) ──────────────────────
 

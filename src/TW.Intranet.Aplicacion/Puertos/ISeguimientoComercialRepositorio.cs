@@ -40,4 +40,7 @@ public interface ISeguimientoComercialRepositorio
 
     // Observaciones 2026-10-15 — recordatorios de las acciones (worker)
     Task<RespuestaDto<ResultadoRecordatoriosSeguimientoDto>> ProcesarRecordatoriosAsync(int limite, CancellationToken ct);
+
+    /// <summary>Observación 4515: avisos y vencimiento de las llamadas automáticas semanales (SP_ProcesarAccionesAutomaticasSeguimiento).</summary>
+    Task<RespuestaDto<ResultadoAccionesAutomaticasSeguimientoDto>> ProcesarAccionesAutomaticasAsync(int limite, CancellationToken ct);
 }

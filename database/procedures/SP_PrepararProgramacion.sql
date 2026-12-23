@@ -8,6 +8,8 @@
 --   5 conceptos del servicio (os_concepto).
 -- Programación parcial (14/12/2026, parámetro PROGRAMACION_PARCIAL = 1): una OS emitida o programada con equipos pendientes se
 --   puede programar otra vez; cada equipo indica si ya está en una programación activa (pendiente_programar = 0).
+-- #4519 (18/12/2026): incluye_venta = 1 si la OS vende suministros (clase Equipo, Instrumento o Pesa): el front pide confirmar con
+--   Servicio Técnico la disponibilidad antes de programar.
 DROP PROCEDURE IF EXISTS SP_PrepararProgramacion;
 
 DELIMITER $$
@@ -91,7 +93,16 @@ proc: BEGIN
            v_parcial                                                    AS programacion_parcial_habilitada,
            v_pend                                                       AS equipos_pendientes_programar,
            (SELECT COUNT(*) FROM programacion x WHERE x.id_os = os.id_os AND x.estado <> 'cancelada'
-              AND x.eliminado_en IS NULL)                               AS n_programaciones
+              AND x.eliminado_en IS NULL)                               AS n_programaciones,
+           -- #4519: OS con venta de suministros (Equipo / Instrumento / Pesa): antes de programar se confirma con Servicio Técnico
+           -- (la misma regla que valida SP_CrearProgramacion)
+           IF(os.tipo = 'OS'
+              AND (EXISTS (SELECT 1 FROM os_concepto oc JOIN suministros s ON s.id_suministro = oc.id_suministro
+                           WHERE oc.id_os = os.id_os AND oc.eliminado_en IS NULL AND s.clase IN ('equipo', 'instrumento', 'pesa'))
+                   OR EXISTS (SELECT 1 FROM propuesta_item i
+                              JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase IN ('equipo', 'instrumento', 'pesa')
+                              WHERE i.id_propuesta = os.id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0)),
+              1, 0)                                                     AS incluye_venta
     FROM orden_servicio os
     LEFT JOIN cliente c             ON c.id_cliente = os.id_cliente
     LEFT JOIN sede_cliente sc       ON sc.id_sede = os.id_sede

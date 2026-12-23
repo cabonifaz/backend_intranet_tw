@@ -190,7 +190,10 @@ public record EventoTimelineSeguimientoDto(
     string?   Asunto          = null,
     int       Adjuntos        = 0);
 
-/// <summary>Acción programada. Estado: pendiente | vencida | realizada | reprogramada | cancelada.</summary>
+/// <summary>
+/// Acción programada. Estado: pendiente | vencida | realizada | reprogramada | cancelada.
+/// Origen: manual (la registró el comercial) | automatica (llamada semanal, observación 4515: IdSeguimiento negativo y Semana 1 a 4).
+/// </summary>
 public record ProximaAccionSeguimientoDto(
     long      IdSeguimiento,
     DateTime? Fecha,
@@ -203,7 +206,9 @@ public record ProximaAccionSeguimientoDto(
     long?     IdAsignado,
     string?   Asignado,
     string    Estado,
-    DateTime? ProgramadaEn);
+    DateTime? ProgramadaEn,
+    string    Origen = "manual",
+    int?      Semana = null);
 
 public record ContactoSeguimientoDto(
     long    IdContacto,
@@ -567,3 +572,6 @@ public record PreparacionCierreSeguimientoDto(
 
 /// <summary>Resultado de una pasada del worker de recordatorios de seguimiento.</summary>
 public record ResultadoRecordatoriosSeguimientoDto(int Enviados, int Omitidos, int Cancelados);
+
+/// <summary>Una pasada del worker de las llamadas automáticas semanales (observación 4515).</summary>
+public record ResultadoAccionesAutomaticasSeguimientoDto(int Avisos, int Vencidas, int Realizadas, int Canceladas);

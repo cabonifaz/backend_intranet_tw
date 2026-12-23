@@ -217,6 +217,9 @@ public class SeguimientoComercialRepositorio(CadenaConexionBd conexion)
                 await r.NextResultAsync(ct);
                 var acciones = new List<ProximaAccionSeguimientoDto>();
                 while (await r.ReadAsync(ct))
+                {
+                    // origen / semana: observación 4515 (si el SP aún no las devuelve, todas son manuales)
+                    var conOrigen = TieneColumna(r, "origen");
                     acciones.Add(new ProximaAccionSeguimientoDto(
                         EnteroLargo(r, "id_seguimiento"),
                         FechaHora(r, "fecha"),
@@ -229,7 +232,10 @@ public class SeguimientoComercialRepositorio(CadenaConexionBd conexion)
                         EnteroLargoNulo(r, "id_asignado"),
                         Texto(r, "asignado"),
                         Texto(r, "estado") ?? "",
-                        FechaHora(r, "programada_en")));
+                        FechaHora(r, "programada_en"),
+                        conOrigen ? Texto(r, "origen") ?? "manual" : "manual",
+                        conOrigen ? EntNulo(r, "semana") : null));
+                }
 
                 // 5. Contactos
                 await r.NextResultAsync(ct);
@@ -682,4 +688,25 @@ public class SeguimientoComercialRepositorio(CadenaConexionBd conexion)
                     Ent(r, "enviados"), Ent(r, "omitidos"), Ent(r, "cancelados")));
             },
             ct);
+
+    // ── Observación 4515 — llamadas automáticas semanales ────────────────────
+    public Task<RespuestaDto<ResultadoAccionesAutomaticasSeguimientoDto>> ProcesarAccionesAutomaticasAsync(int limite, CancellationToken ct)
+        => EjecutarAsync("SP_ProcesarAccionesAutomaticasSeguimiento",
+            p => p.AddWithValue("p_limite", limite),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct))
+                    return new RespuestaDto<ResultadoAccionesAutomaticasSeguimientoDto>(2, mensaje, new(0, 0, 0, 0));
+                return new RespuestaDto<ResultadoAccionesAutomaticasSeguimientoDto>(2, mensaje, new(
+                    Ent(r, "avisos"), Ent(r, "vencidas"), Ent(r, "realizadas"), Ent(r, "canceladas")));
+            },
+            ct);
+
+    private static bool TieneColumna(MySqlDataReader r, string c)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+            if (string.Equals(r.GetName(i), c, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 }

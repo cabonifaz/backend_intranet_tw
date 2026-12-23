@@ -675,6 +675,8 @@ builder.Services.AddScoped<PrepararAnulacionPropuestaCasoDeUso>();
 builder.Services.AddScoped<AnularPropuestaCasoDeUso>();
 builder.Services.AddScoped<PrepararEnvioClienteCasoDeUso>();
 builder.Services.AddScoped<EnviarPropuestaClienteCasoDeUso>();
+builder.Services.AddScoped<ReenviarPropuestaClienteCasoDeUso>();   // #4513
+builder.Services.AddScoped<ResolverTextoBaseCliente>();            // #4512 textos base de correos y PDF al cliente
 builder.Services.AddScoped<SolicitarRevocacionVbCasoDeUso>();
 builder.Services.AddScoped<ResolverRevocacionVbCasoDeUso>();
 builder.Services.AddScoped<IPropuestaPdfGenerador, PropuestaPdfGeneradorQuestPdf>();
@@ -1054,6 +1056,9 @@ builder.Services.AddScoped<RegistrarRechazoSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ProcesarRecordatoriosSeguimientoCasoDeUso>();
 // Observaciones 2026-10-15: aviso anticipado de las acciones de seguimiento (Recordatorios:Habilitado / IntervaloSegundos)
 builder.Services.AddHostedService<TW.Intranet.API.Configuracion.RecordatoriosSeguimientoWorker>();
+// Observación 4515: llamadas automáticas semanales del seguimiento (AccionesAutomaticasSeguimiento:Habilitado / IntervaloMinutos)
+builder.Services.AddScoped<ProcesarAccionesAutomaticasSeguimientoCasoDeUso>();
+builder.Services.AddHostedService<TW.Intranet.API.Configuracion.AccionesAutomaticasSeguimientoWorker>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Consulta de RUC (OpenRUC + Decolecta + caché) ─
 // Variables: ConsultaRuc__DiasVigenciaCache (30), ConsultaRuc__OpenRuc__Habilitado (true),

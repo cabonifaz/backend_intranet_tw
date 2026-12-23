@@ -107,7 +107,7 @@ proc: BEGIN
         IF v_tipo_ped IN ('OS', 'OM') AND FIND_IN_SET(v_tipo_ped, v_tipos) = 0 THEN
             SELECT 1 AS IdTipoMensaje,
                    CONCAT('Esta propuesta no genera una ', IF(v_tipo_ped = 'OM', 'orden de metrología', 'orden de servicio'),
-                          IF(v_tipo_ped = 'OS', ': en una propuesta de Metrología la OS solo se emite si tiene suministros que aplican a servicio y a metrología.', '.')) AS Mensaje;
+                          IF(v_tipo_ped = 'OS', ': en una propuesta de Metrología la OS solo se emite si tiene venta (Equipo, Instrumento o Pesa) o suministros que aplican a servicio y a metrología.', '.')) AS Mensaje;
             LEAVE proc;
         END IF;
         SET v_tipo = IF(v_tipo_ped IN ('OS', 'OM'), v_tipo_ped, SUBSTRING_INDEX(v_tipos, ',', 1));
@@ -283,10 +283,13 @@ proc: BEGIN
         SELECT NULL, i.id_item, s.id_suministro, s.codigo, s.descripcion, NULLIF(TRIM(i.alcance), ''),
                (CASE i.seccion WHEN 'principal' THEN 0 ELSE 100000 END) + IFNULL(i.orden, 0), i.id_item, 1
         FROM propuesta_item i
-        JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio' AND s.eliminado_en IS NULL
+        JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.eliminado_en IS NULL
         WHERE i.id_propuesta = v_id_prop AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
           -- #4483: la OS paralela de una propuesta de Metrología solo sugiere los suministros mixtos
-          AND (v_tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1));
+          -- #4517: la venta (Equipo / Instrumento / Pesa) se sugiere siempre en la OS y nunca en la OM
+          AND ((v_tipo = 'OM' AND s.clase = 'servicio')
+               OR (v_tipo = 'OS' AND (s.clase IN ('equipo', 'instrumento', 'pesa')
+                                      OR (s.clase = 'servicio' AND (v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))))));
     END IF;
 
     SELECT t.id_os_concepto, t.id_item, t.id_suministro, t.codigo, t.descripcion, t.alcance, t.sugerido,

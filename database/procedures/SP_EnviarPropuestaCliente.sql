@@ -12,6 +12,9 @@
 --     * Observaciones 2026-10-15: crea automáticamente la primera acción de seguimiento
 --       (Llamada de seguimiento, prioridad Alta, plazo máximo SEGUIMIENTO_PRIMERA_ACCION_MINUTOS = 5 min)
 --       a cargo del comercial responsable, con su recordatorio inmediato (seguimiento_recordatorio).
+--     * Observación 4515 (18-12-2026, migración 163): programa además una llamada automática por semana
+--       (SEGUIMIENTO_SEMANAS_AUTOMATICAS = 4, cada SEGUIMIENTO_DIAS_ENTRE_ACCIONES = 7 días) en seguimiento_accion_automatica,
+--       que vigila el worker (SP_ProcesarAccionesAutomaticasSeguimiento). Las pendientes de otras versiones se cancelan.
 --   Respuesta: header + eco de datos (id, numero, version, estado).
 DROP PROCEDURE IF EXISTS SP_EnviarPropuestaCliente;
 
@@ -35,6 +38,9 @@ proc: BEGIN
     DECLARE v_tipo_accion INT;
     DECLARE v_prioridad   INT;
     DECLARE v_fecha_accion DATETIME;
+    DECLARE v_envio       DATETIME;
+    DECLARE v_semanas     INT DEFAULT 4;
+    DECLARE v_dias_entre  INT DEFAULT 7;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -95,6 +101,15 @@ proc: BEGIN
     FROM tabla_maestra WHERE IdMaestro = 7 AND IdEmpresa = 1 AND String3 = 'ALTA';
 
     SET v_fecha_accion = NOW() + INTERVAL v_plazo_min MINUTE;
+    SET v_envio        = NOW();
+
+    -- Llamadas automáticas semanales (observación 4515)
+    SELECT CAST(IFNULL(MAX(Num2), 4) AS SIGNED) INTO v_semanas
+    FROM tabla_maestra WHERE Descripcion = 'PARAMETRO_PROPUESTA' AND String2 = 'SEGUIMIENTO_SEMANAS_AUTOMATICAS';
+    SELECT CAST(IFNULL(MAX(Num2), 7) AS SIGNED) INTO v_dias_entre
+    FROM tabla_maestra WHERE Descripcion = 'PARAMETRO_PROPUESTA' AND String2 = 'SEGUIMIENTO_DIAS_ENTRE_ACCIONES';
+    SET v_semanas    = LEAST(GREATEST(IFNULL(v_semanas, 4), 0), 12);
+    SET v_dias_entre = IF(IFNULL(v_dias_entre, 0) < 1, 7, v_dias_entre);
 
     START TRANSACTION;
 
@@ -132,6 +147,27 @@ proc: BEGIN
         VALUES (
             p_id_propuesta, 'envio', p_id_propuesta, v_autor, v_tipo_accion,
             v_fecha_accion, v_plazo_min, NOW(), p_id_usuario);
+    END IF;
+
+    -- Llamadas automáticas semanales: una fila por semana, ventana [inicio_semana, fecha_accion]
+    UPDATE seguimiento_accion_automatica a
+    JOIN propuesta_comercial p ON p.id_propuesta = a.id_propuesta
+    SET a.estado = 'cancelada', a.resuelto_en = NOW(), a.modificado_por = p_id_usuario
+    WHERE p.numero_base = v_numero_base AND a.estado = 'pendiente' AND a.eliminado_en IS NULL;
+
+    IF v_semanas > 0 THEN
+        INSERT INTO seguimiento_accion_automatica (id_propuesta, semana, inicio_semana, fecha_accion, id_tipo_accion,
+                                                   id_prioridad, id_responsable, creado_por)
+        WITH RECURSIVE semanas (n) AS (
+            SELECT 1
+            UNION ALL
+            SELECT n + 1 FROM semanas WHERE n < v_semanas
+        )
+        SELECT p_id_propuesta, n,
+               v_envio + INTERVAL ((n - 1) * v_dias_entre) DAY,
+               v_envio + INTERVAL (n * v_dias_entre) DAY,
+               v_tipo_accion, v_prioridad, v_autor, p_id_usuario
+        FROM semanas;
     END IF;
 
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)

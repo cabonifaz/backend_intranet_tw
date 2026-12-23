@@ -7,9 +7,12 @@
 --   1 mensaje
 --   2 cabecera: panel superior (monto, días, SLA restante), datos de la oportunidad,
 --     próxima acción con prioridad y asignado, y permisos de los botones
---   3 timeline: creación y versiones, visto bueno, envío al cliente, seguimientos, reprogramaciones y OC
+--   3 timeline: creación y versiones, visto bueno, envío al cliente, reenvíos del correo (#4513, tipo correo_reenviado),
+--     seguimientos, reprogramaciones y OC
 --     (de todas las versiones de la propuesta), del más reciente al más antiguo
---   4 próximas acciones programadas (pendiente, vencida, realizada, reprogramada o cancelada)
+--   4 próximas acciones programadas (pendiente, vencida, realizada, reprogramada o cancelada). origen = manual | automatica:
+--     las llamadas automáticas semanales (observación 4515, seguimiento_accion_automatica) vienen con id_seguimiento negativo
+--     (= -id_accion_auto) y su semana
 --   5 contactos del cliente (primero el de la propuesta)
 --   6 documentos: PDF de cada versión, órdenes de compra y adjuntos de los seguimientos (HU-19)
 DROP PROCEDURE IF EXISTS SP_ObtenerDetalleSeguimiento;
@@ -227,6 +230,22 @@ BEGIN
             WHERE p.numero_base = v_numero_base AND p.eliminado_en IS NULL AND r.eliminado_en IS NULL
 
             UNION ALL
+            -- Reenvíos del correo al cliente (#4513)
+            SELECT e.enviado_en, 'correo_reenviado',
+                   IF(e.correo_enviado = 1, 'Propuesta reenviada al cliente', 'Reenvío al cliente fallido'),
+                   CONCAT('Para: ',
+                          IFNULL((SELECT GROUP_CONCAT(j.correo ORDER BY j.n SEPARATOR ', ')
+                                  FROM JSON_TABLE(e.para_json, '$[*]' COLUMNS (n FOR ORDINALITY, correo VARCHAR(200) PATH '$.correo')) j), '-'),
+                          IF(e.correo_enviado = 1, '', CONCAT('. Error: ', IFNULL(e.correo_error, 'sin detalle')))),
+                   p.version, e.enviado_por, CONCAT(u.nombre, ' ', u.apellido),
+                   'CORREO', 'Correo', NULL, NULL, NULL, e.asunto, 0
+            FROM propuesta_envio_cliente e
+            JOIN propuesta_comercial p ON p.id_propuesta = e.id_propuesta
+            LEFT JOIN usuario u ON u.id_usuario = e.enviado_por
+            WHERE p.numero_base = v_numero_base AND p.eliminado_en IS NULL AND e.eliminado_en IS NULL
+              AND e.tipo = 'reenvio'
+
+            UNION ALL
             -- Órdenes de compra
             SELECT oc.fecha_registro, 'orden_compra',
                    CONCAT('Orden de compra ', oc.numero_oc, ' registrada'),
@@ -244,7 +263,8 @@ BEGIN
         WHERE x.fecha IS NOT NULL
         ORDER BY x.fecha DESC, x.id_seguimiento DESC;
 
-        -- 4. Próximas acciones programadas (versión vigente)
+        -- 4. Próximas acciones programadas (versión vigente): las registradas por el comercial y las automáticas semanales
+        SELECT acc.* FROM (
         SELECT
             s.id_seguimiento,
             s.proxima_accion_fecha                    AS fecha,
@@ -271,7 +291,9 @@ BEGIN
                 WHEN s.estado = 'activo' THEN 'pendiente'
                 ELSE 'cancelada'
             END                                       AS estado,
-            s.fecha_interaccion                       AS programada_en
+            s.fecha_interaccion                       AS programada_en,
+            'manual'                                  AS origen,
+            CAST(NULL AS SIGNED)                      AS semana
         FROM seguimiento_comercial s
         LEFT JOIN tabla_maestra ta ON ta.Descripcion = 'TIPO_ACCION_SEGUIMIENTO' AND ta.IdEmpresa = 1
                                   AND ta.Num1 = s.id_tipo_proxima_accion
@@ -286,7 +308,40 @@ BEGIN
                             AND IFNULL(s3.id_tipo_proxima_accion, 0) = IFNULL(s.id_tipo_proxima_accion, 0)
                             AND (s3.fecha_interaccion > s.fecha_interaccion
                                  OR (s3.fecha_interaccion = s.fecha_interaccion AND s3.id_seguimiento > s.id_seguimiento)))
-        ORDER BY s.proxima_accion_fecha DESC, s.id_seguimiento DESC;
+
+        UNION ALL
+        -- Llamadas automáticas semanales (observación 4515)
+        SELECT
+            -a.id_accion_auto,
+            a.fecha_accion,
+            ta.String2,
+            IFNULL(ta.String1, 'Llamada de seguimiento'),
+            CONCAT('Llamada automática de la semana ', a.semana, ' (del ', DATE_FORMAT(a.inicio_semana, '%d/%m'),
+                   ' al ', DATE_FORMAT(a.fecha_accion, '%d/%m'), ')'),
+            a.id_prioridad,
+            pr.String1,
+            pr.String3,
+            a.id_responsable,
+            CONCAT(u.nombre, ' ', u.apellido),
+            CASE
+                WHEN a.estado = 'pendiente' AND EXISTS (SELECT 1 FROM seguimiento_comercial sr
+                                                        WHERE sr.id_propuesta = a.id_propuesta AND sr.eliminado_en IS NULL
+                                                          AND sr.fecha_interaccion BETWEEN a.inicio_semana AND a.fecha_accion)
+                    THEN 'realizada'
+                WHEN a.estado = 'pendiente' AND a.fecha_accion < NOW() THEN 'vencida'
+                ELSE a.estado
+            END,
+            a.creado_en,
+            'automatica',
+            a.semana
+        FROM seguimiento_accion_automatica a
+        LEFT JOIN tabla_maestra ta ON ta.Descripcion = 'TIPO_ACCION_SEGUIMIENTO' AND ta.IdEmpresa = 1
+                                  AND ta.Num1 = a.id_tipo_accion
+        LEFT JOIN tabla_maestra pr ON pr.IdMaestro = 7 AND pr.IdEmpresa = 1 AND pr.Num1 = a.id_prioridad
+        LEFT JOIN usuario u        ON u.id_usuario = a.id_responsable
+        WHERE a.id_propuesta = p_id_propuesta AND a.eliminado_en IS NULL
+        ) acc
+        ORDER BY acc.fecha DESC, acc.id_seguimiento DESC;
 
         -- 5. Contactos del cliente
         SELECT
