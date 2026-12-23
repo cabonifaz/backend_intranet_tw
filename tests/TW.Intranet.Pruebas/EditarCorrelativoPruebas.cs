@@ -58,6 +58,18 @@ public class EditarCorrelativoPruebas
         Assert.Null(repo.Llamada);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Asignar_sin_escribir_el_correlativo_se_rechaza_porque_el_sistema_no_sugiere_ninguno(string? codigo)
+    {
+        var (caso, _) = Armar();
+        var r = await caso.AsignarAsync(1, 5, new AsignarCorrelativoDto { Correlativo = codigo });
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Equal("Escribe el correlativo.", r.Mensaje);
+    }
+
     [Fact]
     public async Task Un_responsable_invalido_se_rechaza()
     {

@@ -91,7 +91,7 @@ public record ResponsableCorrelativoDto(long IdUsuario, string Nombre);
 public record CorrelativosJefaturaDto(KpisCorrelativosDto Kpis, IReadOnlyList<TicketJefaturaDto> Tickets, IReadOnlyList<ReservaTecnicoDto> Reserva,
                                       IReadOnlyList<ResponsableCorrelativoDto>? Responsables = null);
 
-/// <summary>Cuerpo de "Asignar correlativo": vacío = el siguiente sugerido.</summary>
+/// <summary>Cuerpo de "Asignar correlativo": obligatorio, lo escribe a mano el Jefe de Metrología.</summary>
 public class AsignarCorrelativoDto
 {
     public string? Correlativo { get; set; }

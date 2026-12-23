@@ -60,7 +60,7 @@ public class CorrelativosMovilController(
 
     // ── Jefe de Metrología (HU-34) ───────────────────────────────────────────────────────
 
-    /// <summary>Correlativos · solicitudes de los técnicos: KPIs, tickets pendientes y asignados hoy (con patrón y resultado), el siguiente correlativo sugerido y la reserva por técnico. Solo Metrología.</summary>
+    /// <summary>Correlativos · solicitudes de los técnicos: KPIs, tickets pendientes y asignados hoy (con patrón y resultado), y la reserva por técnico. Solo Metrología.</summary>
     [HttpGet("jefatura")]
     public async Task<IActionResult> ObtenerPanel(CancellationToken ct)
         => Responder(await jefatura.ObtenerPanelAsync(IdUsuarioActual, ct));
@@ -76,7 +76,7 @@ public class CorrelativosMovilController(
     public async Task<IActionResult> Editar(long idTicket, [FromBody] EditarCorrelativoDto? d, CancellationToken ct)
         => Responder(await jefatura.EditarAsync(IdUsuarioActual, idTicket, d, ct));
 
-    /// <summary>Asigna el correlativo a un ticket solicitado (vacío = el siguiente sugerido; editable, de formato libre) y avisa al técnico.</summary>
+    /// <summary>Asigna el correlativo a un ticket solicitado (obligatorio: lo escribe a mano el Jefe de Metrología, de formato libre; el sistema no sugiere ninguno) y avisa al técnico.</summary>
     [HttpPost("jefatura/tickets/{idTicket:long}/asignar")]
     [RequestSizeLimit(1024)]
     public async Task<IActionResult> Asignar(long idTicket, [FromBody] AsignarCorrelativoDto? d, CancellationToken ct)

@@ -16,8 +16,8 @@ FROM   information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME
 -- ============================================================
 -- SP_AsignarCorrelativoMovil  (App Mobile HU-34 — "Asignar correlativo" del Jefe de Metrología)
 -- El Jefe de Metrología (o supervisor / administrador del área: SP_ResolverJefaturaMovil = metrologia) asigna el correlativo a un ticket solicitado.
---   p_correlativo NULL / vacío → el siguiente de la secuencia única (SP_SiguienteCorrelativoMovil, consumido dentro de la transacción).
---   p_correlativo dado (editable en la pantalla) → formato LIBRE (hasta 20 caracteres; la empresa lo genera en otro sistema) y no estar ya emitido (asignado, reservado o usado).
+--   p_correlativo OBLIGATORIO: lo escribe a mano el Jefe de Metrología (el sistema NO sugiere ni genera ninguno; vacío → regla de negocio).
+--     Formato LIBRE (hasta 20 caracteres; la empresa lo genera en otro sistema) y no estar ya emitido (asignado, reservado o usado).
 --     Si tiene el formato CC-####-AAAA debe ser del AÑO ACTUAL (Lima), de 0001 a 9999, y si es mayor que el último emitido la secuencia salta a ese número.
 --   Orden de bloqueos: ticket → fila del año de la secuencia → correlativo (índices únicos como red de seguridad ante cualquier carrera).
 --   Avisa al técnico ("Correlativo asignado · TK… · BAL-… · Metrología asignó el correlativo CC-…") y deja auditoría (auditoria_evento, ticket_metrologia).
@@ -81,6 +81,9 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Solo el área de Metrología puede asignar correlativos.' AS Mensaje; LEAVE proc;
     END IF;
     SET v_cod_in = NULLIF(UPPER(TRIM(IFNULL(p_correlativo, ''))), '');
+    IF v_cod_in IS NULL THEN
+        SELECT 1 AS IdTipoMensaje, 'Escribe el correlativo.' AS Mensaje; LEAVE proc;
+    END IF;
     IF v_cod_in IS NOT NULL THEN
         IF CHAR_LENGTH(v_cod_in) > 20 THEN
             SELECT 1 AS IdTipoMensaje, 'El correlativo puede tener hasta 20 caracteres.' AS Mensaje; LEAVE proc;
@@ -117,13 +120,7 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, CONCAT(v_numero_tk, ' fue cancelado.') AS Mensaje; LEAVE proc;
     END IF;
 
-    IF v_cod_in IS NULL THEN
-        CALL SP_SiguienteCorrelativoMovil(1, v_num, v_cod, v_anio);
-        IF v_cod IS NULL THEN
-            ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, 'Se agotaron los correlativos del año.' AS Mensaje; LEAVE proc;
-        END IF;
-    ELSEIF v_estruct = 1 THEN
+    IF v_estruct = 1 THEN
         SET v_anio = v_anio_in, v_num = v_num_in, v_cod = v_cod_in;
         INSERT IGNORE INTO correlativo_secuencia (anio, ultimo) VALUES (v_anio, 0);
         SELECT s.ultimo INTO v_ultimo FROM correlativo_secuencia s WHERE s.anio = v_anio FOR UPDATE;
@@ -167,7 +164,7 @@ proc: BEGIN
     VALUES ('ticket_metrologia', p_id_ticket, 'asignar_correlativo', 'solicitado', 'asignado',
             LEFT(CONCAT(v_nombre_jf, ' asignó el correlativo ', v_cod, ' al ticket ', v_numero_tk, ' de ', IFNULL(v_nombre_tec, ''), '.'), 900),
             p_id_usuario, NOW(),
-            JSON_OBJECT('ticket', v_numero_tk, 'correlativo', v_cod, 'id_correlativo', v_id_corr, 'sugerido', v_cod_in IS NULL, 'id_tecnico', v_tecnico));
+            JSON_OBJECT('ticket', v_numero_tk, 'correlativo', v_cod, 'id_correlativo', v_id_corr, 'sugerido', FALSE, 'id_tecnico', v_tecnico));
 
     COMMIT;
 
@@ -178,7 +175,6 @@ proc: BEGIN
 END$$
 
 DELIMITER ;
-
 
 -- ============================================================
 -- SP_EditarCorrelativoMovil  (App Mobile HU-34 — corregir el correlativo y el responsable antes de emitir el documento)

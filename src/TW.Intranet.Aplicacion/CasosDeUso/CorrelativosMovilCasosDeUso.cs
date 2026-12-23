@@ -125,6 +125,8 @@ public class CorrelativosJefaturaMovilCasoDeUso(ICorrelativosMovilRepositorio re
         if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, SinUsuario));
         if (idTicket <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Ticket no encontrado."));
         var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.Correlativo);
+        // El correlativo lo escribe a mano el Jefe de Metrología: el sistema no sugiere ni genera ninguno
+        if (valido && codigo is null) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Escribe el correlativo."));
         return !valido
             ? Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, ValidacionCorrelativos.MensajeCorrelativoLargo))
             : repositorio.AsignarAsync(idUsuario, idTicket, codigo, ct);
