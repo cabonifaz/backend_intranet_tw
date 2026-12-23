@@ -15,6 +15,14 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
     public string? RutaInicial { get; set; }
     public (long IdEvidencia, string? Texto)? Comentado { get; private set; }
     public bool FallaComentario { get; set; }
+    /// <summary>Evidencias que el servidor aceptó solas (toma sin señal rechazada por la IA).</summary>
+    public List<long> ForzadasDiferidas { get; } = [];
+
+    public Task<RespuestaDto<ResultadoForzarEvidenciaMovilDto>> ForzarDiferidaAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct)
+    {
+        ForzadasDiferidas.Add(idEvidencia);
+        return Task.FromResult(new RespuestaDto<ResultadoForzarEvidenciaMovilDto>(2, "OK", new ResultadoForzarEvidenciaMovilDto(idEvidencia, DateTime.UtcNow, 0, 1)));
+    }
 
     public Task<RespuestaDto<object>> ComentarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string? comentario, CancellationToken ct)
     {
@@ -57,9 +65,10 @@ internal sealed class EvidenciasRepoFalso : IEvidenciasMovilRepositorio
 internal sealed class ValidadorIaFalso : IValidadorEvidenciaIa
 {
     public int Llamadas { get; private set; }
+    public string Estado { get; set; } = "aprobada";
     public SolicitudValidacionEvidenciaIa? Ultima { get; private set; }
     public Task<ResultadoValidacionEvidenciaIa> ValidarAsync(SolicitudValidacionEvidenciaIa solicitud, CancellationToken ct)
-    { Llamadas++; Ultima = solicitud; return Task.FromResult(new ResultadoValidacionEvidenciaIa("aprobada", null, null)); }
+    { Llamadas++; Ultima = solicitud; return Task.FromResult(new ResultadoValidacionEvidenciaIa(Estado, Estado == "rechazada" ? "Placa ilegible" : null, null)); }
 }
 
 /// <summary>Fotos adicionales del Registro fotográfico: extras opcionales, sin IA y fuera de las 9 del panel.</summary>
@@ -75,6 +84,34 @@ public class FotosAdicionalesMovilPruebas
         var ia = new ValidadorIaFalso();
         var almacen = new AlmacenFalso();
         return (new RegistrarEvidenciaMovilCasoDeUso(repo, ia, almacen), repo, ia, almacen);
+    }
+
+    [Theory]
+    [InlineData(true, "forzada", 1)]
+    [InlineData(false, "rechazada", 0)]
+    public async Task Toma_sin_senal_rechazada_por_la_ia_se_acepta_sola_solo_si_se_pidio(bool aceptarSiRechaza, string estadoFinal, int forzadas)
+    {
+        var (caso, repo, ia, _) = Armar();
+        ia.Estado = "rechazada";
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("placa") with { AceptarSiRechaza = aceptarSiRechaza }, foto, foto.Length, null, 0);
+
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal(estadoFinal, r.Datos!.Estado);
+        Assert.Equal(forzadas, repo.ForzadasDiferidas.Count);
+    }
+
+    [Fact]
+    public async Task Toma_sin_senal_aprobada_por_la_ia_no_se_fuerza()
+    {
+        var (caso, repo, _, _) = Armar();
+        await using var foto = new MemoryStream(Jpeg);
+
+        var r = await caso.EjecutarAsync(5, 1, 2, Captura("placa") with { AceptarSiRechaza = true }, foto, foto.Length, null, 0);
+
+        Assert.Equal("aprobada", r.Datos!.Estado);
+        Assert.Empty(repo.ForzadasDiferidas);
     }
 
     [Fact]

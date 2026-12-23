@@ -14,6 +14,13 @@ public interface IEvidenciasMovilRepositorio
 
     Task<RespuestaDto<ResultadoForzarEvidenciaMovilDto>> ForzarAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, string motivo, CancellationToken ct);
 
+    /// <summary>
+    /// Acepta sola una foto que la IA rechazó al enviarse en diferido (se tomó sin señal): queda forzada, SIN sumar al scorecard del técnico, con el motivo del rechazo y la
+    /// descripción de la IA, y avisa a Jefatura. Por defecto no está disponible (las pruebas y los adaptadores que no la necesitan no la implementan).
+    /// </summary>
+    Task<RespuestaDto<ResultadoForzarEvidenciaMovilDto>> ForzarDiferidaAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct) =>
+        Task.FromResult(new RespuestaDto<ResultadoForzarEvidenciaMovilDto>(1, "No disponible."));
+
     /// <summary>Quita (borrado lógico) una foto adicional del técnico mientras el equipo está en ejecución.</summary>
     Task<RespuestaDto<object>> QuitarAdicionalAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct);
 

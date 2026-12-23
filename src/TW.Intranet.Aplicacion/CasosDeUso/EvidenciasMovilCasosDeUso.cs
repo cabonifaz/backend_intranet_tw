@@ -16,7 +16,8 @@ public class ObtenerEvidenciasMovilCasoDeUso(IEvidenciasMovilRepositorio reposit
 
 /// <summary>Lo que llega de la app al capturar una evidencia (los números como texto con punto decimal).</summary>
 public record CapturaEvidenciaMovilDto(
-    string? Codigo, int Pagina, decimal? Latitud, decimal? Longitud, decimal? Precision, DateTime? CapturadoUtc, decimal? DuracionSeg, string? QrTexto, string? Comentario = null);
+    string? Codigo, int Pagina, decimal? Latitud, decimal? Longitud, decimal? Precision, DateTime? CapturadoUtc, decimal? DuracionSeg, string? QrTexto, string? Comentario = null,
+    bool AceptarSiRechaza = false);
 
 /// <summary>
 /// El técnico captura una evidencia con la cámara de la app. El back valida el archivo (JPEG de la cámara; video MP4 de 3 a 5 s para el encendido),
@@ -155,6 +156,18 @@ public class RegistrarEvidenciaMovilCasoDeUso(IEvidenciasMovilRepositorio reposi
             {
                 var aviso = $"{r.Mensaje} El comentario no se guardó: escríbelo de nuevo.";
                 return new(2, aviso, r.Datos with { Mensaje = aviso });
+            }
+        }
+
+        // Toma guardada sin señal: si la IA la rechaza al enviarla, el técnico ya no está frente al equipo para repetirla. Se acepta sola como forzada
+        // (sin sumar al scorecard) con el motivo del rechazo y la descripción de la IA, y se avisa a Jefatura. Si no se pudiera aceptar, queda rechazada como siempre.
+        if (r.IdTipoMensaje == 2 && d.AceptarSiRechaza && r.Datos is { Estado: "rechazada" } rechazada)
+        {
+            var f = await repositorio.ForzarDiferidaAsync(idUsuario, idOs, idOsEquipo, rechazada.IdEvidencia, ct);
+            if (f.IdTipoMensaje == 2)
+            {
+                var aviso = $"La IA rechazó la toma ({rechazada.MotivoRechazo ?? "sin motivo"}); se aceptó sola porque se tomó sin señal y Jefatura fue avisada.";
+                return new(2, aviso, rechazada with { Estado = "forzada", Mensaje = aviso });
             }
         }
         return r;
