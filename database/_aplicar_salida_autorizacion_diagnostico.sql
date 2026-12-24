@@ -1,4 +1,4 @@
--- Muestra el error real de SP_SolicitarAutorizacionSalidaMovil (antes lo tapaba el aviso 1751). Una sola ventana de DBeaver (Alt+X).
+-- SP_SolicitarAutorizacionSalidaMovil: la lista de avisados cabe (antes 1406 'Data too long') y el error real ya no lo tapa el aviso 1751. Una sola ventana de DBeaver (Alt+X).
 SET NAMES utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
 -- ============================================================
@@ -39,7 +39,7 @@ proc: BEGIN
     DECLARE v_destinos    INT DEFAULT 0;
     DECLARE v_area        VARCHAR(30)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_area_nombre VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-    DECLARE v_notificados VARCHAR(600) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_notificados VARCHAR(3000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_salida_ok   TINYINT DEFAULT 1;
     DECLARE v_salida_msg  VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_ult_salida  DATETIME DEFAULT NULL;
