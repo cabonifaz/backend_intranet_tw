@@ -29,6 +29,9 @@ public interface ISeguimientoComercialRepositorio
 
     Task<RespuestaDto<long>> ReprogramarAccionAsync(long idPropuesta, ReprogramarAccionDto dto, long idUsuario, CancellationToken ct);
 
+    /// <summary>#4515 extra — "Programar acción" (SP_ProgramarAccionSeguimiento). Datos = id negativo de la acción.</summary>
+    Task<RespuestaDto<long>> ProgramarAccionAsync(long idPropuesta, ProgramarAccionSeguimientoDto dto, long idUsuario, CancellationToken ct);
+
     // HU-21
     Task<RespuestaDto<PreparacionCierreSeguimientoDto>> PrepararCierreAsync(long idPropuesta, long idUsuario, CancellationToken ct);
 
@@ -40,4 +43,7 @@ public interface ISeguimientoComercialRepositorio
 
     // Observaciones 2026-10-15 — recordatorios de las acciones (worker)
     Task<RespuestaDto<ResultadoRecordatoriosSeguimientoDto>> ProcesarRecordatoriosAsync(int limite, CancellationToken ct);
+
+    /// <summary>Observación 4515: avisos y vencimiento de las llamadas automáticas semanales (SP_ProcesarAccionesAutomaticasSeguimiento).</summary>
+    Task<RespuestaDto<ResultadoAccionesAutomaticasSeguimientoDto>> ProcesarAccionesAutomaticasAsync(int limite, CancellationToken ct);
 }

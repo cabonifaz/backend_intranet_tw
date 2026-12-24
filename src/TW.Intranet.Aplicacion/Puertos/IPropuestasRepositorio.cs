@@ -51,6 +51,15 @@ public interface IPropuestasRepositorio
     Task<RespuestaDto<EnvioPropuestaClienteDto>> EnviarPropuestaClienteAsync(
         long idPropuesta, long idUsuario, CancellationToken ct);
 
+    /// <summary>#4513 — Valida que la propuesta se pueda reenviar al cliente (estado 'enviado'). No cambia nada.</summary>
+    Task<RespuestaDto<EnvioPropuestaClienteDto>> ValidarReenvioPropuestaClienteAsync(
+        long idPropuesta, long idUsuario, CancellationToken ct);
+
+    /// <summary>#4513 — Registra el correo enviado al cliente (tipo envio | reenvio): PARA, CC, asunto, cuerpo y resultado.</summary>
+    Task<RespuestaDto<long>> RegistrarEnvioPropuestaClienteAsync(
+        long idPropuesta, string tipo, IReadOnlyList<DestinatarioEnvioClienteDto> para, IReadOnlyList<DestinatarioEnvioClienteDto> cc,
+        string asunto, string cuerpoHtml, int? idPlantilla, bool correoEnviado, string? correoError, long idUsuario, CancellationToken ct);
+
     /// <summary>HU-13b — Solicita al jefe VB revocar la aprobación (de 'aprobado' a 'pendiente_revocacion').</summary>
     Task<RespuestaDto<ResultadoSolicitarRevocacionVbDto>> SolicitarRevocacionVbAsync(
         long idPropuesta, string motivo, long idUsuario, CancellationToken ct);

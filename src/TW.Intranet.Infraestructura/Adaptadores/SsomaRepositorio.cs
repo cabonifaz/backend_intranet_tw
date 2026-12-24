@@ -1046,6 +1046,51 @@ public class SsomaRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(con
                 return new RespuestaDto<JobVencimientosSsomaDto>(2, mensaje, new JobVencimientosSsomaDto(ya, npv, nv, nn, vencidos));
             }, ct);
 
+    // ══════════════════════ #4512 fase C · Recordatorio de vencimiento al cliente ══════════════════════
+
+    public Task<RespuestaDto<IReadOnlyList<EnvioPorVencerClienteSsomaDto>>> PrepararRecordatoriosVencimientoClienteAsync(CancellationToken ct) =>
+        EjecutarAsync<IReadOnlyList<EnvioPorVencerClienteSsomaDto>>("SP_PrepararRecordatoriosVencimientoSsoma",
+            _ => { },
+            async (r, mensaje) =>
+            {
+                var cabeceras = new List<EnvioPorVencerClienteSsomaDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        cabeceras.Add(new EnvioPorVencerClienteSsomaDto(EnteroLargo(r, "id_envio"), EnteroLargo(r, "id_os"), EnteroLargo(r, "id_usuario"), Texto(r, "numero"),
+                            Texto(r, "tipo_orden"), Texto(r, "razon_social"), Texto(r, "destinatarios"), Texto(r, "token_enlace"),
+                            Booleano(r, "enlace_vigente"), FechaHora(r, "enlace_vence_en"), Texto(r, "usuario"), Texto(r, "correo_usuario"),
+                            Entero(r, "dias_parametro"), []));
+                var docs = new List<DocPorVencerClienteSsomaDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                    {
+                        if (EsNulo(r, "fecha_vencimiento")) continue;
+                        docs.Add(new DocPorVencerClienteSsomaDto(EnteroLargo(r, "id_recordatorio"), EnteroLargo(r, "id_envio"), Texto(r, "tipo_doc") ?? "",
+                            Texto(r, "requisito"), Texto(r, "tecnico"), DateOnly.FromDateTime(Convert.ToDateTime(r["fecha_vencimiento"])), Entero(r, "dias")));
+                    }
+                IReadOnlyList<EnvioPorVencerClienteSsomaDto> envios = cabeceras
+                    .Select(c => c with { Documentos = docs.Where(d => d.IdEnvio == c.IdEnvio).ToList() })
+                    .Where(c => c.Documentos.Count > 0).ToList();
+                return new RespuestaDto<IReadOnlyList<EnvioPorVencerClienteSsomaDto>>(2, mensaje, envios);
+            }, ct);
+
+    public Task<RespuestaDto<int>> RegistrarRecordatorioVencimientoClienteAsync(long idEnvio, string idsJson, bool enviado, string? idMensaje, string? error,
+                                                                              CancellationToken ct) =>
+        EjecutarAsync<int>("SP_RegistrarRecordatorioVencimientoSsoma",
+            p =>
+            {
+                p.AddWithValue("p_id_envio",   idEnvio);
+                p.AddWithValue("p_ids",        idsJson);
+                p.AddWithValue("p_enviado",    Bit(enviado));
+                p.AddWithValue("p_id_mensaje", Valor(idMensaje));
+                p.AddWithValue("p_error",      Valor(error is { Length: > 500 } ? error[..500] : error));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                return new RespuestaDto<int>(2, mensaje, await r.ReadAsync(ct) ? Entero(r, "n_actualizados") : 0);
+            }, ct);
+
     private static VersionDocSsomaDto LeerVersion(MySqlDataReader r) => new(
         EnteroLargo(r, "id_version"), Entero(r, "version"), Texto(r, "nombre_archivo") ?? "", Texto(r, "tipo_contenido"),
         EnteroLargo(r, "tamano_bytes"), Fecha(r, "fecha_emision"), Fecha(r, "fecha_vencimiento"), Texto(r, "motivo"),

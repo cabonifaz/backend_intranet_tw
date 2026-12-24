@@ -719,7 +719,8 @@ public class PropuestasRepositorio(CadenaConexionBd conexion)
                     EnteroLargoNulo(r, "id_contacto"), Texto(r, "contacto"), Texto(r, "correo_contacto"),
                     EnteroLargo(r, "id_usuario"), Texto(r, "usuario"),
                     Texto(r, "correo_usuario"), Texto(r, "cargo_usuario"),
-                    FechaHora(r, "fecha_servidor"));
+                    FechaHora(r, "fecha_servidor"),
+                    Texto(r, "estado"));
 
                 // 3. Contactos
                 await r.NextResultAsync(ct);
@@ -739,9 +740,87 @@ public class PropuestasRepositorio(CadenaConexionBd conexion)
                         Entero(r, "id_plantilla"), Texto(r, "codigo") ?? "", Texto(r, "nombre") ?? "",
                         Texto(r, "asunto") ?? "", Texto(r, "cuerpo_html") ?? ""));
 
+                // 5. Último correo enviado (#4513)
+                UltimoEnvioClienteDto? ultimo = null;
+                if (await r.NextResultAsync(ct) && await r.ReadAsync(ct))
+                    ultimo = new UltimoEnvioClienteDto(
+                        LeerDestinatarios(Texto(r, "para_json")), LeerDestinatarios(Texto(r, "cc_json")),
+                        Texto(r, "asunto") ?? "", Texto(r, "cuerpo_html") ?? "", EnteroNulo(r, "id_plantilla"),
+                        FechaHora(r, "enviado_en"), Texto(r, "tipo") ?? "envio");
+
                 return new RespuestaDto<PreparacionEnvioClienteDto>(2, mensaje,
-                    new PreparacionEnvioClienteDto(cab, contactos, plantillas));
+                    new PreparacionEnvioClienteDto(cab, contactos, plantillas,
+                        string.Equals(cab.Estado, "enviado", StringComparison.OrdinalIgnoreCase), ultimo));
             }, ct);
+
+    public Task<RespuestaDto<EnvioPropuestaClienteDto>> ValidarReenvioPropuestaClienteAsync(
+        long idPropuesta, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_ValidarReenvioPropuestaCliente",
+            p =>
+            {
+                p.AddWithValue("p_id_propuesta", idPropuesta);
+                p.AddWithValue("p_id_usuario",   idUsuario);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct))
+                    return new RespuestaDto<EnvioPropuestaClienteDto>(3, "El procedimiento no devolvió el resultado.");
+                return new RespuestaDto<EnvioPropuestaClienteDto>(2, mensaje, new EnvioPropuestaClienteDto
+                {
+                    IdPropuesta       = EnteroLargo(r, "id_propuesta"),
+                    Numero            = Texto(r, "numero") ?? "",
+                    Version           = Entero(r, "version"),
+                    Estado            = Texto(r, "estado") ?? "",
+                    FechaEnvioCliente = FechaHora(r, "fecha_envio_cliente"),
+                    EnviadoClientePor = EnteroLargoNulo(r, "enviado_cliente_por"),
+                });
+            }, ct);
+
+    public Task<RespuestaDto<long>> RegistrarEnvioPropuestaClienteAsync(
+        long idPropuesta, string tipo, IReadOnlyList<DestinatarioEnvioClienteDto> para, IReadOnlyList<DestinatarioEnvioClienteDto> cc,
+        string asunto, string cuerpoHtml, int? idPlantilla, bool correoEnviado, string? correoError, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_RegistrarEnvioPropuestaCliente",
+            p =>
+            {
+                p.AddWithValue("p_id_propuesta",   idPropuesta);
+                p.AddWithValue("p_tipo",           tipo);
+                p.AddWithValue("p_para_json",      JsonSerializer.Serialize(para.Select(d => new { correo = d.Correo, nombre = d.Nombre, idContacto = d.IdContacto })));
+                p.AddWithValue("p_cc_json",        JsonSerializer.Serialize(cc.Select(d => new { correo = d.Correo, nombre = d.Nombre, idContacto = d.IdContacto })));
+                p.AddWithValue("p_asunto",         asunto);
+                p.AddWithValue("p_cuerpo_html",    cuerpoHtml);
+                p.AddWithValue("p_id_plantilla",   Valor(idPlantilla is > 0 ? idPlantilla : null));
+                p.AddWithValue("p_correo_enviado", Bit(correoEnviado));
+                p.AddWithValue("p_correo_error",   Valor(correoError));
+                p.AddWithValue("p_id_usuario",     idUsuario);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                long id = await r.ReadAsync(ct) ? EnteroLargo(r, "id_envio") : 0;
+                return new RespuestaDto<long>(2, mensaje, id);
+            }, ct);
+
+    private static List<DestinatarioEnvioClienteDto> LeerDestinatarios(string? json)
+    {
+        var lista = new List<DestinatarioEnvioClienteDto>();
+        if (string.IsNullOrWhiteSpace(json)) return lista;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return lista;
+            foreach (var e in doc.RootElement.EnumerateArray())
+            {
+                var correo = e.TryGetProperty("correo", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                if (string.IsNullOrWhiteSpace(correo)) continue;
+                var nombre = e.TryGetProperty("nombre", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+                long? idContacto = e.TryGetProperty("idContacto", out var i) && i.ValueKind == JsonValueKind.Number ? i.GetInt64() : null;
+                lista.Add(new DestinatarioEnvioClienteDto(correo!, nombre, idContacto));
+            }
+        }
+        catch (JsonException) { }
+        return lista;
+    }
 
     public Task<RespuestaDto<EnvioPropuestaClienteDto>> EnviarPropuestaClienteAsync(
         long idPropuesta, long idUsuario, CancellationToken ct)

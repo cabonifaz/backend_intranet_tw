@@ -21,6 +21,7 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
         - Si rechazas: motivo = una oración corta en español que diga qué falla (por ejemplo "placa ilegible por reflejo y falta de nitidez. No se pudo leer la serie");
           sugerencia = una indicación corta para repetir la toma (por ejemplo "evita la luz directa y acércate a unos 30 cm"). Si apruebas, ambos null.
         - En "datos" llena solo lo que corresponda a la evidencia y deja null lo demás. No inventes: si un dato no se lee, null.
+        - descripcion = SIEMPRE, aprobada o no: una o dos oraciones cortas en español que describan lo que se ve en la foto (qué equipo o pieza, en qué estado, qué se alcanza a leer). Sin juzgar el trabajo.
         - No juzgues la calidad del trabajo técnico, solo si la foto es válida como evidencia.
         Referencia de lo aceptable (fotos reales de servicios anteriores aprobados por la empresa):
         - Son tomas de campo con el celular, en talleres y plantas: iluminación variable, fondo desordenado, algo de ruido. Eso NO es motivo de rechazo.
@@ -37,6 +38,7 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
         ["aprobada"]   = Tipo("BOOLEAN", false),
         ["motivo"]     = Tipo("STRING", true),
         ["sugerencia"] = Tipo("STRING", true),
+        ["descripcion"] = Tipo("STRING", true),
         ["datos"]      = Objeto(new()
         {
             ["marca"]            = Tipo("STRING", true),
@@ -127,7 +129,7 @@ public class GeminiValidadorEvidencia(HttpClient http, ConfiguracionGemini confi
                 motivo = Recortar($"No parece la misma balanza de la foto Inicial{(string.IsNullOrWhiteSpace(diferencia) ? "." : $": {diferencia}")}", 280);
             }
 
-            var extra = new JsonObject { ["sugerencia"] = Recortar(Cadena(j, "sugerencia"), 200) };
+            var extra = new JsonObject { ["sugerencia"] = Recortar(Cadena(j, "sugerencia"), 200), ["descripcion"] = Recortar(Cadena(j, "descripcion"), 300) };
             if (datos is not null) foreach (var (k, v) in datos.ToList()) { datos.Remove(k); extra[k] = v; }
             return new(aprobada ? "aprobada" : "rechazada", aprobada ? null : motivo, extra.ToJsonString());
         }

@@ -46,6 +46,7 @@ proc: BEGIN
     DECLARE v_cap      DECIMAL(14,4);
     DECLARE v_d        DECIMAL(14,4);
     DECLARE v_e        DECIMAL(14,4);
+    DECLARE v_dec      INT DEFAULT NULL;
     DECLARE v_h_datos  TINYINT DEFAULT 0;
     DECLARE v_h_det    TINYINT DEFAULT 0;
     DECLARE v_h_rec    TINYINT DEFAULT 0;
@@ -139,6 +140,10 @@ proc: BEGIN
 
     CALL SP_TipoOrdenMovil(p_id_os, v_tipo, v_rq);
     CALL SP_EspecEquipoMovil(v_id_eq, v_clase, v_unidad, v_cap, v_d, v_e);
+    -- La indicación I de las pruebas admite como máximo los decimales de d y e (la mayor escala de las dos)
+    SET v_dec = IF(v_e IS NULL AND v_d IS NULL, NULL,
+                   GREATEST(IF(v_e IS NULL, 0, CHAR_LENGTH(SUBSTRING_INDEX(TRIM(TRAILING '0' FROM CAST(v_e AS CHAR)), '.', -1))),
+                     IF(v_d IS NULL, 0, CHAR_LENGTH(SUBSTRING_INDEX(TRIM(TRAILING '0' FROM CAST(v_d AS CHAR)), '.', -1)))));
 
     -- ── Qué secciones vienen ───────────────────────────────────────────────────────────────────
     SET v_h_datos  = IF(JSON_CONTAINS_PATH(p_json, 'one', '$.datos'), 1, 0);
@@ -280,8 +285,9 @@ proc: BEGIN
                                OR p.carga IS NULL OR p.carga <= 0 OR p.carga > 100000000 OR p.ind IS NULL OR p.ind < 0 OR p.ind > 100000000
                                OR (p.posicion IS NOT NULL AND (p.posicion < 1 OR p.posicion > 9))) > 0 THEN
         SET v_err = 'Revisa la prueba de cada falla: tipo válido, carga L mayor que 0 e indicación I digitada.';
-    ELSEIF v_h_fal = 1 AND v_e > 0 AND v_e = TRUNCATE(v_e, 0) AND (SELECT COUNT(*) FROM tmp_cab_pru p WHERE p.ind <> TRUNCATE(p.ind, 0)) > 0 THEN
-        SET v_err = 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.';
+    ELSEIF v_h_fal = 1 AND v_dec IS NOT NULL AND (SELECT COUNT(*) FROM tmp_cab_pru p WHERE p.ind IS NOT NULL AND p.ind <> TRUNCATE(p.ind, v_dec)) > 0 THEN
+        SET v_err = IF(v_dec = 0, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.',
+                      CONCAT('La indicación "I" admite hasta ', v_dec, IF(v_dec = 1, ' decimal', ' decimales'), ' (los que tienen d y e del equipo).'));
     ELSEIF v_h_fal = 1 AND (SELECT COUNT(*) FROM (SELECT p.falla FROM tmp_cab_pru p GROUP BY p.falla HAVING COUNT(*) > 12) x) > 0 THEN
         SET v_err = 'Una falla admite hasta 12 lecturas de prueba.';
     ELSEIF v_h_fal = 1 THEN

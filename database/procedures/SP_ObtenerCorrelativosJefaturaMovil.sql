@@ -1,7 +1,7 @@
 -- ============================================================
 -- SP_ObtenerCorrelativosJefaturaMovil  (App Mobile HU-34 — "Correlativos · Solicitudes de los técnicos" del Jefe de Metrología · solo lectura)
 -- Solo para el área de Metrología (la misma regla del menú de Jefatura: SP_ResolverJefaturaMovil); los demás reciben un mensaje.
--- Resultados: 1 mensaje · 2 KPIs (1 fila) · 3 tickets · 4 reserva por técnico.
+-- Resultados: 1 mensaje · 2 KPIs (1 fila) · 3 tickets (con id_responsable / responsable: el que sale en los PDF) · 4 reserva por técnico · 5 metrólogos que pueden ser responsables.
 --   KPIs: pendientes = tickets solicitados · asignados_hoy = tickets asignados (o ya usados) HOY (hora de Lima) · reservados = correlativos de la reserva diaria
 --         aún libres · siguiente_sugerido = el siguiente CC-####-AAAA de la secuencia única (SP_SiguienteCorrelativoMovil, sin consumirlo) · reserva_diaria = cuántos
 --         recibe cada técnico (parámetro CORRELATIVO_RESERVA_DIARIA).
@@ -87,7 +87,10 @@ proc: BEGIN
            t.correlativo_asignado AS correlativo,
            CONVERT_TZ(t.fecha_asignacion, '+00:00', '-05:00') AS asignado_en,
            TRIM(CONCAT(IFNULL(uj.nombre, ''), ' ', IFNULL(uj.apellido, ''))) AS asignado_por,
-           IFNULL(t.anticipado, 0) AS anticipado
+           IFNULL(t.anticipado, 0) AS anticipado,
+           IF(NULLIF(TRIM(t.responsable_texto), '') IS NULL, COALESCE(t.id_responsable, t.id_tecnico_solicitante), NULL) AS id_responsable,
+           COALESCE(NULLIF(TRIM(t.responsable_texto), ''), TRIM(CONCAT(IFNULL(ur.nombre, ''), ' ', IFNULL(ur.apellido, '')))) AS responsable,
+           IF(NULLIF(TRIM(t.responsable_texto), '') IS NULL, 0, 1) AS responsable_libre
     FROM   ticket_metrologia t
     JOIN   orden_servicio os ON os.id_os = t.id_os
     LEFT JOIN equipo_cliente ec ON ec.id_equipo = t.id_equipo
@@ -96,6 +99,7 @@ proc: BEGIN
     LEFT JOIN tabla_maestra tc ON tc.Descripcion = 'TIPO_CERTIFICADO_MET' AND tc.IdEmpresa = 1 AND tc.Num1 = t.id_tipo_certificado
     LEFT JOIN usuario ut ON ut.id_usuario = t.id_tecnico_solicitante
     LEFT JOIN usuario uj ON uj.id_usuario = t.id_metrologo_asignado
+    LEFT JOIN usuario ur ON ur.id_usuario = COALESCE(t.id_responsable, t.id_tecnico_solicitante)
     WHERE  t.eliminado_en IS NULL
       AND  (t.estado = 'solicitado'
             OR (t.estado IN ('asignado', 'despachado') AND DATE(CONVERT_TZ(t.fecha_asignacion, '+00:00', '-05:00')) = v_hoy))
@@ -115,6 +119,9 @@ proc: BEGIN
     GROUP BY x.id_usuario, x.nombre
     ORDER BY x.nombre
     LIMIT 50;
+
+    -- 5 Metrólogos que pueden figurar como responsable del correlativo
+    SELECT tt.id_usuario AS id_usuario, tt.nombre AS nombre FROM tmp_tm_tec tt ORDER BY tt.nombre LIMIT 100;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_tm_tec;
     DROP TEMPORARY TABLE IF EXISTS tmp_pesos_equipo;

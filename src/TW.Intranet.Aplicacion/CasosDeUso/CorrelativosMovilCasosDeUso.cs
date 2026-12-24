@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using TW.Intranet.Aplicacion.Dtos;
 using TW.Intranet.Aplicacion.Puertos;
 
@@ -9,14 +8,15 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 // notificaciones y auditoría) viven en los procedimientos. Aquí solo se valida la entrada.
 
 /// <summary>Validación de la entrada de Correlativos (pública y sin dependencias: se prueba sin base de datos).</summary>
-public static partial class ValidacionCorrelativos
+public static class ValidacionCorrelativos
 {
     public const int MaxObservacion = 300;
     public static readonly string[] Filtros = ["todos", "pendientes", "asignados"];
     public static readonly string[] ModosReserva = ["todos", "propia"];
 
-    [GeneratedRegex(@"^CC-[0-9]{4}-[0-9]{4}$")]
-    private static partial Regex PatronCorrelativo();
+    /// <summary>Largo máximo del correlativo (columna <c>correlativo_metrologia.codigo</c>).</summary>
+    public const int MaxCorrelativo = 20;
+    public const string MensajeCorrelativoLargo = "El correlativo puede tener hasta 20 caracteres.";
 
     /// <summary>Filtro de "Mis tickets": vacío = todos; otro valor distinto de los permitidos → null.</summary>
     public static string? NormalizarFiltro(string? filtro)
@@ -25,15 +25,21 @@ public static partial class ValidacionCorrelativos
         return Filtros.Contains(f) ? f : null;
     }
 
-    /// <summary>Correlativo con el formato CC-####-AAAA en mayúsculas; vacío → (true, null); formato incorrecto → (false, null).</summary>
+    /// <summary>Correlativo en mayúsculas. El formato es libre (la empresa lo genera en otro sistema; CC-####-AAAA es solo un ejemplo): vacío → (true, null); más de 20 caracteres → (false, null).</summary>
     public static (bool Valido, string? Codigo) NormalizarCorrelativo(string? texto)
     {
         var t = texto?.Trim().ToUpperInvariant();
         if (string.IsNullOrEmpty(t)) return (true, null);
-        return PatronCorrelativo().IsMatch(t) ? (true, t) : (false, null);
+        return t.Length <= MaxCorrelativo ? (true, t) : (false, null);
     }
 
     public const int MaxTipoOtro = 100;
+    /// <summary>Responsable escrito a mano (texto libre).</summary>
+    public const int MaxResponsableTexto = 100;
+    public const string MensajeResponsableLargo = "El responsable puede tener hasta 100 caracteres.";
+
+    /// <summary>Recorta el texto del responsable; vacío → null.</summary>
+    public static string? LimpiarResponsable(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
 
     public static string? ErrorSolicitud(SolicitarCorrelativoDto? d)
     {
@@ -44,8 +50,12 @@ public static partial class ValidacionCorrelativos
     }
 }
 
-/// <summary>Lado del técnico (HU-14): datos de la solicitud, solicitar, mis tickets, guardar el certificado y su reserva diaria.</summary>
-public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio repositorio)
+/// <summary>
+/// Lado del técnico (HU-14): datos de la solicitud, solicitar, mis tickets, guardar el certificado y su reserva diaria.
+/// Al guardar el N° de certificado de un equipo de OM avisa al M17 en tiempo real (equipo.finalizado si quedó listo para subir, y om.avance).
+/// </summary>
+public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio repositorio, IEmisionCertificadosRepositorio certificados,
+                                               INotificadorTiempoReal notificador)
 {
     private const string SinUsuario = "No se pudo identificar al usuario.";
     private const string SinEquipo = "Servicio o equipo no válido.";
@@ -74,14 +84,16 @@ public class CorrelativosTecnicoMovilCasoDeUso(ICorrelativosMovilRepositorio rep
             : repositorio.ObtenerTicketsAsync(idUsuario, f, idOs is > 0 ? idOs : null, ct);
     }
 
-    public Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, GuardarCertificadoDto? d, CancellationToken ct = default)
+    public async Task<RespuestaDto<CertificadoGuardadoDto>> GuardarCertificadoAsync(long idUsuario, long idOs, long idOsEquipo, GuardarCertificadoDto? d,
+                                                                                   CancellationToken ct = default)
     {
-        if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<CertificadoGuardadoDto>(1, SinUsuario));
-        if (idOs <= 0 || idOsEquipo <= 0) return Task.FromResult(new RespuestaDto<CertificadoGuardadoDto>(1, SinEquipo));
+        if (idUsuario <= 0) return new(1, SinUsuario);
+        if (idOs <= 0 || idOsEquipo <= 0) return new(1, SinEquipo);
         var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.NumeroCertificado);
-        return !valido || codigo is null
-            ? Task.FromResult(new RespuestaDto<CertificadoGuardadoDto>(1, "El certificado debe ser el correlativo que asignó Metrología, con el formato CC-0000-2026."))
-            : repositorio.GuardarCertificadoAsync(idUsuario, idOs, idOsEquipo, codigo, ct);
+        if (!valido || codigo is null) return new(1, "El certificado debe ser el correlativo que asignó Metrología (hasta 20 caracteres).");
+        var r = await repositorio.GuardarCertificadoAsync(idUsuario, idOs, idOsEquipo, codigo, ct);
+        if (r.IdTipoMensaje == 2) await notificador.EquipoOmActualizadoAsync(certificados, idOs, idOsEquipo);
+        return r;
     }
 
     /// <summary>"Pedir correlativo anticipado" (Servicio Programado): objetivos de la OS, tipos de certificado y si ya se puede pedir (en ruta a la planta).</summary>
@@ -118,10 +130,30 @@ public class CorrelativosJefaturaMovilCasoDeUso(ICorrelativosMovilRepositorio re
     {
         if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, SinUsuario));
         if (idTicket <= 0) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Ticket no encontrado."));
-        var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.Correlativo);
+        // Primero el responsable: sin él no se asigna el correlativo (una persona de la lista o un nombre escrito a mano)
+        var textoResp = ValidacionCorrelativos.LimpiarResponsable(d?.Responsable);
+        if (d?.IdResponsable is not > 0 && textoResp is null) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Elige o escribe el responsable del correlativo."));
+        if (textoResp is { Length: > ValidacionCorrelativos.MaxResponsableTexto }) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, ValidacionCorrelativos.MensajeResponsableLargo));
+        var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d.Correlativo);
+        // El correlativo lo escribe a mano el Jefe de Metrología: el sistema no sugiere ni genera ninguno
+        if (valido && codigo is null) return Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "Escribe el correlativo."));
         return !valido
-            ? Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, "El correlativo debe tener el formato CC-0000-2026."))
-            : repositorio.AsignarAsync(idUsuario, idTicket, codigo, ct);
+            ? Task.FromResult(new RespuestaDto<AsignacionCorrelativoDto>(1, ValidacionCorrelativos.MensajeCorrelativoLargo))
+            : repositorio.AsignarAsync(idUsuario, idTicket, codigo, d!.IdResponsable is > 0 ? d.IdResponsable.Value : 0, d.IdResponsable is > 0 ? null : textoResp, ct);
+    }
+
+    /// <summary>Corrige el correlativo y/o el responsable de un ticket asignado y aún sin usar (antes de emitir el documento).</summary>
+    public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, EditarCorrelativoDto? d, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, SinUsuario));
+        if (idTicket <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "Ticket no encontrado."));
+        var (valido, codigo) = ValidacionCorrelativos.NormalizarCorrelativo(d?.Correlativo);
+        if (!valido) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, ValidacionCorrelativos.MensajeCorrelativoLargo));
+        if (d?.IdResponsable is <= 0) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "El responsable no es válido."));
+        var textoResp = ValidacionCorrelativos.LimpiarResponsable(d?.Responsable);
+        if (textoResp is { Length: > ValidacionCorrelativos.MaxResponsableTexto }) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, ValidacionCorrelativos.MensajeResponsableLargo));
+        if (codigo is null && d?.IdResponsable is null && textoResp is null) return Task.FromResult(new RespuestaDto<CorrelativoEditadoDto>(1, "No hay cambios que guardar."));
+        return repositorio.EditarAsync(idUsuario, idTicket, codigo, d?.IdResponsable, d?.IdResponsable is > 0 ? null : textoResp, ct);
     }
 
     /// <summary>La reserva de TODOS los técnicos de Metrología (la dispara el jefe al abrir la pantalla; idempotente por día).</summary>

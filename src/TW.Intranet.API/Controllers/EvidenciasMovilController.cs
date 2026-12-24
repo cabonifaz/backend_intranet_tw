@@ -37,6 +37,8 @@ public class EvidenciasMovilController(
         public string? QrTexto     { get; set; }
         /// <summary>Comentario opcional de la foto (se envía junto con ella cuando se tomó sin señal).</summary>
         public string? Comentario  { get; set; }
+        /// <summary>"true" cuando la toma se hizo sin señal: si la IA la rechaza al enviarla, el servidor la acepta sola como forzada y avisa a Jefatura.</summary>
+        public string? AceptarSiRechaza { get; set; }
         /// <summary>Foto JPEG, o el video MP4 del encendido.</summary>
         public IFormFile? Archivo  { get; set; }
         /// <summary>Cuadro JPEG del video (lo analiza la IA y sirve de miniatura).</summary>
@@ -59,7 +61,7 @@ public class EvidenciasMovilController(
     public async Task<IActionResult> Registrar(long idOs, long idOsEquipo, [FromForm] CapturaEvidenciaFormulario f, CancellationToken ct)
     {
         var dto = new CapturaEvidenciaMovilDto(f.Codigo, f.Pagina ?? 1, Decimal(f.Latitud), Decimal(f.Longitud), Decimal(f.PrecisionMetros), FechaUtc(f.CapturadoEn),
-            Decimal(f.DuracionSeg), f.QrTexto, f.Comentario);
+            Decimal(f.DuracionSeg), f.QrTexto, f.Comentario, string.Equals(f.AceptarSiRechaza, "true", StringComparison.OrdinalIgnoreCase));
         await using var a = f.Archivo?.OpenReadStream();
         await using var c = f.Cuadro?.OpenReadStream();
         return Responder(await registrar.EjecutarAsync(IdUsuarioActual, idOs, idOsEquipo, dto, a, f.Archivo?.Length ?? 0, c, f.Cuadro?.Length ?? 0, ct));

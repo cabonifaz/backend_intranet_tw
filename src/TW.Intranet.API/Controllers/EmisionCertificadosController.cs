@@ -45,7 +45,7 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
         return File(r.Datos.Contenido, r.Datos.TipoContenido, enableRangeProcessing: true);
     }
 
-    /// <summary>Formulario multipart de la subida: idTipoCertificado (TIPO_CERTIFICADO_MET; opcional, por defecto el del ticket) y archivo (.xlsx/.xls ≤ 10 MB).</summary>
+    /// <summary>Formulario multipart de la subida: idTipoCertificado (TIPO_CERTIFICADO_MET; opcional, por defecto el del ticket) y archivo (.xlsx/.xls/.pdf ≤ 10 MB).</summary>
     public class CertificadoForm
     {
         public int?       IdTipoCertificado { get; set; }
@@ -54,7 +54,10 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
 
     // ══════════════════════ HU-98 Bandeja ══════════════════════
 
-    /// <summary>KPIs + OM emitidas. ?q=&amp;estado=con_certificados_pendientes|todos_subidos&amp;idMetrologo=&amp;lugar=laboratorio|in_situ&amp;desde=&amp;hasta=&amp;pagina=1&amp;limite=20</summary>
+    /// <summary>
+    /// KPIs + OM emitidas + conteoEstados (chips). ?q=&amp;estado=en_recepcion|en_calibracion|sin_certificado|emitidas&amp;idMetrologo=
+    /// &amp;lugar=laboratorio|in_situ&amp;desde=&amp;hasta=&amp;pagina=1&amp;limite=20
+    /// </summary>
     [RequierePermiso("emision_certificados")]
     [HttpGet("bandeja-certificados")]
     public async Task<IActionResult> Bandeja([FromQuery] string? q, [FromQuery] string? estado, [FromQuery] long? idMetrologo, [FromQuery] string? lugar,
@@ -101,11 +104,12 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
     public async Task<IActionResult> Certificados(long idOm, [FromQuery] string? situacion, [FromQuery] int? idTipoCertificado, CancellationToken ct = default)
         => Responder(await consultar.CertificadosAsync(idOm, situacion, idTipoCertificado, IdUsuarioActual, ct));
 
-    /// <summary>Validación en vivo antes de subir: ?numero=CC-0012-2026 (o el nombre del archivo). No guarda nada.</summary>
+    /// <summary>Validación en vivo antes de subir: ?numero=CC-0012-2026 (o el nombre del archivo)&amp;reemplazar=true (para el reemplazo). No guarda nada.</summary>
     [RequierePermiso("emision_certificados_gestionar")]
     [HttpGet("om/{idOm:long}/equipo/{idOsEquipo:long}/certificado/validar")]
-    public async Task<IActionResult> Validar(long idOm, long idOsEquipo, [FromQuery] string? numero, CancellationToken ct = default)
-        => Responder(await gestionar.ValidarAsync(idOm, idOsEquipo, numero, IdUsuarioActual, ct));
+    public async Task<IActionResult> Validar(long idOm, long idOsEquipo, [FromQuery] string? numero, [FromQuery] bool reemplazar = false,
+                                             CancellationToken ct = default)
+        => Responder(await gestionar.ValidarAsync(idOm, idOsEquipo, numero, IdUsuarioActual, ct, reemplazar));
 
     /// <summary>Sube el Excel del certificado (multipart: idTipoCertificado?, archivo). El nombre del archivo debe ser el N° que el técnico guardó en la app.</summary>
     [RequierePermiso("emision_certificados_gestionar")]
@@ -113,12 +117,27 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(LimiteSubida)]
     [RequestFormLimits(MultipartBodyLengthLimit = LimiteSubida)]
-    public async Task<IActionResult> Subir(long idOm, long idOsEquipo, [FromForm] CertificadoForm f, CancellationToken ct = default)
+    public Task<IActionResult> Subir(long idOm, long idOsEquipo, [FromForm] CertificadoForm f, CancellationToken ct = default)
+        => Guardar(idOm, idOsEquipo, f, false, ct);
+
+    /// <summary>
+    /// Reemplaza el certificado ya subido (mismo multipart que el POST y mismas validaciones). Sin versionado: se sobrescribe el archivo y el
+    /// envío al cliente queda en blanco para reenviarlo. Emite certificado.reemplazado.
+    /// </summary>
+    [RequierePermiso("emision_certificados_gestionar")]
+    [HttpPut("om/{idOm:long}/equipo/{idOsEquipo:long}/certificado")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(LimiteSubida)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimiteSubida)]
+    public Task<IActionResult> Reemplazar(long idOm, long idOsEquipo, [FromForm] CertificadoForm f, CancellationToken ct = default)
+        => Guardar(idOm, idOsEquipo, f, true, ct);
+
+    private async Task<IActionResult> Guardar(long idOm, long idOsEquipo, CertificadoForm f, bool reemplazar, CancellationToken ct)
     {
-        if (f.Archivo is null || f.Archivo.Length == 0) return BadRequest(new RespuestaDto<object>(1, "Adjunta el archivo Excel del certificado."));
+        if (f.Archivo is null || f.Archivo.Length == 0) return BadRequest(new RespuestaDto<object>(1, "Adjunta el archivo del certificado (.xlsx o .pdf)."));
         await using var s = f.Archivo.OpenReadStream();
         return Responder(await gestionar.SubirAsync(idOm, idOsEquipo, f.IdTipoCertificado,
-            new GestionarCertificadosOmCasoDeUso.ArchivoEntrada(s, f.Archivo.FileName, f.Archivo.Length), IdUsuarioActual, ct));
+            new GestionarCertificadosOmCasoDeUso.ArchivoEntrada(s, f.Archivo.FileName, f.Archivo.Length), IdUsuarioActual, ct, reemplazar));
     }
 
     /// <summary>Envía al cliente el certificado de un equipo (se puede reenviar). Body opcional: { destinatarios?: [correo], mensaje? }.</summary>
@@ -135,7 +154,7 @@ public class EmisionCertificadosController(ConsultarEmisionCertificadosCasoDeUso
     public async Task<IActionResult> EnviarTodos(long idOm, [FromBody] EnviarCertificadosOmDto? d, CancellationToken ct = default)
         => Responder(await gestionar.EnviarAsync(idOm, null, d, IdUsuarioActual, ct));
 
-    /// <summary>Descarga el Excel del certificado del equipo.</summary>
+    /// <summary>Descarga el certificado del equipo (Excel o PDF, con el Content-Type guardado al subirlo).</summary>
     [RequierePermiso("emision_certificados")]
     [HttpGet("om/{idOm:long}/equipo/{idOsEquipo:long}/certificado/descargar")]
     public async Task<IActionResult> Descargar(long idOm, long idOsEquipo, CancellationToken ct = default)

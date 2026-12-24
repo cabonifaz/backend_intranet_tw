@@ -238,6 +238,13 @@ proc: BEGIN
               WHERE  ci.eliminado_en IS NULL AND ci.estado = 'pendiente'
                 AND  (v_aut_general = 1
                       OR (v_aut_area IS NOT NULL AND (ci.area_destino IS NULL OR ci.area_destino = v_aut_area))))
+           -- Reprogramación de objetivos pendientes de una visita (migración 161)
+           + (SELECT COUNT(*)
+              FROM   reprogramacion_os_solicitud rp
+              JOIN   orden_servicio os ON os.id_os = rp.id_os AND os.eliminado_en IS NULL AND os.estado NOT IN ('anulada', 'finalizada')
+              WHERE  rp.eliminado_en IS NULL AND rp.estado = 'pendiente'
+                AND  (v_aut_general = 1
+                      OR (v_aut_area IS NOT NULL AND (rp.area_destino IS NULL OR rp.area_destino = v_aut_area))))
            -- Evidencias forzadas y ensayos con error sin revisar (migración 113), por el área de la RQ
            + (SELECT COUNT(*)
               FROM   evidencia_fotografica f

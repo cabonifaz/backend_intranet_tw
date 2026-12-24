@@ -83,5 +83,10 @@ public interface ISsomaRepositorio
     // Job diario de vencimientos (forzar = ignora la marca del día)
     Task<RespuestaDto<JobVencimientosSsomaDto>> ProcesarVencimientosAsync(bool forzar, CancellationToken ct);
 
+    // #4512 fase C: recordatorio al cliente de documentos por vencer (job diario)
+    Task<RespuestaDto<IReadOnlyList<EnvioPorVencerClienteSsomaDto>>> PrepararRecordatoriosVencimientoClienteAsync(CancellationToken ct);
+    Task<RespuestaDto<int>> RegistrarRecordatorioVencimientoClienteAsync(long idEnvio, string idsJson, bool enviado, string? idMensaje, string? error,
+                                                                       CancellationToken ct);
+
     Task<RespuestaDto<RutaDocSsomaDto>> ObtenerArchivoDocExpedienteAsync(string origen, long? idTecnico, long idDoc, long? idVersion, long idUsuario, CancellationToken ct);
 }

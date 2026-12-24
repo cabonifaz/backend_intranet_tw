@@ -1,6 +1,6 @@
 -- #4483 (reunión con el cliente 14/12/2026) Qué órdenes genera una propuesta y cuánto queda por emitir de cada una.
---   Una fila por tipo (OM primero) de FN_TiposOrdenPropuesta: RQ de Metrología → OM con todos los suministros y, si hay
---   suministros mixtos (aplica_servicio = 1 y aplica_metrologia = 1), también OS solo con esos; otra área → OS con todos.
+--   Una fila por tipo (OM primero) de FN_TiposOrdenPropuesta, con los suministros que le da FN_SuministroEnOrden
+--   (#4517, 24/12/2026: venta → OS; servicio con aplica_metrologia o de un RQ de Metrología → OM; mixto → las dos; el resto → OS).
 --   ids_suministros: arreglo JSON de los suministros que lleva la orden · n_equipos: equipos cotizados (los mismos en las dos)
 --   n_equipos_pendientes: cotizados que aún no están en una orden activa de ese tipo · n_locales_pendientes: órdenes que
 --   faltan (una por local) · ordenes_activas: arreglo JSON [{idOs, numero, estado}] · puede_emitir: queda algo por emitir y
@@ -36,7 +36,7 @@ proc: BEGIN
     IF v_tipos IS NULL OR NOT EXISTS (SELECT 1 FROM propuesta_comercial WHERE id_propuesta = p_id_propuesta AND eliminado_en IS NULL) THEN
         SELECT 1 AS IdTipoMensaje, 'Propuesta no encontrada.' AS Mensaje; LEAVE proc;
     END IF;
-    SET v_metro = IF(FIND_IN_SET('OM', v_tipos) > 0, 1, 0);
+    SET v_metro = FN_PropuestaRqMetrologia(p_id_propuesta);
 
     SELECT numero_base, IF(p.estado = 'aceptado'
                            AND NOT EXISTS (SELECT 1 FROM propuesta_comercial p2 WHERE p2.numero_base = p.numero_base AND p2.estado = 'aceptado'
@@ -56,13 +56,13 @@ proc: BEGIN
         SELECT t.tipo,
                (SELECT CONCAT('[', IFNULL(GROUP_CONCAT(DISTINCT s.id_suministro ORDER BY s.id_suministro), ''), ']')
                 FROM propuesta_item i
-                JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio'
+                JOIN suministros s ON s.id_suministro = i.id_catalogo_item
                 WHERE i.id_propuesta = p_id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-                  AND (t.tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))) AS ids_suministros,
+                  AND FN_SuministroEnOrden(t.tipo, s.clase, s.aplica_servicio, s.aplica_metrologia, v_metro) = 1) AS ids_suministros,
                (SELECT COUNT(*) FROM propuesta_item i
-                JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio'
+                JOIN suministros s ON s.id_suministro = i.id_catalogo_item
                 WHERE i.id_propuesta = p_id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-                  AND (t.tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))) AS n_conceptos,
+                  AND FN_SuministroEnOrden(t.tipo, s.clase, s.aplica_servicio, s.aplica_metrologia, v_metro) = 1) AS n_conceptos,
                (SELECT COUNT(DISTINCT pe.id_equipo) FROM propuesta_equipo pe
                 WHERE pe.id_propuesta = p_id_propuesta AND pe.id_equipo IS NOT NULL) AS n_equipos,
                (SELECT COUNT(DISTINCT pe.id_equipo) FROM propuesta_equipo pe

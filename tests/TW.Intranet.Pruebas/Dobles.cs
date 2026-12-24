@@ -70,6 +70,9 @@ internal sealed class GastosMovilRepoFalso : IGastosAprobacionesMovilRepositorio
     public int Cierres { get; private set; }
     public Task<RespuestaDto<bool>> ResolverCierreAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
     { Llamadas++; Cierres++; return Task.FromResult(new RespuestaDto<bool>(2, "OK", true)); }
+    public int Reprogramaciones { get; private set; }
+    public Task<RespuestaDto<bool>> ResolverReprogramacionAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
+    { Llamadas++; Reprogramaciones++; return Task.FromResult(new RespuestaDto<bool>(2, "OK", true)); }
     public int Reemplazos { get; private set; }
     public Task<RespuestaDto<bool>> ResolverReemplazoAsync(long idUsuario, long idSolicitud, bool aprobar, string? comentario, CancellationToken ct)
     { Llamadas++; Reemplazos++; return Task.FromResult(new RespuestaDto<bool>(2, "OK", true)); }

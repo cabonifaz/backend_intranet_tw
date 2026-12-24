@@ -107,6 +107,19 @@ public class TextosBaseRepositorio(CadenaConexionBd conexion)
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 
+    public Task<RespuestaDto<TextoBasePredeterminadoDto?>> ObtenerTextoBasePredeterminadoAsync(string tipoCategoria, CancellationToken ct)
+        => EjecutarAsync("SP_ObtenerTextoBasePredeterminado",
+            p => p.AddWithValue("p_tipo_categoria", tipoCategoria),
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                TextoBasePredeterminadoDto? t = await r.ReadAsync(ct)
+                    ? new TextoBasePredeterminadoDto(EnteroLargo(r, "id_texto_base"), Texto(r, "codigo_corto") ?? "",
+                                                     Texto(r, "nombre") ?? "", Texto(r, "texto_clausula") ?? "")
+                    : null;
+                return new RespuestaDto<TextoBasePredeterminadoDto?>(2, mensaje, t);
+            }, ct);
+
     private static TextoBaseListaItemDto LeerListaItem(MySqlDataReader r) => new(
         IdTextoBase:         EnteroLargo(r, "id_texto_base"),
         CodigoCorto:         Texto(r, "codigo_corto") ?? "",

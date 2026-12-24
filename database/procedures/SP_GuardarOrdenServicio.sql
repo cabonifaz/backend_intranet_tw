@@ -24,6 +24,11 @@
 --   sin tipo, el primero de la lista. Los equipos se reparten por tipo: el mismo equipo puede estar en la OM y en la OS de la
 --   propuesta, pero no en dos órdenes activas del mismo tipo. La OS de una propuesta de Metrología solo lleva los suministros
 --   mixtos (aplica_servicio = 1 y aplica_metrologia = 1).
+--   #4517 (18/12/2026): la OS también admite como conceptos los suministros de venta (Equipo / Instrumento / Pesa), sin flags;
+--   la OM, solo servicios. Una OS solo de venta toma por defecto el tipo de servicio Instalación.
+--   #4517 (corrección 24/12/2026): el tipo sale del reparto ítem por ítem (FN_SuministroEnOrden): un servicio con
+--   aplica_metrologia genera OM aunque el RQ sea de Comercial. La restricción de la OS (solo venta y mixtos) aplica cuando el
+--   RQ es de Metrología (FN_PropuestaRqMetrologia).
 --   Modo lote (SP_EmitirOrdenesPropuesta): con @tw_os_lote = 1 no abre ni confirma su transacción (la maneja el llamador)
 --   y deja el id creado en @tw_os_lote_id.
 -- Resultados: 1 mensaje, 2 orden (id_os, numero, tipo, estado).
@@ -152,7 +157,8 @@ proc: BEGIN
         IF v_tipo_ped IS NOT NULL AND FIND_IN_SET(v_tipo_ped, v_tipos) = 0 THEN
             SELECT 1 AS IdTipoMensaje,
                    CONCAT('Esta propuesta no genera una ', IF(v_tipo_ped = 'OM', 'orden de metrología', 'orden de servicio'),
-                          IF(v_tipo_ped = 'OS', ': en una propuesta de Metrología la OS solo se emite si tiene suministros que aplican a servicio y a metrología.', '.')) AS Mensaje;
+                          IF(v_tipo_ped = 'OS', ': ninguno de sus suministros va en una OS (venta, servicio técnico o mixto).',
+                             ': ninguno de sus suministros de servicio aplica a metrología.')) AS Mensaje;
             LEAVE proc;
         END IF;
         SET v_tipo = IFNULL(v_tipo_ped, SUBSTRING_INDEX(v_tipos, ',', 1));
@@ -188,8 +194,10 @@ proc: BEGIN
       INTO v_id_cliente, v_tercero, v_cliente
     FROM propuesta_comercial p JOIN cliente c ON c.id_cliente = p.id_cliente
     WHERE p.id_propuesta = v_id_prop;
-    -- #4483: propuesta de Metrología (genera OM): su OS paralela solo lleva suministros mixtos
-    SET v_metro = IF(FIND_IN_SET('OM', IFNULL(FN_TiposOrdenPropuesta(v_id_prop), '')) > 0, 1, 0);
+    -- #4483: propuesta de un RQ de Metrología: su OS paralela solo lleva la venta y los suministros mixtos.
+    -- #4517 (24/12/2026): se mira el área del RQ, no si la propuesta genera OM (un RQ de Comercial con un servicio de
+    -- metrología también genera OM, y su OS sigue llevando el resto de servicios).
+    SET v_metro = FN_PropuestaRqMetrologia(v_id_prop);
 
     -- ── Datos del documento ─────────────────────────────────────────────────
     SET p_datos    = IFNULL(p_datos, JSON_OBJECT());
@@ -335,9 +343,16 @@ proc: BEGIN
     JOIN   suministros s    ON s.id_suministro = t.id_suministro
     JOIN   tabla_maestra tm ON tm.IdMaestro = 72 AND tm.IdEmpresa = 1 AND tm.String2 = s.tipo AND tm.eliminado_en IS NULL
     JOIN   tipo_suministro_tipo_servicio st ON st.id_tipo_suministro = tm.Num1
+    WHERE  s.clase = 'servicio'
     GROUP BY st.id_tipo_servicio
     ORDER BY COUNT(DISTINCT t.pos) DESC, MIN(t.pos), st.id_tipo_servicio
     LIMIT 1;
+    -- #4517: una OS solo de venta (sin conceptos de servicio) toma por defecto Instalación (TIPO_SERVICIO código INSTALACION)
+    IF v_tipo_deriv IS NULL AND EXISTS (SELECT 1 FROM tmp_os_g_conc t JOIN suministros s ON s.id_suministro = t.id_suministro
+                                        WHERE s.clase IN ('equipo', 'instrumento', 'pesa')) THEN
+        SELECT MIN(Num1) INTO v_tipo_deriv FROM tabla_maestra
+        WHERE IdMaestro = 3 AND IdEmpresa = 1 AND String2 = 'INSTALACION' AND eliminado_en IS NULL;
+    END IF;
     SELECT COUNT(*) INTO v_n_rel  FROM tmp_os_g_rel;
 
     -- #4484 (08/12/2026) Reemplazo 1↔1: la orden puede cambiar equipos de la propuesta por otros, pero no superar el total
@@ -381,19 +396,23 @@ proc: BEGIN
                                 ' equipos (los cotizados en la propuesta). Puede reemplazar equipos, pero no agregar más.'));
     ELSEIF EXISTS (SELECT 1 FROM tmp_os_g_conc t
                    WHERE NOT EXISTS (SELECT 1 FROM suministros s WHERE s.id_suministro = t.id_suministro
-                                       AND s.clase = 'servicio' AND s.eliminado_en IS NULL AND s.estado = 'activo')
+                                       -- #4517: la OS también lleva la venta (Equipo / Instrumento / Pesa); la OM, solo servicios
+                                       AND (s.clase = 'servicio' OR (v_tipo = 'OS' AND s.clase IN ('equipo', 'instrumento', 'pesa')))
+                                       AND s.eliminado_en IS NULL AND s.estado = 'activo')
                      -- un concepto ya guardado se conserva aunque el suministro se haya desactivado después
                      AND NOT EXISTS (SELECT 1 FROM os_concepto oc WHERE oc.id_os = IFNULL(v_id_os, 0)
                                        AND oc.id_suministro = t.id_suministro AND oc.eliminado_en IS NULL)) THEN
-        SET v_error = 'Hay conceptos que no son suministros de tipo Servicio activos del catálogo.';
+        SET v_error = IF(v_tipo = 'OS', 'Hay conceptos que no son suministros activos del catálogo de tipo Servicio, Equipo, Instrumento o Pesa.',
+                         'Hay conceptos que no son suministros de tipo Servicio activos del catálogo.');
     ELSEIF v_tipo = 'OS' AND v_metro = 1
        AND EXISTS (SELECT 1 FROM tmp_os_g_conc t
                    WHERE NOT EXISTS (SELECT 1 FROM suministros s WHERE s.id_suministro = t.id_suministro
-                                       AND s.aplica_servicio = 1 AND s.aplica_metrologia = 1)
+                                       AND ((s.aplica_servicio = 1 AND s.aplica_metrologia = 1)
+                                            OR s.clase IN ('equipo', 'instrumento', 'pesa')))
                      AND NOT EXISTS (SELECT 1 FROM os_concepto oc WHERE oc.id_os = IFNULL(v_id_os, 0)
                                        AND oc.id_suministro = t.id_suministro AND oc.eliminado_en IS NULL)) THEN
         -- #4483: la OS paralela de una propuesta de Metrología solo lleva los suministros mixtos (los demás van en la OM)
-        SET v_error = 'La OS de una propuesta de Metrología solo lleva los suministros que aplican a servicio y a metrología; los demás van en la OM.';
+        SET v_error = 'La OS de una propuesta de Metrología solo lleva la venta (Equipo, Instrumento o Pesa) y los suministros que aplican a servicio y a metrología; los demás van en la OM.';
     ELSEIF EXISTS (SELECT 1 FROM tmp_os_g_eq t
                    WHERE NOT EXISTS (SELECT 1 FROM equipo_cliente ec WHERE ec.id_equipo = t.id_equipo
                                        AND ec.id_cliente = v_id_cliente AND ec.SoftDelete = 0)) THEN

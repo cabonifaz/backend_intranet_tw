@@ -36,7 +36,8 @@ public record DetalleServicioInformeMovilDto(
 public record FormatoEquipoInformeMovilDto(
     string? Tipo, string? FormaPlato, string? TipoCeldas, string? TipoBalanza, string? SistemaLimitacion,
     bool? BurbujaNivelacion, bool? AccesoriosCompletos, string? AccesoriosFaltantes,
-    string? MontacargasHasta, string? CargaRodanteHasta, bool? RevisionBotones, bool? PernosCompletos, string? PernosFaltantes);
+    string? MontacargasHasta, string? CargaRodanteHasta, bool? RevisionBotones, bool? PernosCompletos, string? PernosFaltantes,
+    int? CantidadCeldas = null);
 
 public record RecomendacionInformeMovilDto(long IdRecomendacion, string Codigo, string Titulo, string? Descripcion, string Prioridad, string? Plazo);
 

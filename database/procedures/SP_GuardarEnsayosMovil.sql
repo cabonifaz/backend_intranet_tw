@@ -5,8 +5,10 @@
 --   - Acceso (SP_ContextoEnsayoMovil): OS del técnico, llegada registrada (Hard Stop), equipo EN EJECUCIÓN y variables ambientales guardadas (HU-09).
 --   - p_json = {"pesaje":[{"carga":10000,"indicacion":10005}], "excentricidad":[{"carga":26000,"lecturas":[26000,26004,null,…]}]}. Se puede guardar
 --     incompleto (borrador); cada guardado REEMPLAZA las lecturas del técnico de ese informe.
---   - La indicación I admite decimales solo si la división de verificación e los tiene.
---   - Excentricidad: posiciones por forma del plato (rectangular y circular 5, triangular 4); la lectura 1 es el centro.
+--   - La indicación I admite como máximo los decimales de d y e del equipo.
+--   - Carga rodante (camiones): «rodante»:[{"carga":..,"indicacion":..}] (hasta 3: Inicio, Medio, Final) en informe_carga_rodante; si la clave no viene no se toca.
+--   - Excentricidad: posiciones por forma del plato (rectangular y circular 5, triangular 4); la lectura 1 es el centro. Plataforma y camiones llevan una posición por celda de
+--     carga: la app manda «posiciones» (1 a 12) dentro del JSON y manda sobre la regla de la forma.
 --   - Error crítico = una lectura fuera del EMP. Se puede guardar igual (borrador); para FINALIZAR hay que corregirlo o aceptarlo con un motivo (3 a 300
 --     caracteres, "Guardar de todas formas"): el motivo se guarda, el ensayo queda marcado con error en el informe y se avisa al encargado del área.
 --   - p_finalizar = 1 exige pesaje y excentricidad completos (todas las posiciones de cada carga) y marca la etapa como finalizada; guardar de nuevo
@@ -45,6 +47,12 @@ proc: BEGIN
     DECLARE v_motivo   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_motivo_ant VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_pos_req  INT;
+    DECLARE v_pos_json INT DEFAULT 0;
+    DECLARE v_dec      INT DEFAULT NULL;
+    DECLARE v_h_rod    TINYINT DEFAULT 0;
+    DECLARE v_n_rod    INT DEFAULT 0;
+    DECLARE v_j        INT DEFAULT 0;
+    DECLARE v_fila_r   INT;
     DECLARE v_n        INT DEFAULT 0;
     DECLARE v_i        INT DEFAULT 0;
     DECLARE v_fila     BIGINT;
@@ -72,6 +80,7 @@ proc: BEGIN
         ROLLBACK;
         GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
         DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
+        DROP TEMPORARY TABLE IF EXISTS tmp_ens_rod;
         DROP TEMPORARY TABLE IF EXISTS tmp_obj_mov;
         SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
     END;
@@ -87,6 +96,15 @@ proc: BEGIN
     IF p_json IS NULL OR NOT JSON_VALID(p_json) OR CHAR_LENGTH(p_json) > 30000 THEN
         SELECT 1 AS IdTipoMensaje, 'Las lecturas enviadas no son válidas.' AS Mensaje; LEAVE proc;
     END IF;
+    -- Una posición por celda (plataforma, camiones): "posiciones" dentro del JSON manda sobre la regla de la forma del plato
+    IF JSON_EXTRACT(p_json, '$.posiciones') IS NOT NULL AND JSON_TYPE(JSON_EXTRACT(p_json, '$.posiciones')) <> 'NULL' THEN
+        SET v_pos_json = IFNULL(CAST(JSON_UNQUOTE(JSON_EXTRACT(p_json, '$.posiciones')) AS SIGNED), 0);
+        IF v_pos_json < 1 OR v_pos_json > 12 THEN
+            SELECT 1 AS IdTipoMensaje, 'Las posiciones de excentricidad deben estar entre 1 y 12.' AS Mensaje; LEAVE proc;
+        END IF;
+        SET v_pos_req = v_pos_json;
+    END IF;
+    SET v_h_rod = IF(JSON_CONTAINS_PATH(p_json, 'one', '$.rodante') AND JSON_TYPE(JSON_EXTRACT(p_json, '$.rodante')) = 'ARRAY', 1, 0);
     SET v_motivo = NULLIF(TRIM(IFNULL(p_motivo, '')), '');
     IF v_motivo IS NOT NULL AND (CHAR_LENGTH(v_motivo) < 3 OR CHAR_LENGTH(v_motivo) > 300) THEN
         SELECT 1 AS IdTipoMensaje, 'El motivo debe tener entre 3 y 300 caracteres.' AS Mensaje; LEAVE proc;
@@ -149,12 +167,55 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Con e entera la indicación I es un número entero; con e decimal admite decimales
-    IF v_e = TRUNCATE(v_e, 0) AND (SELECT COUNT(*) FROM tmp_ens_filas WHERE ind <> TRUNCATE(ind, 0)) > 0 THEN
+    -- La indicación I admite como máximo los decimales de d y e (la mayor escala de las dos): con e = 0.05 hasta 2, con e entera ninguno
+    SET v_dec = IF(v_e IS NULL AND v_d IS NULL, NULL,
+                   GREATEST(IF(v_e IS NULL, 0, CHAR_LENGTH(SUBSTRING_INDEX(TRIM(TRAILING '0' FROM CAST(v_e AS CHAR)), '.', -1))),
+                     IF(v_d IS NULL, 0, CHAR_LENGTH(SUBSTRING_INDEX(TRIM(TRAILING '0' FROM CAST(v_d AS CHAR)), '.', -1)))));
+    IF v_dec IS NOT NULL AND (SELECT COUNT(*) FROM tmp_ens_filas WHERE ind IS NOT NULL AND ind <> TRUNCATE(ind, v_dec)) > 0 THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
-        SELECT 1 AS IdTipoMensaje, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.' AS Mensaje;
+        SELECT 1 AS IdTipoMensaje, IF(v_dec = 0, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.',
+                      CONCAT('La indicación "I" admite hasta ', v_dec, IF(v_dec = 1, ' decimal', ' decimales'), ' (los que tienen d y e del equipo).')) AS Mensaje;
         LEAVE proc;
+    END IF;
+
+    -- ── Carga rodante (balanzas de camiones): hasta 3 filas con carga L e indicación de salida I ────────────
+    DROP TEMPORARY TABLE IF EXISTS tmp_ens_rod;
+    CREATE TEMPORARY TABLE tmp_ens_rod (
+        id INT NOT NULL AUTO_INCREMENT, orden INT NOT NULL, carga DECIMAL(14,4) NULL, ind DECIMAL(14,4) NULL, emp DECIMAL(14,4) NULL, err DECIMAL(14,4) NULL,
+        res VARCHAR(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL, PRIMARY KEY (id));
+    IF v_h_rod = 1 THEN
+        INSERT INTO tmp_ens_rod (orden, carga, ind)
+        SELECT jt.n, jt.carga, jt.ind
+        FROM   JSON_TABLE(p_json, '$.rodante[*]' COLUMNS (
+                   n FOR ORDINALITY,
+                   carga DECIMAL(14,4) PATH '$.carga'      NULL ON EMPTY NULL ON ERROR,
+                   ind   DECIMAL(14,4) PATH '$.indicacion' NULL ON EMPTY NULL ON ERROR)) jt;
+        SELECT COUNT(*) INTO v_n_rod FROM tmp_ens_rod;
+        IF v_n_rod > 3 OR (SELECT COUNT(*) FROM tmp_ens_rod WHERE carga IS NULL OR carga <= 0 OR carga > 100000000 OR (ind IS NOT NULL AND (ind < 0 OR ind > 100000000))) > 0 THEN
+            ROLLBACK;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ens_rod;
+            SELECT 1 AS IdTipoMensaje, 'Revisa la carga rodante: hasta 3 filas (inicio, medio y final), con carga mayor que 0 e indicación no negativa.' AS Mensaje;
+            LEAVE proc;
+        END IF;
+        IF v_dec IS NOT NULL AND (SELECT COUNT(*) FROM tmp_ens_rod WHERE ind IS NOT NULL AND ind <> TRUNCATE(ind, v_dec)) > 0 THEN
+            ROLLBACK;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ens_rod;
+            SELECT 1 AS IdTipoMensaje, IF(v_dec = 0, 'La división de verificación del equipo es un número entero: la indicación "I" no admite decimales.',
+                          CONCAT('La indicación "I" admite hasta ', v_dec, IF(v_dec = 1, ' decimal', ' decimales'), ' (los que tienen d y e del equipo).')) AS Mensaje;
+            LEAVE proc;
+        END IF;
+        WHILE v_j < v_n_rod DO
+            SELECT id, carga INTO v_fila_r, v_carga FROM tmp_ens_rod ORDER BY id LIMIT 1 OFFSET v_j;
+            CALL SP_EmpEnsayoMovil(v_clase, v_e, v_carga, v_emp);
+            UPDATE tmp_ens_rod SET emp = v_emp WHERE id = v_fila_r;
+            SET v_j = v_j + 1;
+        END WHILE;
+        UPDATE tmp_ens_rod
+        SET    err = IF(ind IS NULL, NULL, ind - carga),
+               res = IF(ind IS NULL OR emp IS NULL, NULL, IF(ABS(ind - carga) <= emp, 'conforme', 'no_conforme'));
     END IF;
 
     -- ── EMP, error y conformidad: aquí, una sola vez ───────────────────────────────────────────
@@ -217,6 +278,14 @@ proc: BEGIN
     FROM   tmp_ens_filas t
     ORDER BY t.id;
 
+    -- Carga rodante: si la app la envía, reemplaza lo que el técnico había guardado
+    IF v_h_rod = 1 THEN
+        UPDATE informe_carga_rodante SET eliminado_en = NOW(), eliminado_por = p_id_usuario
+        WHERE  id_informe = v_informe AND origen = 'tecnico' AND eliminado_en IS NULL;
+        INSERT INTO informe_carga_rodante (id_informe, orden, carga, indicacion, error, emp, resultado, origen, creado_por)
+        SELECT v_informe, r.orden, r.carga, r.ind, r.err, r.emp, r.res, 'tecnico', p_id_usuario FROM tmp_ens_rod r ORDER BY r.id;
+    END IF;
+
     UPDATE informe_tecnico
     SET    forma_plato = v_forma,
            error_critico_motivo = IF(v_criticos > 0, v_motivo, NULL),
@@ -267,6 +336,7 @@ proc: BEGIN
 
     COMMIT;
     DROP TEMPORARY TABLE IF EXISTS tmp_ens_filas;
+    DROP TEMPORARY TABLE IF EXISTS tmp_ens_rod;
 
     SELECT 2 AS IdTipoMensaje,
            IF(v_final = 1, 'Ensayo finalizado.', IF(v_criticos > 0 AND v_motivo IS NOT NULL, 'Ensayo guardado con error crítico: se avisó al encargado.', 'Ensayo guardado.')) AS Mensaje;

@@ -204,6 +204,8 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         NumeroPropuesta              = Texto(r, "numero_propuesta"),
         VersionPropuesta             = EnteroNulo(r, "version_propuesta"),
         NumeroRequerimiento          = Texto(r, "numero_requerimiento"),
+        // #4519 (24/12/2026): se lee si el SP ya la trae
+        NumeroOc                     = TieneColumna(r, "numero_oc") ? Texto(r, "numero_oc") : null,
         IdArea                       = EnteroNulo(r, "id_area"),
         Area                         = Texto(r, "area"),
         IdTecnico                    = EnteroLargoNulo(r, "id_tecnico"),

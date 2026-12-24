@@ -127,6 +127,10 @@ proc: BEGIN
     DROP TEMPORARY TABLE IF EXISTS tmp_fm_resp;
 
     SET v_cierre_listo = IF(v_listo = 1 AND v_firmada IS NOT NULL AND v_gen IS NOT NULL, 1, 0);
+    -- El cliente ya firmó: el aviso «Firma del cliente pendiente» a Jefatura (si se creó al salir de planta) deja de estar pendiente
+    UPDATE notificacion SET leido = 1, fecha_lectura = IFNULL(fecha_lectura, NOW())
+    WHERE  clave_alerta = CONCAT('firma_pendiente:', p_id_os, ':', IFNULL(v_prog, 0)) AND IFNULL(leido, 0) = 0
+      AND  EXISTS (SELECT 1 FROM os_constancia k WHERE k.id_os = p_id_os AND k.clave_visita = IFNULL(v_prog, 0) AND k.firmado_en IS NOT NULL);
     COMMIT;
 
     SELECT 2 AS IdTipoMensaje, v_texto AS Mensaje;

@@ -3,14 +3,15 @@
 --   contactos del cliente (opciones de PARA), plantillas de correo con variables
 --   ya reemplazadas.
 --   Reglas:
---     * La propuesta debe estar en 'aprobado' y ser la última versión.
+--     * La propuesta debe estar en 'aprobado' (envío) o 'enviado' (reenvío #4513: seguimiento abierto) y ser la última versión.
 --     * El usuario necesita la acción propuesta_enviar_cliente.
 --     * Debe ser el comercial autor o tener propuesta_vb_todas.
 --   Resultados:
 --     1 mensaje
---     2 cabecera
+--     2 cabecera (estado: aprobado = envío, enviado = reenvío)
 --     3 contactos del cliente
 --     4 plantillas de correo
+--     5 último correo enviado al cliente (#4513, 0 o 1 fila: para_json, cc_json, asunto, cuerpo_html, id_plantilla, enviado_en, tipo)
 DROP PROCEDURE IF EXISTS SP_PrepararEnvioCliente;
 
 DELIMITER $$
@@ -41,9 +42,9 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    IF v_estado <> 'aprobado' THEN
+    IF v_estado NOT IN ('aprobado', 'enviado') THEN
         SELECT 1 AS IdTipoMensaje,
-               CONCAT('Solo se puede enviar al cliente una propuesta aprobada. Estado actual: ', v_estado, '.') AS Mensaje;
+               CONCAT('Solo se puede enviar al cliente una propuesta aprobada, o reenviar una ya enviada con el seguimiento abierto. Estado actual: ', v_estado, '.') AS Mensaje;
         LEAVE proc;
     END IF;
 
@@ -78,7 +79,8 @@ proc: BEGIN
         TRIM(REPLACE(IFNULL(co.correo, ''), 'mailto:', '')) AS correo_contacto,
         u.id_usuario, CONCAT(u.nombre, ' ', u.apellido) AS usuario,
         u.correo AS correo_usuario, u.cargo AS cargo_usuario,
-        NOW() AS fecha_servidor
+        NOW() AS fecha_servidor,
+        p.estado
     FROM propuesta_comercial p
     JOIN cliente c                      ON c.id_cliente = p.id_cliente
     LEFT JOIN contacto_cliente co       ON co.id_contacto = p.id_contacto AND co.SoftDelete = 0
@@ -125,6 +127,13 @@ proc: BEGIN
     LEFT JOIN usuario u              ON u.id_usuario = p_id_usuario
     WHERE pl.eliminado_en IS NULL AND pl.activo = 1
     ORDER BY pl.orden, pl.id_plantilla;
+
+    -- 5. Último correo enviado al cliente (envío o reenvío) de esta propuesta, para precargar el reenvío
+    SELECT e.para_json, e.cc_json, e.asunto, e.cuerpo_html, e.id_plantilla, e.enviado_en, e.tipo
+    FROM propuesta_envio_cliente e
+    WHERE e.id_propuesta = p_id_propuesta AND e.eliminado_en IS NULL
+    ORDER BY e.enviado_en DESC, e.id_envio DESC
+    LIMIT 1;
 END$$
 
 DELIMITER ;

@@ -315,6 +315,7 @@ builder.Services.AddScoped<IEnsayosMovilRepositorio, EnsayosMovilRepositorio>();
 builder.Services.AddScoped<ObtenerEnsayosMovilCasoDeUso>();
 builder.Services.AddScoped<GuardarEnsayosMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarLlamadaEnsayoMovilCasoDeUso>();
+builder.Services.AddScoped<AjustarEspecificacionEquipoMovilCasoDeUso>();
 // App Mobile HU-11 / HU-12 / HU-13 — registro fotográfico con validación IA, evidencia forzada y microvideo de encendido
 builder.Services.AddScoped<IEvidenciasMovilRepositorio, EvidenciasMovilRepositorio>();
 builder.Services.AddScoped<ObtenerEvidenciasMovilCasoDeUso>();
@@ -433,6 +434,11 @@ builder.Services.AddScoped<ObtenerResumenFirmasMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerConstanciaMovilCasoDeUso>();
 builder.Services.AddScoped<ICierreOsMovilRepositorio, CierreOsMovilRepositorio>();
 builder.Services.AddScoped<CierreOsMovilCasoDeUso>();
+builder.Services.AddScoped<IReprogramacionOsMovilRepositorio, ReprogramacionOsMovilRepositorio>();
+builder.Services.AddScoped<ReprogramacionOsMovilCasoDeUso>();
+builder.Services.AddScoped<IAprobacionNotificacionRepositorio, AprobacionNotificacionRepositorio>();
+builder.Services.AddScoped<ObtenerAprobacionNotificacionCasoDeUso>();
+builder.Services.AddScoped<ResolverAprobacionNotificacionCasoDeUso>();
 builder.Services.AddScoped<CierreServicioMovilCasoDeUso>();
 // Firma del cliente por enlace y QR
 builder.Services.AddScoped<IFirmaEnlaceRepositorio, FirmaEnlaceRepositorio>();
@@ -625,6 +631,9 @@ builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimien
 builder.Services.AddScoped<ProcesarVencimientosSsomaCasoDeUso>();
 // Job diario de vencimientos SSOMA (SsomaVencimientos:Habilitado / Hora, por defecto 00:30 Lima)
 builder.Services.AddHostedService<TW.Intranet.API.Configuracion.SsomaVencimientosWorker>();
+// #4512 fase C: recordatorio diario al cliente de documentos SSOMA por vencer (SsomaRecordatorioCliente:Habilitado / Hora, por defecto 08:00 Lima)
+builder.Services.AddScoped<RecordatorioVencimientoClienteSsomaCasoDeUso>();
+builder.Services.AddHostedService<TW.Intranet.API.Configuracion.SsomaRecordatorioClienteWorker>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Procedimientos (HU-87) ───────────────────────
 builder.Services.AddScoped<IProcedimientosRepositorio, ProcedimientosRepositorio>();
@@ -669,6 +678,8 @@ builder.Services.AddScoped<PrepararAnulacionPropuestaCasoDeUso>();
 builder.Services.AddScoped<AnularPropuestaCasoDeUso>();
 builder.Services.AddScoped<PrepararEnvioClienteCasoDeUso>();
 builder.Services.AddScoped<EnviarPropuestaClienteCasoDeUso>();
+builder.Services.AddScoped<ReenviarPropuestaClienteCasoDeUso>();   // #4513
+builder.Services.AddScoped<ResolverTextoBaseCliente>();            // #4512 textos base de correos y PDF al cliente
 builder.Services.AddScoped<SolicitarRevocacionVbCasoDeUso>();
 builder.Services.AddScoped<ResolverRevocacionVbCasoDeUso>();
 builder.Services.AddScoped<IPropuestaPdfGenerador, PropuestaPdfGeneradorQuestPdf>();
@@ -1041,6 +1052,7 @@ builder.Services.AddScoped<SubirAdjuntosSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ObtenerAdjuntoSeguimientoCasoDeUso>();
 builder.Services.AddScoped<PrepararReprogramacionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ReprogramarAccionSeguimientoCasoDeUso>();
+builder.Services.AddScoped<ProgramarAccionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<PrepararCierreSeguimientoCasoDeUso>();
 builder.Services.AddScoped<RegistrarAceptacionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ValidarAceptacionSeguimientoCasoDeUso>();   // #4480 IA valida la evidencia de aceptación
@@ -1048,6 +1060,9 @@ builder.Services.AddScoped<RegistrarRechazoSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ProcesarRecordatoriosSeguimientoCasoDeUso>();
 // Observaciones 2026-10-15: aviso anticipado de las acciones de seguimiento (Recordatorios:Habilitado / IntervaloSegundos)
 builder.Services.AddHostedService<TW.Intranet.API.Configuracion.RecordatoriosSeguimientoWorker>();
+// Observación 4515: llamadas automáticas semanales del seguimiento (AccionesAutomaticasSeguimiento:Habilitado / IntervaloMinutos)
+builder.Services.AddScoped<ProcesarAccionesAutomaticasSeguimientoCasoDeUso>();
+builder.Services.AddHostedService<TW.Intranet.API.Configuracion.AccionesAutomaticasSeguimientoWorker>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Consulta de RUC (OpenRUC + Decolecta + caché) ─
 // Variables: ConsultaRuc__DiasVigenciaCache (30), ConsultaRuc__OpenRuc__Habilitado (true),

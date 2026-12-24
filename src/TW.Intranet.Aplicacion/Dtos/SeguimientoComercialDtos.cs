@@ -190,7 +190,10 @@ public record EventoTimelineSeguimientoDto(
     string?   Asunto          = null,
     int       Adjuntos        = 0);
 
-/// <summary>Acción programada. Estado: pendiente | vencida | realizada | reprogramada | cancelada.</summary>
+/// <summary>
+/// Acción programada. Estado: pendiente | vencida | realizada | reprogramada | cancelada.
+/// Origen: manual (la registró el comercial) | automatica (llamada semanal, observación 4515: IdSeguimiento negativo y Semana 1 a 4).
+/// </summary>
 public record ProximaAccionSeguimientoDto(
     long      IdSeguimiento,
     DateTime? Fecha,
@@ -203,7 +206,9 @@ public record ProximaAccionSeguimientoDto(
     long?     IdAsignado,
     string?   Asignado,
     string    Estado,
-    DateTime? ProgramadaEn);
+    DateTime? ProgramadaEn,
+    string    Origen = "manual",
+    int?      Semana = null);
 
 public record ContactoSeguimientoDto(
     long    IdContacto,
@@ -422,6 +427,24 @@ public record ReprogramarAccionDto
 }
 
 /// <summary>
+/// #4515 extra — Modal "Programar acción" del Detalle de Seguimiento: agenda una acción manual sin registrar interacción
+/// (sin canal, resultado ni notas). Fecha futura; detalle opcional (hasta 200).
+/// </summary>
+public record ProgramarAccionSeguimientoDto
+{
+    public int?      IdTipoAccion  { get; init; }
+    public DateTime? Fecha         { get; init; }
+    public long?     IdResponsable { get; init; }
+    public int?      IdPrioridad   { get; init; }
+    public string?   Detalle       { get; init; }
+    /// <summary>Notificación anticipada: 5, 10, 15, 20, 30 o 60 minutos antes (null = 15).</summary>
+    public int?      MinutosAntesNotificar { get; init; }
+}
+
+/// <summary>IdSeguimiento negativo (= -id de la acción), igual que en proximasAcciones[] del detalle.</summary>
+public record ResultadoProgramarAccionSeguimientoDto(long IdSeguimiento);
+
+/// <summary>
 /// Acción actual. Origen: programada (registrada en un seguimiento o reprogramación) |
 /// calculada (plazo por defecto del SLA, sin tipo ni prioridad).
 /// </summary>
@@ -567,3 +590,6 @@ public record PreparacionCierreSeguimientoDto(
 
 /// <summary>Resultado de una pasada del worker de recordatorios de seguimiento.</summary>
 public record ResultadoRecordatoriosSeguimientoDto(int Enviados, int Omitidos, int Cancelados);
+
+/// <summary>Una pasada del worker de las llamadas automáticas semanales (observación 4515).</summary>
+public record ResultadoAccionesAutomaticasSeguimientoDto(int Avisos, int Vencidas, int Realizadas, int Canceladas);

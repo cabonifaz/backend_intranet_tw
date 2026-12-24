@@ -193,7 +193,9 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                         Texto(r, "equipo"), Texto(r, "codigo_equipo"), Texto(r, "capacidad"), Texto(r, "tipo_certificado"), Texto(r, "observacion"), Texto(r, "patron"), Texto(r, "resultado"),
                         FechaHora(r, "solicitado_en"), Entero(r, "minutos"),
                         Texto(r, "correlativo"), FechaHora(r, "asignado_en"), Texto(r, "asignado_por") is { Length: > 0 } a ? a : null,
-                        Booleano(r, "anticipado")));
+                        Booleano(r, "anticipado"),
+                        r.IsDBNull(r.GetOrdinal("id_responsable")) ? null : EnteroLargo(r, "id_responsable"), Texto(r, "responsable") is { Length: > 0 } rs ? rs : null,
+                        Booleano(r, "responsable_libre")));
 
                 // 4 Reserva por técnico
                 await r.NextResultAsync(ct);
@@ -202,16 +204,24 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                     reserva.Add(new ReservaTecnicoDto(EnteroLargo(r, "id_usuario"), Texto(r, "tecnico") ?? string.Empty, Entero(r, "libres"), Texto(r, "codigos_libres") ?? string.Empty,
                                                       Entero(r, "usados"), Texto(r, "usados_texto") ?? string.Empty));
 
-                return new RespuestaDto<CorrelativosJefaturaDto>(2, mensaje, new CorrelativosJefaturaDto(kpis, tickets, reserva));
+                // 5 Metrólogos que pueden ser responsables (puede faltar si el SP es anterior a la migración 160)
+                var responsables = new List<ResponsableCorrelativoDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        responsables.Add(new ResponsableCorrelativoDto(EnteroLargo(r, "id_usuario"), Texto(r, "nombre") ?? string.Empty));
+
+                return new RespuestaDto<CorrelativosJefaturaDto>(2, mensaje, new CorrelativosJefaturaDto(kpis, tickets, reserva, responsables));
             }, ct);
 
-    public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, CancellationToken ct) =>
+    public Task<RespuestaDto<AsignacionCorrelativoDto>> AsignarAsync(long idUsuario, long idTicket, string? correlativo, long idResponsable, string? responsableTexto, CancellationToken ct) =>
         EjecutarAsync<AsignacionCorrelativoDto>("SP_AsignarCorrelativoMovil",
             p =>
             {
                 p.AddWithValue("p_id_usuario",  idUsuario);
                 p.AddWithValue("p_id_ticket",   idTicket);
                 p.AddWithValue("p_correlativo", Valor(correlativo));
+                p.AddWithValue("p_id_responsable", idResponsable);
+                p.AddWithValue("p_responsable_texto", Valor(responsableTexto));
             },
             async (r, mensaje) =>
             {
@@ -220,5 +230,24 @@ public class CorrelativosMovilRepositorio(CadenaConexionBd conexion)
                 return new RespuestaDto<AsignacionCorrelativoDto>(2, mensaje, new AsignacionCorrelativoDto(
                     EnteroLargo(r, "id_ticket"), Texto(r, "numero") ?? string.Empty, Texto(r, "estado") ?? "asignado", Texto(r, "correlativo") ?? string.Empty,
                     FechaHora(r, "asignado_en"), Texto(r, "asignado_por"), Texto(r, "tecnico"), Texto(r, "siguiente_sugerido")));
+            }, ct);
+
+    public Task<RespuestaDto<CorrelativoEditadoDto>> EditarAsync(long idUsuario, long idTicket, string? correlativo, long? idResponsable, string? responsableTexto, CancellationToken ct) =>
+        EjecutarAsync<CorrelativoEditadoDto>("SP_EditarCorrelativoMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",     idUsuario);
+                p.AddWithValue("p_id_ticket",      idTicket);
+                p.AddWithValue("p_correlativo",    Valor(correlativo));
+                p.AddWithValue("p_id_responsable", Valor(idResponsable));
+                p.AddWithValue("p_responsable_texto", Valor(responsableTexto));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct)) return new RespuestaDto<CorrelativoEditadoDto>(1, "No se pudo corregir el correlativo.");
+                return new RespuestaDto<CorrelativoEditadoDto>(2, mensaje, new CorrelativoEditadoDto(
+                    EnteroLargo(r, "id_ticket"), Texto(r, "numero") ?? string.Empty, Texto(r, "estado") ?? "asignado", Texto(r, "correlativo") ?? string.Empty,
+                    r.IsDBNull(r.GetOrdinal("id_responsable")) ? null : EnteroLargo(r, "id_responsable"), Texto(r, "responsable"), Texto(r, "tecnico")));
             }, ct);
 }

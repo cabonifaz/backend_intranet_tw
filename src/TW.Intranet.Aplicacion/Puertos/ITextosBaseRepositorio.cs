@@ -16,4 +16,8 @@ public interface ITextosBaseRepositorio
 
     Task<RespuestaDto<object>> CambiarEstadoTextoBaseAsync(
         long idTextoBase, string estado, long idUsuario, CancellationToken ct);
+
+    /// <summary>#4512 — Texto base activo y predeterminado de la categoría. Datos = null si no hay ninguno configurado.</summary>
+    Task<RespuestaDto<TextoBasePredeterminadoDto?>> ObtenerTextoBasePredeterminadoAsync(
+        string tipoCategoria, CancellationToken ct);
 }

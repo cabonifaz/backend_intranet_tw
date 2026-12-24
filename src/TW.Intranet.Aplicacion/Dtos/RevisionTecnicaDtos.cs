@@ -143,6 +143,8 @@ public class CabeceraInformeDto
     public string?   TipoServicio              { get; init; }
     public long?     IdTecnico                 { get; init; }
     public string?   Tecnico                   { get; init; }
+    /// <summary>Metrólogo que se registró como responsable en el correlativo del equipo; es el que firma como responsable en el PDF del cliente (null = el técnico).</summary>
+    public string?   ResponsableCorrelativo    { get; init; }
     public DateTime? FechaEjecucion            { get; init; }
     public string?   HoraInicio                { get; init; }
     public string?   HoraFin                   { get; init; }

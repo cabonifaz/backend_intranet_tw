@@ -37,6 +37,8 @@ public class OrdenParaProgramarDto
     /// <summary>Ej.: Mantenimiento Preventivo (catálogo 3).</summary>
     public string?   TipoServicio              { get; init; }
     public string?   NumeroRequerimiento       { get; init; }
+    /// <summary>#4519: N° de la OC del cliente vigente de la propuesta (varias separadas por coma); null si no tiene.</summary>
+    public string?   NumeroOc                  { get; init; }
     /// <summary>Área del requerimiento (catálogo 64).</summary>
     public int?      IdArea                    { get; init; }
     public string?   Area                      { get; init; }
@@ -58,6 +60,11 @@ public class OrdenParaProgramarDto
     public int       EquiposPendientesProgramar    { get; init; }
     /// <summary>Programaciones activas de la OS.</summary>
     public int       NumeroProgramaciones          { get; init; }
+    /// <summary>
+    /// #4519: la OS incluye venta de suministros (clase Equipo, Instrumento o Pesa). Antes de programar, el asistente debe
+    /// confirmar con Servicio Técnico la disponibilidad de los suministros (CrearProgramacionDto.CoordinacionServicioTecnicoConfirmada).
+    /// </summary>
+    public bool      IncluyeVenta                  { get; init; }
 }
 
 /// <summary>Equipo de la OS. PendienteProgramar = true: no está en ninguna programación activa (seleccionable); si no,
@@ -177,12 +184,18 @@ public class CrearProgramacionDto
     /// <summary>Equipos de la OS confirmados para esta programación.</summary>
     public List<long>? IdsEquipos          { get; set; }
     public string?    Observaciones        { get; set; }
+    /// <summary>
+    /// #4519: true = el asistente confirmó con Servicio Técnico la disponibilidad de los suministros. Obligatorio si la OS incluye
+    /// venta (OrdenParaProgramarDto.IncluyeVenta); en las demás se ignora.
+    /// </summary>
+    public bool?      CoordinacionServicioTecnicoConfirmada { get; set; }
 }
 
 /// <summary>Programación ya validada que recibe el repositorio.</summary>
 public record NuevaProgramacion(
     long IdOs, DateTime Fecha, TimeSpan HoraInicio, TimeSpan HoraFin, long IdTecnicoPrincipal,
-    IReadOnlyList<long> IdsApoyo, IReadOnlyList<long> IdsEquipos, string? Observaciones);
+    IReadOnlyList<long> IdsApoyo, IReadOnlyList<long> IdsEquipos, string? Observaciones,
+    bool CoordinacionServicioTecnicoConfirmada = false);
 
 public record ProgramacionCreadaDto(
     long    IdProgramacion,

@@ -1,7 +1,7 @@
 -- ============================================================
 -- SP_GuardarCertificadoMovil  (App Mobile HU-14 — "Correlativo y certificado" → Guardar; marca el correlativo como USADO)
 -- Guarda el N° de certificado / constancia del equipo en su informe técnico (informe_tecnico.numero_certificado) y marca el correlativo como usado.
--- Solo se acepta un CORRELATIVO emitido para este técnico (formato CC-####-AAAA):
+-- Solo se acepta un CORRELATIVO emitido para este técnico (el que emitió Metrología; el formato es libre):
 --   · el que Metrología le ASIGNÓ en un ticket de este equipo (ticket asignado → pasa a despachado = usado, con su hora), o
 --   · uno de SU reserva diaria libre (reservado → usado, "por confirmar" por Metrología).
 --   Cualquier otro (inexistente, de otro técnico, de otro equipo, ya usado) se rechaza. Idempotente: guardar de nuevo el mismo certificado responde éxito; un equipo
@@ -53,8 +53,8 @@ proc: BEGIN
         SELECT 1 AS IdTipoMensaje, 'Servicio o equipo no válido.' AS Mensaje; LEAVE proc;
     END IF;
     SET v_cert = UPPER(TRIM(IFNULL(p_certificado, '')));
-    IF v_cert = '' OR v_cert NOT REGEXP '^CC-[0-9]{4}-[0-9]{4}$' THEN
-        SELECT 1 AS IdTipoMensaje, 'El certificado debe ser el correlativo que asignó Metrología, con el formato CC-0000-2026.' AS Mensaje; LEAVE proc;
+    IF v_cert = '' OR CHAR_LENGTH(v_cert) > 20 THEN
+        SELECT 1 AS IdTipoMensaje, 'El certificado debe ser el correlativo que asignó Metrología (hasta 20 caracteres).' AS Mensaje; LEAVE proc;
     END IF;
 
     START TRANSACTION;

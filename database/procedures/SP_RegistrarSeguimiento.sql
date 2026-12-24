@@ -306,9 +306,10 @@ proc: BEGIN
 
     -- Recordatorio de la próxima acción (aviso anticipado)
     IF v_programar = 1 OR IFNULL(p_ejecuta_accion, 0) = 1 THEN
+        -- Las acciones de "Programar acción" (origen programada, #4515) tienen su propio aviso y no se tocan
         UPDATE seguimiento_recordatorio
         SET estado = 'cancelado', fecha_procesado = NOW(), modificado_por = p_id_usuario
-        WHERE id_propuesta = p_id_propuesta AND estado = 'pendiente';
+        WHERE id_propuesta = p_id_propuesta AND estado = 'pendiente' AND origen <> 'programada';
     END IF;
     IF v_programar = 1 THEN
         INSERT INTO seguimiento_recordatorio (

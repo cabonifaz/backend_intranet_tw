@@ -83,7 +83,7 @@ public class GeneradorInformeTecnicoPdf : IGeneradorInformeTecnicoPdf
                         ("Sede", Texto(c.Sede)),
                         ("Tipo de servicio", Texto(c.TipoServicio)),
                         ("Fecha de ejecución", $"{Fecha(c.FechaEjecucion)} · {Texto(c.HoraInicio)} a {Texto(c.HoraFin)}"),
-                        ("Técnico", Texto(c.Tecnico)),
+                        ("Técnico responsable", Texto(string.IsNullOrWhiteSpace(c.ResponsableCorrelativo) ? c.Tecnico : c.ResponsableCorrelativo)),
                         ("Atendió en planta", d.ResponsableCliente is { } rc
                             ? $"{Texto(rc.Nombre)}{(string.IsNullOrWhiteSpace(rc.Cargo) ? "" : $" · {rc.Cargo}")}{(string.IsNullOrWhiteSpace(rc.Telefono) ? "" : $" · {rc.Telefono}")}"
                             : Texto(c.Contacto)),

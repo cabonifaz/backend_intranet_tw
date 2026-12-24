@@ -1,8 +1,9 @@
 -- #4483 (reunión con el cliente 14/12/2026) Emite de una vez, en UNA transacción, todas las órdenes que le faltan a una
 -- propuesta aceptada: por cada tipo de FN_TiposOrdenPropuesta (OM y/o OS) y por cada local de los equipos pendientes de ese
 -- tipo (regla 14/12: una orden por local). Si una falla, no se emite ninguna.
---   OM: todos los suministros de servicio de la propuesta · OS de una propuesta de Metrología: solo los mixtos · OS de otra
---   área: todos. Los conceptos aplican a todos los equipos de la orden (General), como sugiere la ficha.
+--   Los suministros se reparten ítem por ítem con FN_SuministroEnOrden (#4517, 24/12/2026: venta → OS; servicio con
+--   aplica_metrologia o de un RQ de Metrología → OM; mixto → las dos; el resto → OS). Los conceptos aplican a todos los equipos
+--   de la orden (General), como sugiere la ficha.
 --   p_datos: { idContacto (opcional: el de la propuesta), idTipoServicio?, fechaProgramadaDesde, fechaProgramadaHasta (obligatorias
 --              si se emite una OS, AAAA-MM-DD), observaciones?, certRazonSocial?, certRuc?, certDireccion?, certContacto? }
 -- Cada orden la crea SP_GuardarOrdenServicio en modo lote (@tw_os_lote = 1: no abre ni confirma su transacción). Sus
@@ -57,7 +58,7 @@ proc: BEGIN
 
     SET p_datos  = IF(p_datos IS NULL OR JSON_TYPE(p_datos) <> 'OBJECT', JSON_OBJECT(), p_datos);
     SET v_tipos  = FN_TiposOrdenPropuesta(p_id_propuesta);
-    SET v_metro  = IF(FIND_IN_SET('OM', v_tipos) > 0, 1, 0);
+    SET v_metro  = FN_PropuestaRqMetrologia(p_id_propuesta);
     SELECT numero_base, id_contacto INTO v_num_prop, v_contacto FROM propuesta_comercial WHERE id_propuesta = p_id_propuesta;
     SET v_contacto = COALESCE(CAST(NULLIF(FN_JsonTexto(p_datos, '$.idContacto'), '') AS UNSIGNED), v_contacto);
 
@@ -114,9 +115,10 @@ proc: BEGIN
                            ']') AS JSON)
           INTO v_conceptos
         FROM propuesta_item i
-        JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase = 'servicio' AND s.eliminado_en IS NULL
+        JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.eliminado_en IS NULL
         WHERE i.id_propuesta = p_id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-          AND (v_tipo <> 'OS' OR v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1));
+          -- #4517: reparto ítem por ítem (venta → OS; servicio de metrología → OM; mixto → las dos)
+          AND FN_SuministroEnOrden(v_tipo, s.clase, s.aplica_servicio, s.aplica_metrologia, v_metro) = 1;
 
         -- Equipos pendientes del tipo en ese local
         SELECT CAST(CONCAT('[', IFNULL(GROUP_CONCAT(DISTINCT JSON_OBJECT('idEquipo', pe.id_equipo) SEPARATOR ','), ''), ']') AS JSON)

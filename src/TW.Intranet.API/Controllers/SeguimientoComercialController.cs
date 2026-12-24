@@ -27,6 +27,7 @@ public class SeguimientoComercialController(
     ObtenerAdjuntoSeguimientoCasoDeUso         obtenerAdjunto,
     PrepararReprogramacionSeguimientoCasoDeUso prepararReprogramacion,
     ReprogramarAccionSeguimientoCasoDeUso      reprogramarAccion,
+    ProgramarAccionSeguimientoCasoDeUso        programarAccion,
     PrepararCierreSeguimientoCasoDeUso         prepararCierre,
     RegistrarAceptacionSeguimientoCasoDeUso    registrarAceptacion,
     ValidarAceptacionSeguimientoCasoDeUso      validarAceptacion,
@@ -170,6 +171,16 @@ public class SeguimientoComercialController(
     public async Task<IActionResult> Reprogramar(long idPropuesta, [FromBody] ReprogramarAccionDto dto, CancellationToken ct = default)
         => Responder(await reprogramarAccion.EjecutarAsync(idPropuesta, dto, IdUsuarioActual, ct));
 
+    /// <summary>
+    /// #4515 extra — "Programar acción": agenda una acción manual sin registrar interacción.
+    /// Body { idTipoAccion, fecha, idResponsable, idPrioridad, detalle?, minutosAntesNotificar? }. Datos { idSeguimiento: -N }.
+    /// </summary>
+    [RequierePermiso("propuesta_seguimiento_registrar")]
+    [RequestSizeLimit(16 * 1024)]
+    [HttpPost("api/crm/seguimiento/{idPropuesta:long}/acciones/programar")]
+    public async Task<IActionResult> ProgramarAccion(long idPropuesta, [FromBody] ProgramarAccionSeguimientoDto? dto, CancellationToken ct = default)
+        => Responder(await programarAccion.EjecutarAsync(idPropuesta, dto, IdUsuarioActual, ct));
+
     // ══════════════════════ HU-21 — Cierre del seguimiento ══════════════════════
 
     /// <summary>
@@ -195,9 +206,9 @@ public class SeguimientoComercialController(
     /// <summary>
     /// #4480 — Validar con IA la evidencia de aceptación ANTES de registrar (no guarda nada): multipart/form-data con
     /// "archivos" (1 a 5, 10 MB c/u) e idContacto? (el contacto elegido en el modal). Responde el dictamen:
-    /// estado aprobada (se puede registrar) · rechazada (no: corregir o subir otra evidencia) · omitida (la IA no respondió:
-    /// se registra "sin validar"), con aceptacionDetectada, nivelConfianza, motivo (para el toast), fechaAceptacion, citaTextual
-    /// y archivosNoLeidos. PDF, PNG/JPG, .eml, .msg, .txt y .docx se leen; .doc y Excel no.
+    /// estado aprobada (se puede registrar) · rechazada (no: corregir o subir otra evidencia) · omitida (la IA no respondió: #4516,
+    /// tampoco se puede registrar), con aceptacionDetectada, nivelConfianza, motivo (para el toast), fechaAceptacion, citaTextual
+    /// y archivosNoLeidos. JPG, PNG, WEBP, PDF, .eml, .msg, .txt y .docx se leen (con la firma del archivo verificada); .doc y Excel no.
     /// </summary>
     [RequierePermiso("propuesta_seguimiento_cerrar")]
     [HttpPost("api/crm/seguimiento/{idPropuesta:long}/aceptacion/validar")]
@@ -230,7 +241,7 @@ public class SeguimientoComercialController(
     /// HU-21 — Registrar aceptación con la evidencia en la misma petición (atómico):
     /// multipart/form-data con idTipoAceptacion, idContacto, fecha?, comentario? y "archivos" (1 a 5 archivos
     /// de 10 MB). #4480: la IA valida la evidencia; si no la valida responde 400 con el motivo y no registra nada.
-    /// Si la IA no responde, registra "sin validar". La respuesta trae dictamenIa. El cierre y los adjuntos se registran juntos.
+    /// #4516: si la IA no responde tampoco registra (solo con dictamen aprobada). La respuesta trae dictamenIa. El cierre y los adjuntos se registran juntos.
     /// </summary>
     [RequierePermiso("propuesta_seguimiento_cerrar")]
     [HttpPost("api/crm/seguimiento/{idPropuesta:long}/aceptar")]

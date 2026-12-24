@@ -116,6 +116,24 @@ public class EvidenciasMovilRepositorio(CadenaConexionBd conexion)
                     EnteroLargo(r, "id_evidencia"), FechaHora(r, "forzada_en"), Entero(r, "intentos_previos"), Entero(r, "notificados")));
             }, ct);
 
+    public Task<RespuestaDto<ResultadoForzarEvidenciaMovilDto>> ForzarDiferidaAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct) =>
+        EjecutarAsync<ResultadoForzarEvidenciaMovilDto>("SP_ForzarEvidenciaDiferidaMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",   idUsuario);
+                p.AddWithValue("p_id_os",        idOs);
+                p.AddWithValue("p_id_os_equipo", idOsEquipo);
+                p.AddWithValue("p_id_evidencia", idEvidencia);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                if (!await r.ReadAsync(ct))
+                    return new RespuestaDto<ResultadoForzarEvidenciaMovilDto>(1, "No se pudo aceptar la evidencia.");
+                return new RespuestaDto<ResultadoForzarEvidenciaMovilDto>(2, mensaje, new ResultadoForzarEvidenciaMovilDto(
+                    EnteroLargo(r, "id_evidencia"), FechaHora(r, "forzada_en"), Entero(r, "intentos_previos"), Entero(r, "notificados")));
+            }, ct);
+
     public Task<RespuestaDto<object>> QuitarAdicionalAsync(long idUsuario, long idOs, long idOsEquipo, long idEvidencia, CancellationToken ct) =>
         EjecutarAsync<object>("SP_QuitarEvidenciaAdicionalMovil",
             p =>

@@ -144,6 +144,8 @@ public class ItemProgramacionDto
     public string?   NumeroPropuesta         { get; init; }
     public int?      VersionPropuesta        { get; init; }
     public string?   NumeroRequerimiento     { get; init; }
+    /// <summary>#4519: N° de la OC del cliente vigente de la propuesta (varias separadas por coma); null si no tiene.</summary>
+    public string?   NumeroOc                { get; init; }
     public int?      IdArea                  { get; init; }
     public string?   Area                    { get; init; }
     public long?     IdTecnico               { get; init; }

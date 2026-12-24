@@ -168,7 +168,9 @@ public record CabeceraEnvioClienteDto(
     string?   Usuario,
     string?   CorreoUsuario,
     string?   CargoUsuario,
-    DateTime? FechaServidor);
+    DateTime? FechaServidor,
+    /// <summary>aprobado = envío (HU-10b) · enviado = reenvío (#4513).</summary>
+    string?   Estado = null);
 
 public record ContactoEnvioClienteDto(
     long    IdContacto,
@@ -187,7 +189,23 @@ public record PlantillaEnvioClienteDto(
     string Asunto,
     string CuerpoHtml);
 
+/// <summary>
+/// EsReenvio: la propuesta ya fue enviada (#4513: el front llama a reenviar-cliente). UltimoEnvio: el último correo enviado al
+/// cliente (envío o reenvío) para precargar PARA, CC, asunto, cuerpo y plantilla; null si no hay registro (envíos anteriores al 23/12).
+/// </summary>
 public record PreparacionEnvioClienteDto(
     CabeceraEnvioClienteDto           Cabecera,
     List<ContactoEnvioClienteDto>     Contactos,
-    List<PlantillaEnvioClienteDto>    Plantillas);
+    List<PlantillaEnvioClienteDto>    Plantillas,
+    bool                              EsReenvio   = false,
+    UltimoEnvioClienteDto?            UltimoEnvio = null);
+
+/// <summary>#4513 — Último correo de la propuesta al cliente. Tipo: envio | reenvio.</summary>
+public record UltimoEnvioClienteDto(
+    List<DestinatarioEnvioClienteDto> Para,
+    List<DestinatarioEnvioClienteDto> Cc,
+    string    Asunto,
+    string    CuerpoHtml,
+    int?      IdPlantilla,
+    DateTime? EnviadoEn,
+    string    Tipo);
