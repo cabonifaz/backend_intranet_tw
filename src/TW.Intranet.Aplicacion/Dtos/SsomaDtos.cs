@@ -362,6 +362,20 @@ public record CabeceraTimelineSsomaDto(string? Numero, string? Tipo, string? Raz
 public record JobVencimientosSsomaDto(bool YaEjecutado, int NPorVencer, int NVencidos, int NNotificaciones, IReadOnlyList<(string Origen, long IdDoc)> Vencidos,
                                       int NOsReevaluadas = 0, int NOsCambiaron = 0);
 
+// #4512 fase C — Recordatorio al cliente de documentos SSOMA por vencer (job diario).
+
+/// <summary>Un documento del último envío al cliente que vence pronto (Dias = días que faltan, desde hoy en Lima).</summary>
+public record DocPorVencerClienteSsomaDto(long IdRecordatorio, long IdEnvio, string TipoDoc, string? Requisito, string? Tecnico,
+                                          DateOnly FechaVencimiento, int Dias);
+
+/// <summary>Envío al cliente con documentos por vencer: destinatarios (JSON del envío), enlace del ZIP (si sigue vigente) y quién lo envió.</summary>
+public record EnvioPorVencerClienteSsomaDto(long IdEnvio, long IdOs, long IdUsuario, string? Numero, string? TipoOrden, string? RazonSocial, string? DestinatariosJson,
+                                            string? TokenEnlace, bool EnlaceVigente, DateTime? EnlaceVenceEn, string? Usuario, string? CorreoUsuario,
+                                            int DiasParametro, IReadOnlyList<DocPorVencerClienteSsomaDto> Documentos);
+
+/// <summary>Resultado del job: Correos = envíos con recordatorio; Enviados / Fallidos por envío.</summary>
+public record RecordatoriosVencimientoClienteSsomaDto(int Correos, int Enviados, int Fallidos);
+
 public record TimelineSsomaDto(CabeceraTimelineSsomaDto Cabecera, int Total, int Pagina, int Tamano, IReadOnlyList<EventoSsomaDto> Eventos);
 
 public record DocProyectoGuardadoDto(long IdDocProyecto, bool Reemplazo);

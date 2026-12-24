@@ -14,7 +14,7 @@ public static class CategoriasTextoBaseCliente
     public const string PropuestaCorreoReenvio = "propuesta_correo_reenvio";
     public const string CertificadoCorreoEnvio = "certificado_correo_envio";
     public const string SsomaCorreoEnvio       = "ssoma_correo_envio";
-    /// <summary>Preparada: hoy no existe un correo de vencimiento SSOMA al cliente (el job solo avisa dentro del sistema).</summary>
+    /// <summary>Recordatorio diario al cliente de documentos SSOMA por vencer (RecordatorioVencimientoClienteSsomaCasoDeUso).</summary>
     public const string SsomaCorreoVencimiento = "ssoma_correo_vencimiento";
 }
 

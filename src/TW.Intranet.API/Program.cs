@@ -631,6 +631,9 @@ builder.Services.AddScoped<SeguimientoSsomaCasoDeUso>();      // HU-70 Vencimien
 builder.Services.AddScoped<ProcesarVencimientosSsomaCasoDeUso>();
 // Job diario de vencimientos SSOMA (SsomaVencimientos:Habilitado / Hora, por defecto 00:30 Lima)
 builder.Services.AddHostedService<TW.Intranet.API.Configuracion.SsomaVencimientosWorker>();
+// #4512 fase C: recordatorio diario al cliente de documentos SSOMA por vencer (SsomaRecordatorioCliente:Habilitado / Hora, por defecto 08:00 Lima)
+builder.Services.AddScoped<RecordatorioVencimientoClienteSsomaCasoDeUso>();
+builder.Services.AddHostedService<TW.Intranet.API.Configuracion.SsomaRecordatorioClienteWorker>();
 
 // ── INYECCIÓN DE DEPENDENCIAS — Procedimientos (HU-87) ───────────────────────
 builder.Services.AddScoped<IProcedimientosRepositorio, ProcedimientosRepositorio>();
