@@ -52,6 +52,7 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     IdTipoServicio           = EnteroNulo(r, "id_tipo_servicio"),
                     TipoServicio             = Texto(r, "tipo_servicio"),
                     NumeroRequerimiento      = Texto(r, "numero_requerimiento"),
+                    NumeroOc                 = TieneCol(r, "numero_oc") ? Texto(r, "numero_oc") : null,
                     IdArea                   = EnteroNulo(r, "id_area"),
                     Area                     = Texto(r, "area"),
                     FechaProgramadaDesde     = Fecha(r, "fecha_programada_desde"),

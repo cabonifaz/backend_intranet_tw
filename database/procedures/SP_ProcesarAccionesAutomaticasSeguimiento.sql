@@ -10,6 +10,10 @@
 --   4. Vencida: si pasó fecha_accion sin registro queda vencida y se notifica una sola vez (clave_alerta seg_auto:<id>:vencida).
 --      Si la fecha pasó hace más de 1 día (el worker estuvo detenido) se marca vencida sin notificar.
 -- Notificaciones: modulo_origen seguimiento, tipo_origen recordatorio; prioridad normal (anticipado) o alta (vencida).
+-- #4515 extra (24/12/2026, migración 167): las acciones de "Programar acción" (origen manual, SP_ProgramarAccionSeguimiento) usan
+--   la misma tabla con ventana [fecha - 1 día, fecha + 1 día]: realizada si hay un seguimiento en la ventana, vencida al pasar
+--   fecha + 1 día (con aviso). Su aviso anticipado no sale de aquí sino del worker de recordatorios (seguimiento_recordatorio
+--   origen programada); al quedar realizada o cancelada, ese recordatorio pendiente se cancela.
 -- p_limite: máximo de avisos de cada tipo por ejecución (NULL o menor a 1 = 200, tope 1000).
 -- Resultados: 1 mensaje, 2 avisos, vencidas, realizadas y canceladas.
 DROP PROCEDURE IF EXISTS SP_ProcesarAccionesAutomaticasSeguimiento;
@@ -74,17 +78,26 @@ proc: BEGIN
                                              WHERE op.id_propuesta = a.id_propuesta AND op.eliminado_en IS NULL))));
     SET v_canceladas = ROW_COUNT();
 
-    -- 2. Realizadas: hay un seguimiento registrado dentro de la ventana de la semana
+    -- 2. Realizadas: hay un seguimiento registrado dentro de la ventana (las manuales cierran un día después de su fecha)
     UPDATE seguimiento_accion_automatica a
     SET a.estado = 'realizada', a.resuelto_en = NOW(),
         a.id_seguimiento_realizada = (SELECT MIN(s.id_seguimiento) FROM seguimiento_comercial s
                                       WHERE s.id_propuesta = a.id_propuesta AND s.eliminado_en IS NULL
-                                        AND s.fecha_interaccion BETWEEN a.inicio_semana AND a.fecha_accion)
+                                        AND s.fecha_interaccion BETWEEN a.inicio_semana
+                                            AND IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion))
     WHERE a.estado = 'pendiente' AND a.eliminado_en IS NULL
       AND EXISTS (SELECT 1 FROM seguimiento_comercial s
                   WHERE s.id_propuesta = a.id_propuesta AND s.eliminado_en IS NULL
-                    AND s.fecha_interaccion BETWEEN a.inicio_semana AND a.fecha_accion);
+                    AND s.fecha_interaccion BETWEEN a.inicio_semana
+                        AND IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion));
     SET v_realizadas = ROW_COUNT();
+
+    -- Aviso pendiente de las manuales que ya no están pendientes (realizadas o canceladas)
+    UPDATE seguimiento_recordatorio r
+    JOIN seguimiento_accion_automatica a ON a.id_accion_auto = r.id_origen
+    SET r.estado = 'cancelado', r.fecha_procesado = NOW()
+    WHERE r.origen = 'programada' AND r.estado = 'pendiente' AND r.eliminado_en IS NULL
+      AND a.estado IN ('realizada', 'cancelada');
 
     -- 3. Aviso anticipado (una sola vez por acción)
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por,
@@ -101,6 +114,7 @@ proc: BEGIN
     JOIN propuesta_comercial p ON p.id_propuesta = a.id_propuesta
     LEFT JOIN cliente c        ON c.id_cliente   = p.id_cliente
     WHERE a.estado = 'pendiente' AND a.eliminado_en IS NULL AND a.id_notif_anticipado IS NULL
+      AND a.origen <> 'manual'
       AND NOW() >= a.fecha_accion - INTERVAL v_dias_aviso DAY
       AND NOW() <  a.fecha_accion
       AND NOT EXISTS (SELECT 1 FROM notificacion n
@@ -118,20 +132,28 @@ proc: BEGIN
     -- 4. Vencidas: aviso solo si venció hace menos de 1 día
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por,
                               modulo_origen, tipo_origen, prioridad_origen, clave_alerta)
+    -- Límite: automáticas = fecha_accion · manuales = fecha_accion + 1 día
     SELECT a.id_responsable, 5,
-           LEFT(CONCAT('Acción vencida: llamada de seguimiento semana ', a.semana, ' - ', p.numero), 150),
-           CONCAT('Venció la llamada de seguimiento de la semana ', a.semana, ' de la propuesta ', p.numero,
-                  IFNULL(CONCAT(' (', c.razon_social, ')'), ''),
-                  ': no se registró ninguna acción entre el ', DATE_FORMAT(a.inicio_semana, '%d/%m/%Y'),
-                  ' y el ', DATE_FORMAT(a.fecha_accion, '%d/%m/%Y'), '.'),
+           IF(a.origen = 'manual',
+              LEFT(CONCAT('Acción vencida: ', IFNULL(ta.String1, 'acción de seguimiento'), ' - ', p.numero), 150),
+              LEFT(CONCAT('Acción vencida: llamada de seguimiento semana ', a.semana, ' - ', p.numero), 150)),
+           IF(a.origen = 'manual',
+              CONCAT('Venció la acción "', IFNULL(ta.String1, 'acción de seguimiento'), '" programada para el ',
+                     DATE_FORMAT(a.fecha_accion, '%d/%m/%Y %H:%i'), ' de la propuesta ', p.numero,
+                     IFNULL(CONCAT(' (', c.razon_social, ')'), ''), ': no se registró ningún seguimiento.'),
+              CONCAT('Venció la llamada de seguimiento de la semana ', a.semana, ' de la propuesta ', p.numero,
+                     IFNULL(CONCAT(' (', c.razon_social, ')'), ''),
+                     ': no se registró ninguna acción entre el ', DATE_FORMAT(a.inicio_semana, '%d/%m/%Y'),
+                     ' y el ', DATE_FORMAT(a.fecha_accion, '%d/%m/%Y'), '.')),
            'propuesta', a.id_propuesta, NOW(), NULL,
            'seguimiento', 'recordatorio', 'alta', CONCAT('seg_auto:', a.id_accion_auto, ':vencida')
     FROM seguimiento_accion_automatica a
     JOIN propuesta_comercial p ON p.id_propuesta = a.id_propuesta
     LEFT JOIN cliente c        ON c.id_cliente   = p.id_cliente
+    LEFT JOIN tabla_maestra ta ON ta.Descripcion = 'TIPO_ACCION_SEGUIMIENTO' AND ta.IdEmpresa = 1 AND ta.Num1 = a.id_tipo_accion
     WHERE a.estado = 'pendiente' AND a.eliminado_en IS NULL
-      AND a.fecha_accion <  NOW()
-      AND a.fecha_accion >= NOW() - INTERVAL 1 DAY
+      AND IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion) <  NOW()
+      AND IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion) >= NOW() - INTERVAL 1 DAY
       AND NOT EXISTS (SELECT 1 FROM notificacion n
                       WHERE n.clave_alerta = CONCAT('seg_auto:', a.id_accion_auto, ':vencida'))
     ORDER BY a.fecha_accion, a.id_accion_auto
@@ -143,8 +165,9 @@ proc: BEGIN
     SET a.estado = 'vencida', a.resuelto_en = NOW(),
         a.id_notif_vencida = n.id_notificacion, a.notificado_vencida_en = n.fecha_creacion
     WHERE a.estado = 'pendiente' AND a.eliminado_en IS NULL
-      AND a.fecha_accion < NOW()
-      AND (n.id_notificacion IS NOT NULL OR a.fecha_accion < NOW() - INTERVAL 1 DAY);
+      AND IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion) < NOW()
+      AND (n.id_notificacion IS NOT NULL
+           OR IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion) < NOW() - INTERVAL 1 DAY);
     SET v_vencidas = ROW_COUNT();
 
     COMMIT;

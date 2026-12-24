@@ -577,6 +577,27 @@ public class SeguimientoComercialRepositorio(CadenaConexionBd conexion)
             },
             ct);
 
+    public Task<RespuestaDto<long>> ProgramarAccionAsync(long idPropuesta, ProgramarAccionSeguimientoDto dto, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_ProgramarAccionSeguimiento",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario",     idUsuario);
+                p.AddWithValue("p_id_propuesta",   idPropuesta);
+                p.AddWithValue("p_id_tipo_accion", Valor(dto.IdTipoAccion));
+                p.AddWithValue("p_fecha_accion",   Valor(dto.Fecha));
+                p.AddWithValue("p_id_responsable", Valor(dto.IdResponsable));
+                p.AddWithValue("p_id_prioridad",   Valor(dto.IdPrioridad));
+                p.AddWithValue("p_detalle",        Valor(dto.Detalle));
+                p.AddWithValue("p_minutos_antes",  Valor(dto.MinutosAntesNotificar));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                long id = await r.ReadAsync(ct) ? EnteroLargo(r, "id_seguimiento") : 0;
+                return new RespuestaDto<long>(2, mensaje, id);
+            },
+            ct);
+
     // ── HU-21 Cierre ──────────────────────────────────────────────────────────
     public Task<RespuestaDto<PreparacionCierreSeguimientoDto>> PrepararCierreAsync(long idPropuesta, long idUsuario, CancellationToken ct)
         => EjecutarAsync("SP_PrepararCierreSeguimiento",

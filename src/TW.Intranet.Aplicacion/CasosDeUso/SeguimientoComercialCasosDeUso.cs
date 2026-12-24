@@ -404,6 +404,35 @@ public class ReprogramarAccionSeguimientoCasoDeUso(ISeguimientoComercialReposito
     }
 }
 
+/// <summary>
+/// #4515 extra — "Programar acción": agenda una acción manual adicional a las llamadas automáticas semanales, sin registrar una
+/// interacción. Sale en proximasAcciones[] del detalle (origen manual, id negativo); el aviso anticipado lo manda el worker de
+/// recordatorios y el de acciones automáticas la marca realizada o vencida.
+/// </summary>
+public class ProgramarAccionSeguimientoCasoDeUso(ISeguimientoComercialRepositorio repositorio)
+{
+    public async Task<RespuestaDto<ResultadoProgramarAccionSeguimientoDto>> EjecutarAsync(
+        long idPropuesta, ProgramarAccionSeguimientoDto? dto, long idUsuario, CancellationToken ct = default)
+    {
+        if (idPropuesta <= 0)                    return new(1, "Propuesta no válida.");
+        if (dto is null)                         return new(1, "Complete los datos de la acción.");
+        if (dto.IdTipoAccion is null or <= 0)    return new(1, "Seleccione el tipo de tarea de la acción.");
+        if (dto.Fecha is null)                   return new(1, "Indique la fecha y hora de la acción.");
+        if (dto.IdResponsable is null or <= 0)   return new(1, "Seleccione el responsable de la acción.");
+        if (dto.IdPrioridad is null or <= 0)     return new(1, "Seleccione la prioridad de la acción.");
+
+        var detalle = dto.Detalle?.Trim();
+        if (detalle?.Length > 200) return new(1, "El detalle de la acción admite hasta 200 caracteres.");
+        if (ValidacionSeguimiento.MinutosAviso(dto.MinutosAntesNotificar) is { } e) return new(1, e);
+
+        var r = await repositorio.ProgramarAccionAsync(idPropuesta,
+            dto with { Detalle = string.IsNullOrEmpty(detalle) ? null : detalle }, idUsuario, ct);
+        return r.IdTipoMensaje == 2
+            ? new(2, r.Mensaje, new ResultadoProgramarAccionSeguimientoDto(r.Datos))
+            : new(r.IdTipoMensaje, r.Mensaje);
+    }
+}
+
 // ══════════════════════ HU-21 — Cierre del seguimiento ══════════════════════
 
 /// <summary>Cabecera, tipos de aceptación, motivos (tal cual) y contactos para los modales de cierre.</summary>

@@ -169,10 +169,10 @@ proc: BEGIN
 
     SET v_id_reprog = LAST_INSERT_ID();
 
-    -- Recordatorio de la acción reprogramada
+    -- Recordatorio de la acción reprogramada (las de "Programar acción", origen programada, #4515, no se tocan)
     UPDATE seguimiento_recordatorio
     SET estado = 'cancelado', fecha_procesado = NOW(), modificado_por = p_id_usuario
-    WHERE id_propuesta = p_id_propuesta AND estado = 'pendiente';
+    WHERE id_propuesta = p_id_propuesta AND estado = 'pendiente' AND origen <> 'programada';
 
     INSERT INTO seguimiento_recordatorio (
         id_propuesta, origen, id_origen, id_usuario_destino, id_tipo_accion,

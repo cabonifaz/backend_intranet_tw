@@ -27,6 +27,7 @@ public class SeguimientoComercialController(
     ObtenerAdjuntoSeguimientoCasoDeUso         obtenerAdjunto,
     PrepararReprogramacionSeguimientoCasoDeUso prepararReprogramacion,
     ReprogramarAccionSeguimientoCasoDeUso      reprogramarAccion,
+    ProgramarAccionSeguimientoCasoDeUso        programarAccion,
     PrepararCierreSeguimientoCasoDeUso         prepararCierre,
     RegistrarAceptacionSeguimientoCasoDeUso    registrarAceptacion,
     ValidarAceptacionSeguimientoCasoDeUso      validarAceptacion,
@@ -169,6 +170,16 @@ public class SeguimientoComercialController(
     [HttpPost("api/crm/seguimiento/{idPropuesta:long}/reprogramar")]
     public async Task<IActionResult> Reprogramar(long idPropuesta, [FromBody] ReprogramarAccionDto dto, CancellationToken ct = default)
         => Responder(await reprogramarAccion.EjecutarAsync(idPropuesta, dto, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// #4515 extra — "Programar acción": agenda una acción manual sin registrar interacción.
+    /// Body { idTipoAccion, fecha, idResponsable, idPrioridad, detalle?, minutosAntesNotificar? }. Datos { idSeguimiento: -N }.
+    /// </summary>
+    [RequierePermiso("propuesta_seguimiento_registrar")]
+    [RequestSizeLimit(16 * 1024)]
+    [HttpPost("api/crm/seguimiento/{idPropuesta:long}/acciones/programar")]
+    public async Task<IActionResult> ProgramarAccion(long idPropuesta, [FromBody] ProgramarAccionSeguimientoDto? dto, CancellationToken ct = default)
+        => Responder(await programarAccion.EjecutarAsync(idPropuesta, dto, IdUsuarioActual, ct));
 
     // ══════════════════════ HU-21 — Cierre del seguimiento ══════════════════════
 

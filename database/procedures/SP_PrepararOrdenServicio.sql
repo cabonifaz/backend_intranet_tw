@@ -6,7 +6,7 @@
 --   Editar: p_id_os = la OS/OM. Solo quien tiene una solicitud de edición APROBADA (HU-40, flujo con el Jefe Comercial),
 --           o un supervisor / administrador (modo = 'edicion_directa', sin solicitud).
 --           Las OS/OM no tienen borrador: se emiten al guardar.
--- Tipo: OM si el área de la RQ es Metrología (catálogo AREA_REQUERIMIENTO 64); OS en cualquier otro caso.
+-- Tipo: lo da FN_TiposOrdenPropuesta; los suministros sugeridos de cada tipo, FN_SuministroEnOrden (#4517, 24/12/2026).
 -- Resultados: 1 mensaje, 2 ficha (cliente, propuesta origen, documento, certificado), 3 contactos del cliente,
 --             4 conceptos (con alcance y si son de la propuesta), 5 equipos (con los conceptos que aplican: ids de
 --             suministro y de os_concepto, si están en otra OS activa y si son de la propuesta).
@@ -107,7 +107,8 @@ proc: BEGIN
         IF v_tipo_ped IN ('OS', 'OM') AND FIND_IN_SET(v_tipo_ped, v_tipos) = 0 THEN
             SELECT 1 AS IdTipoMensaje,
                    CONCAT('Esta propuesta no genera una ', IF(v_tipo_ped = 'OM', 'orden de metrología', 'orden de servicio'),
-                          IF(v_tipo_ped = 'OS', ': en una propuesta de Metrología la OS solo se emite si tiene venta (Equipo, Instrumento o Pesa) o suministros que aplican a servicio y a metrología.', '.')) AS Mensaje;
+                          IF(v_tipo_ped = 'OS', ': ninguno de sus suministros va en una OS (venta, servicio técnico o mixto).',
+                             ': ninguno de sus suministros de servicio aplica a metrología.')) AS Mensaje;
             LEAVE proc;
         END IF;
         SET v_tipo = IF(v_tipo_ped IN ('OS', 'OM'), v_tipo_ped, SUBSTRING_INDEX(v_tipos, ',', 1));
@@ -143,7 +144,7 @@ proc: BEGIN
 
     SELECT id_cliente INTO v_id_cliente FROM propuesta_comercial WHERE id_propuesta = v_id_prop;
     SET v_tipos = IFNULL(v_tipos, FN_TiposOrdenPropuesta(v_id_prop));
-    SET v_metro = IF(FIND_IN_SET('OM', IFNULL(v_tipos, '')) > 0, 1, 0);
+    SET v_metro = FN_PropuestaRqMetrologia(v_id_prop);
 
     -- #4484 Reemplazo 1↔1: total de equipos cotizados y cuántos admite esta orden (total − los de las otras OS/OM activas
     -- de la propuesta). Mismo cálculo que valida SP_GuardarOrdenServicio. total 0 = la propuesta no cotizó equipos (sin tope).
@@ -285,11 +286,8 @@ proc: BEGIN
         FROM propuesta_item i
         JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.eliminado_en IS NULL
         WHERE i.id_propuesta = v_id_prop AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0
-          -- #4483: la OS paralela de una propuesta de Metrología solo sugiere los suministros mixtos
-          -- #4517: la venta (Equipo / Instrumento / Pesa) se sugiere siempre en la OS y nunca en la OM
-          AND ((v_tipo = 'OM' AND s.clase = 'servicio')
-               OR (v_tipo = 'OS' AND (s.clase IN ('equipo', 'instrumento', 'pesa')
-                                      OR (s.clase = 'servicio' AND (v_metro = 0 OR (s.aplica_servicio = 1 AND s.aplica_metrologia = 1))))));
+          -- #4517 (24/12/2026): reparto ítem por ítem (venta → OS; servicio de metrología → OM; mixto → las dos)
+          AND FN_SuministroEnOrden(v_tipo, s.clase, s.aplica_servicio, s.aplica_metrologia, v_metro) = 1;
     END IF;
 
     SELECT t.id_os_concepto, t.id_item, t.id_suministro, t.codigo, t.descripcion, t.alcance, t.sugerido,

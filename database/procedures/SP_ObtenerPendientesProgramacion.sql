@@ -140,7 +140,7 @@ proc: BEGIN
         -- Programación parcial (14/12/2026): badge "Pendiente parcial" cuando pendiente_parcial = 1
         t.equipos_pendientes_programar, t.n_programaciones, t.pendiente_parcial, v_parcial AS programacion_parcial_habilitada,
         t.id_expediente, t.id_cliente, t.razon_social, t.ruc, t.id_sede, t.sede, t.zona,
-        t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.id_area, t.area,
+        t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.numero_oc, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
         t.id_tipo_servicio, t.tipo_servicio, t.ssoma_motivo, t.estado_ssoma_os AS estado_ssoma,
         t.id_programacion, t.codigo_programacion,

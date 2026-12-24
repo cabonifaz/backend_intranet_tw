@@ -37,6 +37,8 @@ public class OrdenParaProgramarDto
     /// <summary>Ej.: Mantenimiento Preventivo (catálogo 3).</summary>
     public string?   TipoServicio              { get; init; }
     public string?   NumeroRequerimiento       { get; init; }
+    /// <summary>#4519: N° de la OC del cliente vigente de la propuesta (varias separadas por coma); null si no tiene.</summary>
+    public string?   NumeroOc                  { get; init; }
     /// <summary>Área del requerimiento (catálogo 64).</summary>
     public int?      IdArea                    { get; init; }
     public string?   Area                      { get; init; }

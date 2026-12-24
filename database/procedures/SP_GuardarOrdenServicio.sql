@@ -26,6 +26,9 @@
 --   mixtos (aplica_servicio = 1 y aplica_metrologia = 1).
 --   #4517 (18/12/2026): la OS también admite como conceptos los suministros de venta (Equipo / Instrumento / Pesa), sin flags;
 --   la OM, solo servicios. Una OS solo de venta toma por defecto el tipo de servicio Instalación.
+--   #4517 (corrección 24/12/2026): el tipo sale del reparto ítem por ítem (FN_SuministroEnOrden): un servicio con
+--   aplica_metrologia genera OM aunque el RQ sea de Comercial. La restricción de la OS (solo venta y mixtos) aplica cuando el
+--   RQ es de Metrología (FN_PropuestaRqMetrologia).
 --   Modo lote (SP_EmitirOrdenesPropuesta): con @tw_os_lote = 1 no abre ni confirma su transacción (la maneja el llamador)
 --   y deja el id creado en @tw_os_lote_id.
 -- Resultados: 1 mensaje, 2 orden (id_os, numero, tipo, estado).
@@ -154,7 +157,8 @@ proc: BEGIN
         IF v_tipo_ped IS NOT NULL AND FIND_IN_SET(v_tipo_ped, v_tipos) = 0 THEN
             SELECT 1 AS IdTipoMensaje,
                    CONCAT('Esta propuesta no genera una ', IF(v_tipo_ped = 'OM', 'orden de metrología', 'orden de servicio'),
-                          IF(v_tipo_ped = 'OS', ': en una propuesta de Metrología la OS solo se emite si tiene venta (Equipo, Instrumento o Pesa) o suministros que aplican a servicio y a metrología.', '.')) AS Mensaje;
+                          IF(v_tipo_ped = 'OS', ': ninguno de sus suministros va en una OS (venta, servicio técnico o mixto).',
+                             ': ninguno de sus suministros de servicio aplica a metrología.')) AS Mensaje;
             LEAVE proc;
         END IF;
         SET v_tipo = IFNULL(v_tipo_ped, SUBSTRING_INDEX(v_tipos, ',', 1));
@@ -190,8 +194,10 @@ proc: BEGIN
       INTO v_id_cliente, v_tercero, v_cliente
     FROM propuesta_comercial p JOIN cliente c ON c.id_cliente = p.id_cliente
     WHERE p.id_propuesta = v_id_prop;
-    -- #4483: propuesta de Metrología (genera OM): su OS paralela solo lleva suministros mixtos
-    SET v_metro = IF(FIND_IN_SET('OM', IFNULL(FN_TiposOrdenPropuesta(v_id_prop), '')) > 0, 1, 0);
+    -- #4483: propuesta de un RQ de Metrología: su OS paralela solo lleva la venta y los suministros mixtos.
+    -- #4517 (24/12/2026): se mira el área del RQ, no si la propuesta genera OM (un RQ de Comercial con un servicio de
+    -- metrología también genera OM, y su OS sigue llevando el resto de servicios).
+    SET v_metro = FN_PropuestaRqMetrologia(v_id_prop);
 
     -- ── Datos del documento ─────────────────────────────────────────────────
     SET p_datos    = IFNULL(p_datos, JSON_OBJECT());

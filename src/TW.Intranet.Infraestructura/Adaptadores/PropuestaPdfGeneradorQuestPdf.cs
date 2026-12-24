@@ -132,24 +132,29 @@ public class PropuestaPdfGeneradorQuestPdf : IPropuestaPdfGenerador
                     col.Item().Element(c => ComponerTablaItems(c, "Opcionales", opcionales, p));
             }
 
+            // 5-9. Secciones de texto (#4512, 24/12/2026): solo salen si están incluidas y tienen contenido; vacías no imprimen ni el título.
+            void SeccionTexto(string clave, string titulo)
+            {
+                if (!secciones.Contains(clave)) return;
+                var textos = TextosConContenido(TextosPorSeccion(p.Textos, clave));
+                if (textos.Count > 0)
+                    col.Item().Element(c => ComponerTextosSeccion(c, titulo, textos));
+            }
+
             // 5. Detalle (textos base)
-            if (secciones.Contains("detalle"))
-                col.Item().Element(c => ComponerTextosSeccion(c, "Detalle Técnico", TextosPorSeccion(p.Textos, "detalle")));
+            SeccionTexto("detalle", "Detalle Técnico");
 
             // 6. Recomendaciones
-            if (secciones.Contains("recomendaciones"))
-                col.Item().Element(c => ComponerTextosSeccion(c, "Recomendaciones", TextosPorSeccion(p.Textos, "recomendaciones")));
+            SeccionTexto("recomendaciones", "Recomendaciones");
 
             // 7. Forma de pago
             col.Item().Element(c => ComponerFormasPago(c, p));
 
             // 8. Suministros Cliente
-            if (secciones.Contains("suministros_cliente"))
-                col.Item().Element(c => ComponerTextosSeccion(c, "Suministros a Cargo del Cliente", TextosPorSeccion(p.Textos, "suministros_cliente")));
+            SeccionTexto("suministros_cliente", "Suministros a Cargo del Cliente");
 
             // 9. Condiciones
-            if (secciones.Contains("condiciones"))
-                col.Item().Element(c => ComponerTextosSeccion(c, "Condiciones del Servicio", TextosPorSeccion(p.Textos, "condiciones")));
+            SeccionTexto("condiciones", "Condiciones del Servicio");
 
             // 10. Listado de equipos
             if (p.Equipos.Count > 0)
@@ -294,17 +299,18 @@ public class PropuestaPdfGeneradorQuestPdf : IPropuestaPdfGenerador
     // ──────────────────────────────────────────────────────────────────────────
     // TEXTOS POR SECCIÓN (detalle, recomendaciones, suministros, condiciones)
     // ──────────────────────────────────────────────────────────────────────────
+    /// <summary>Quita las viñetas y títulos sin texto; si solo quedan títulos (grupos sin viñetas), la sección se considera vacía.</summary>
+    private static List<PropuestaTextoDto> TextosConContenido(List<PropuestaTextoDto> textos)
+    {
+        var conTexto = textos.Where(t => !string.IsNullOrWhiteSpace(t.Texto)).ToList();
+        return conTexto.Any(t => t.Tipo != "titulo") ? conTexto : [];
+    }
+
     private void ComponerTextosSeccion(IContainer container, string titulo, List<PropuestaTextoDto> textos)
     {
         container.Column(col =>
         {
             col.Item().PaddingBottom(6).Text(titulo).FontSize(13).Bold().FontColor(ColorPrimario);
-
-            if (textos.Count == 0)
-            {
-                col.Item().Text("Sin registros.").FontSize(9).Italic().FontColor(ColorGrisTexto);
-                return;
-            }
 
             foreach (var t in textos.OrderBy(x => x.Orden))
             {

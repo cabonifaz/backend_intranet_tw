@@ -1049,6 +1049,7 @@ builder.Services.AddScoped<SubirAdjuntosSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ObtenerAdjuntoSeguimientoCasoDeUso>();
 builder.Services.AddScoped<PrepararReprogramacionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ReprogramarAccionSeguimientoCasoDeUso>();
+builder.Services.AddScoped<ProgramarAccionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<PrepararCierreSeguimientoCasoDeUso>();
 builder.Services.AddScoped<RegistrarAceptacionSeguimientoCasoDeUso>();
 builder.Services.AddScoped<ValidarAceptacionSeguimientoCasoDeUso>();   // #4480 IA valida la evidencia de aceptación

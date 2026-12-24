@@ -427,6 +427,24 @@ public record ReprogramarAccionDto
 }
 
 /// <summary>
+/// #4515 extra — Modal "Programar acción" del Detalle de Seguimiento: agenda una acción manual sin registrar interacción
+/// (sin canal, resultado ni notas). Fecha futura; detalle opcional (hasta 200).
+/// </summary>
+public record ProgramarAccionSeguimientoDto
+{
+    public int?      IdTipoAccion  { get; init; }
+    public DateTime? Fecha         { get; init; }
+    public long?     IdResponsable { get; init; }
+    public int?      IdPrioridad   { get; init; }
+    public string?   Detalle       { get; init; }
+    /// <summary>Notificación anticipada: 5, 10, 15, 20, 30 o 60 minutos antes (null = 15).</summary>
+    public int?      MinutosAntesNotificar { get; init; }
+}
+
+/// <summary>IdSeguimiento negativo (= -id de la acción), igual que en proximasAcciones[] del detalle.</summary>
+public record ResultadoProgramarAccionSeguimientoDto(long IdSeguimiento);
+
+/// <summary>
 /// Acción actual. Origen: programada (registrada en un seguimiento o reprogramación) |
 /// calculada (plazo por defecto del SLA, sin tipo ni prioridad).
 /// </summary>

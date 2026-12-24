@@ -66,6 +66,13 @@ proc: BEGIN
            p.version                                                    AS version_propuesta,
            os.id_tipo_servicio, ts.String1                              AS tipo_servicio,
            r.numero                                                     AS numero_requerimiento,
+           -- #4519 (24/12/2026): OC del cliente vigente de la propuesta (cualquier versión; sin anuladas ni reemplazadas)
+           (SELECT GROUP_CONCAT(DISTINCT oc.numero_oc ORDER BY oc.numero_oc SEPARATOR ', ')
+            FROM oc_propuesta op
+            JOIN propuesta_comercial px ON px.id_propuesta = op.id_propuesta AND px.numero_base = p.numero_base
+            JOIN orden_compra oc        ON oc.id_oc = op.id_oc AND oc.eliminado_en IS NULL AND oc.estado <> 'anulada'
+                                       AND oc.reemplazada_por IS NULL
+            WHERE op.eliminado_en IS NULL)                              AS numero_oc,
            r.id_area, ar.String1                                        AS area,
            os.fecha_programada_desde, os.fecha_programada_hasta,
            (SELECT COUNT(*) FROM os_equipo oe WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL)   AS n_equipos,

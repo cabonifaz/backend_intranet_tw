@@ -12,7 +12,10 @@
 --     (de todas las versiones de la propuesta), del más reciente al más antiguo
 --   4 próximas acciones programadas (pendiente, vencida, realizada, reprogramada o cancelada). origen = manual | automatica:
 --     las llamadas automáticas semanales (observación 4515, seguimiento_accion_automatica) vienen con id_seguimiento negativo
---     (= -id_accion_auto) y su semana
+--     (= -id_accion_auto) y su semana; las de "Programar acción" (#4515 extra, migración 167) también vienen con id negativo,
+--     origen manual y semana NULL
+--   La cabecera (2) trae en proxima_accion* la primera pendiente de esas acciones cuando no hay próxima acción del
+--     seguimiento (lo arma SP_CalcularSeguimientoComercial)
 --   5 contactos del cliente (primero el de la propuesta)
 --   6 documentos: PDF de cada versión, órdenes de compra y adjuntos de los seguimientos (HU-19)
 DROP PROCEDURE IF EXISTS SP_ObtenerDetalleSeguimiento;
@@ -310,14 +313,15 @@ BEGIN
                                  OR (s3.fecha_interaccion = s.fecha_interaccion AND s3.id_seguimiento > s.id_seguimiento)))
 
         UNION ALL
-        -- Llamadas automáticas semanales (observación 4515)
+        -- Llamadas automáticas semanales (observación 4515) y acciones de "Programar acción" (origen manual, migración 167)
         SELECT
             -a.id_accion_auto,
             a.fecha_accion,
             ta.String2,
-            IFNULL(ta.String1, 'Llamada de seguimiento'),
-            CONCAT('Llamada automática de la semana ', a.semana, ' (del ', DATE_FORMAT(a.inicio_semana, '%d/%m'),
-                   ' al ', DATE_FORMAT(a.fecha_accion, '%d/%m'), ')'),
+            IFNULL(ta.String1, IF(a.origen = 'manual', 'Seguimiento', 'Llamada de seguimiento')),
+            IF(a.origen = 'manual', a.detalle,
+               CONCAT('Llamada automática de la semana ', a.semana, ' (del ', DATE_FORMAT(a.inicio_semana, '%d/%m'),
+                      ' al ', DATE_FORMAT(a.fecha_accion, '%d/%m'), ')')),
             a.id_prioridad,
             pr.String1,
             pr.String3,
@@ -326,13 +330,14 @@ BEGIN
             CASE
                 WHEN a.estado = 'pendiente' AND EXISTS (SELECT 1 FROM seguimiento_comercial sr
                                                         WHERE sr.id_propuesta = a.id_propuesta AND sr.eliminado_en IS NULL
-                                                          AND sr.fecha_interaccion BETWEEN a.inicio_semana AND a.fecha_accion)
+                                                          AND sr.fecha_interaccion BETWEEN a.inicio_semana
+                                                              AND IF(a.origen = 'manual', a.fecha_accion + INTERVAL 1 DAY, a.fecha_accion))
                     THEN 'realizada'
                 WHEN a.estado = 'pendiente' AND a.fecha_accion < NOW() THEN 'vencida'
                 ELSE a.estado
             END,
             a.creado_en,
-            'automatica',
+            IF(a.origen = 'manual', 'manual', 'automatica'),
             a.semana
         FROM seguimiento_accion_automatica a
         LEFT JOIN tabla_maestra ta ON ta.Descripcion = 'TIPO_ACCION_SEGUIMIENTO' AND ta.IdEmpresa = 1

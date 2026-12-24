@@ -24,6 +24,8 @@
 --   envío al cliente (propuesta_comercial.primera_accion_*: llamada a los 5 minutos). minutos_antes_notificar
 --   es el aviso anticipado de la acción vigente.
 -- SLA: en_plazo | proximo (dentro de las horas de alerta) | vencido | cumplido | cerrado.
+-- #4515 extra (24/12/2026): si el seguimiento está abierto y no queda próxima acción del seguimiento, la próxima acción
+--   (y su SLA) es la primera pendiente de seguimiento_accion_automatica (automáticas semanales o de "Programar acción").
 DROP PROCEDURE IF EXISTS SP_CalcularSeguimientoComercial;
 
 DELIMITER $$
@@ -216,6 +218,35 @@ BEGIN
                OR (b.estado_propuesta = 'rechazado' AND s.estado = 'cerrado_rechazo')
         ) j
     ) k;
+
+    -- #4515 extra (24/12/2026): seguimiento abierto sin próxima acción del seguimiento → la primera pendiente de
+    -- seguimiento_accion_automatica (llamadas automáticas semanales y acciones de "Programar acción"), con su SLA
+    UPDATE tmp_seg t
+    JOIN (SELECT a.id_propuesta, a.origen, a.semana, a.fecha_accion, a.id_tipo_accion, a.id_prioridad,
+                 a.id_responsable, a.detalle, a.minutos_antes,
+                 ROW_NUMBER() OVER (PARTITION BY a.id_propuesta ORDER BY a.fecha_accion, a.id_accion_auto) AS rn
+          FROM seguimiento_accion_automatica a
+          WHERE a.estado = 'pendiente' AND a.eliminado_en IS NULL) x
+      ON x.id_propuesta = t.id_propuesta AND x.rn = 1
+    LEFT JOIN tabla_maestra ta ON ta.Descripcion = 'TIPO_ACCION_SEGUIMIENTO' AND ta.IdEmpresa = 1 AND ta.Num1 = x.id_tipo_accion
+    SET t.proxima_accion_codigo   = IFNULL(ta.String2, 'SEGUIMIENTO'),
+        t.proxima_accion          = IFNULL(ta.String1, 'Seguimiento'),
+        t.tipo_accion_codigo      = ta.String2,
+        t.tipo_accion_nombre      = ta.String1,
+        t.id_tipo_proxima_accion  = x.id_tipo_accion,
+        t.proxima_accion_detalle  = LEFT(IF(x.origen = 'manual', x.detalle,
+                                            CONCAT('Llamada automática de la semana ', x.semana)), 200),
+        t.vence_accion            = x.fecha_accion,
+        t.id_prioridad_accion     = x.id_prioridad,
+        t.id_responsable_accion   = x.id_responsable,
+        t.minutos_antes_notificar = x.minutos_antes,
+        t.sla_estado              = CASE
+                                        WHEN NOW() > x.fecha_accion THEN 'vencido'
+                                        WHEN TIMESTAMPDIFF(HOUR, NOW(), x.fecha_accion) <= v_alerta_horas THEN 'proximo'
+                                        ELSE 'en_plazo'
+                                    END
+    WHERE t.proxima_accion_codigo IS NULL
+      AND t.estado_seguimiento IN ('en_seguimiento', 'sin_respuesta', 'requiere_ajuste');
 
     DROP TEMPORARY TABLE IF EXISTS tmp_seg_base;
 

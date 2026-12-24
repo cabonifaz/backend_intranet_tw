@@ -29,6 +29,9 @@ public interface ISeguimientoComercialRepositorio
 
     Task<RespuestaDto<long>> ReprogramarAccionAsync(long idPropuesta, ReprogramarAccionDto dto, long idUsuario, CancellationToken ct);
 
+    /// <summary>#4515 extra — "Programar acción" (SP_ProgramarAccionSeguimiento). Datos = id negativo de la acción.</summary>
+    Task<RespuestaDto<long>> ProgramarAccionAsync(long idPropuesta, ProgramarAccionSeguimientoDto dto, long idUsuario, CancellationToken ct);
+
     // HU-21
     Task<RespuestaDto<PreparacionCierreSeguimientoDto>> PrepararCierreAsync(long idPropuesta, long idUsuario, CancellationToken ct);
 

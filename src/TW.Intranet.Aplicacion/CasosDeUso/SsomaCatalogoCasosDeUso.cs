@@ -463,7 +463,8 @@ public class OperacionSsomaCasoDeUso(ISsomaRepositorio repositorio, ExpedientesS
 /// solo si salió, el SP registra (así un correo fallido no cambia el estado de la OS).
 /// </summary>
 public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenArchivos almacen, IEnviadorCorreo correo,
-                                        MotorValidacionSsoma motor, INotificadorTiempoReal notificador)
+                                        MotorValidacionSsoma motor, INotificadorTiempoReal notificador,
+                                        ResolverTextoBaseCliente? textosBase = null)
 {
     private const string Remitente = "Total Weight · SSOMA";
 
@@ -532,8 +533,24 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
         var token = p.Docs.Count == 0 ? null : ReglasEnlaceFirma.NuevoToken();
         var url   = token is null ? null : UrlDescarga(urlBase, token);
         var vence = DateTime.UtcNow.AddHours(-5).AddDays(30);
+
+        // #4512 fase C: el texto base predeterminado de ssoma_correo_envio pone el asunto (nombre) y la introducción (texto);
+        // el mensaje escrito en el modal sigue mandando sobre la introducción. Sin texto base: el correo de siempre.
+        TextoBaseResueltoDto? tb = null;
+        if (textosBase is not null)
+            tb = await textosBase.ObtenerAsync(CategoriasTextoBaseCliente.SsomaCorreoEnvio, new Dictionary<string, string?>
+            {
+                ["Cliente"]            = p.RazonSocial,
+                ["Fecha"]              = DateTime.UtcNow.AddHours(-5).ToString("dd/MM/yyyy"),
+                ["Orden"]              = $"{p.Tipo} {p.Numero}".Trim(),
+                ["Documento"]          = $"Documentación SSOMA · {p.Tipo} {p.Numero}".Trim(),
+                ["CantidadDocumentos"] = p.Docs.Count.ToString(),
+                ["VenceEnlace"]        = vence.ToString("dd/MM/yyyy"),
+                ["Usuario"]            = p.Usuario,
+            }, ct);
         var (asunto, html, texto) = ArmarCorreo(p.Tipo, p.Numero, p.RazonSocial, p.Usuario, mensaje, url, vence,
-            p.Docs.Select(x => (x.Tipo, x.Requisito, x.Tecnico, x.NombreArchivo)).ToList(), false);
+            p.Docs.Select(x => (x.Tipo, x.Requisito, x.Tecnico, x.NombreArchivo)).ToList(), false,
+            mensaje is null ? tb : null, tb?.Asunto);
 
         var primero = destinatarios[0];
         var envio = await correo.EnviarAsync(new MensajeCorreoDto(primero.Email!, primero.Nombre, asunto, html, texto,
@@ -596,14 +613,17 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
     private static (string Asunto, string Html, string Texto) ArmarCorreo(string? tipo, string? numero, string? razonSocial, string? usuario, string? mensaje,
                                                                           string? url, DateTime? vence,
                                                                           IReadOnlyList<(string Tipo, string? Requisito, string? Tecnico, string Nombre)> docs,
-                                                                          bool regenerado)
+                                                                          bool regenerado, TextoBaseResueltoDto? introTextoBase = null,
+                                                                          string? asuntoTextoBase = null)
     {
         static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
         var hasta  = vence?.ToString("dd/MM/yyyy") ?? "";
-        var asunto = $"{(regenerado ? "Nuevo link · " : "")}Documentación SSOMA · {tipo} {numero} · Total Weight";
+        var asunto = !string.IsNullOrWhiteSpace(asuntoTextoBase) ? asuntoTextoBase!
+            : $"{(regenerado ? "Nuevo link · " : "")}Documentación SSOMA · {tipo} {numero} · Total Weight";
         var intro  = regenerado
             ? $"Les compartimos un nuevo link para descargar la documentación SSOMA de la orden {numero}. El link anterior ya no funciona."
-            : mensaje ?? $"Les compartimos la documentación SSOMA de la orden {numero} para su revisión y aprobación.";
+            : introTextoBase?.Cuerpo ?? mensaje ?? $"Les compartimos la documentación SSOMA de la orden {numero} para su revisión y aprobación.";
+        var introHtml = introTextoBase is not null && !regenerado ? introTextoBase.CuerpoHtml : $"<p>{H(intro).Replace("\n", "<br>")}</p>";
 
         string ListaHtml(string bloque, string titulo)
         {
@@ -622,7 +642,7 @@ public class FlujoClienteSsomaCasoDeUso(ISsomaRepositorio repositorio, IAlmacenA
             $"<p><a href=\"{H(url)}\" style=\"display:inline-block;padding:10px 18px;background:#0b5394;color:#ffffff;text-decoration:none;border-radius:4px\">" +
             $"Descargar documentación (ZIP)</a></p><p style=\"font-size:12px;color:#666\">El link estará disponible hasta el {H(hasta)}. " +
             $"Si el botón no funciona, copie esta dirección en su navegador:<br>{H(url)}</p>";
-        var html = $"<p>Estimados {H(razonSocial)}:</p><p>{H(intro).Replace("\n", "<br>")}</p>" + enlaceHtml +
+        var html = $"<p>Estimados {H(razonSocial)}:</p>" + introHtml + enlaceHtml +
                    ListaHtml("empresa", "Documentos de la empresa (Total Weight)") +
                    ListaHtml("proyecto", "Documentos del proyecto") + ListaHtml("personal", "Documentos del personal") +
                    $"<p>Quedamos atentos a su conformidad.</p><p>{H(usuario)}<br>SSOMA · Total Weight</p>";
