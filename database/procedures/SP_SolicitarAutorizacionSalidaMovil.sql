@@ -43,8 +43,11 @@ proc: BEGIN
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
-        ROLLBACK;
+        -- Primero se lee el error real: el ROLLBACK con tablas temporales creadas lanza el aviso 1751 y lo taparía
         GET DIAGNOSTICS CONDITION 1 @err_msg = MESSAGE_TEXT, @err_code = MYSQL_ERRNO;
+        ROLLBACK;
+        DROP TEMPORARY TABLE IF EXISTS tmp_aut_destino;
+        DROP TEMPORARY TABLE IF EXISTS tmp_aprobadores;
         SELECT 3 AS IdTipoMensaje, CONCAT('[MySQL ', @err_code, '] ', @err_msg) AS Mensaje;
     END;
 
