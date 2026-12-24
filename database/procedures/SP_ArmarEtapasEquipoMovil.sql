@@ -56,6 +56,9 @@ BEGIN
     DECLARE v_tk_estado  VARCHAR(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_tk_num     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_tk_corr    VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_tk_ant     TINYINT DEFAULT 0;
+    DECLARE v_an_corr    VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
+    DECLARE v_an_num     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_crit_carga DECIMAL(14,4) DEFAULT NULL;
     DECLARE v_ens_notif  DATETIME DEFAULT NULL;
     DECLARE v_pend_cab   INT DEFAULT 0;
@@ -170,14 +173,19 @@ BEGIN
     SELECT texto INTO v_prim_cab FROM tmp_pend_eq WHERE orden = 4 ORDER BY id LIMIT 1;
 
     -- ── 5. Correlativo y certificado (HU-14) ───────────────────────────────────────────────────
-    SELECT t.estado, t.numero, t.correlativo_asignado INTO v_tk_estado, v_tk_num, v_tk_corr
+    SELECT t.estado, t.numero, t.correlativo_asignado, IFNULL(t.anticipado, 0) INTO v_tk_estado, v_tk_num, v_tk_corr, v_tk_ant
     FROM   ticket_metrologia t
     WHERE  t.id_os = p_id_os AND t.id_equipo = p_id_equipo AND t.estado IN ('solicitado', 'asignado') AND t.eliminado_en IS NULL
     ORDER BY t.id_ticket_met DESC LIMIT 1;
-    IF v_cert IS NULL THEN
+    -- Correlativo ANTICIPADO ya asignado por Metrología a este equipo: se aplica solo al certificado (al generar el informe); no hay que usarlo a mano ni esperar a los ensayos
+    SELECT t.numero, t.correlativo_asignado INTO v_an_num, v_an_corr
+    FROM   ticket_metrologia t
+    WHERE  t.id_os = p_id_os AND t.id_equipo = p_id_equipo AND t.anticipado = 1 AND t.estado = 'asignado' AND t.eliminado_en IS NULL
+    ORDER BY t.id_ticket_met DESC LIMIT 1;
+    IF v_cert IS NULL AND v_an_corr IS NULL THEN
         INSERT INTO tmp_pend_eq (orden, codigo, texto)
         VALUES (5, 'correlativo',
-                CASE WHEN v_ens_final IS NULL THEN 'Se habilita al finalizar los ensayos y la calibración'
+                CASE WHEN v_ens_final IS NULL AND v_tk_ant = 0 THEN 'Se habilita al finalizar los ensayos y la calibración'
                      WHEN v_tk_estado = 'asignado' THEN CONCAT('Falta usar el correlativo asignado (', IFNULL(v_tk_corr, ''), ')')
                      WHEN v_tk_estado = 'solicitado' THEN CONCAT('Esperando el correlativo de Metrología (', v_tk_num, ')')
                      ELSE 'Falta solicitar el correlativo de Metrología' END);
@@ -188,7 +196,7 @@ BEGIN
     SET s2 = IF(v_ev_compl >= v_ev_total, 'conforme', IF(v_ev_compl > 0 OR v_ev_rech > 0, 'en_curso', 'pendiente'));
     SET s3 = IF(v_vars = 0, 'bloqueado', IF(v_ens_final IS NOT NULL, IF(v_ens_motivo IS NULL, 'conforme', IF(v_ens_notif IS NULL, 'no_conforme', 'notificado')), IF(v_n_ensayos > 0, 'en_curso', 'pendiente')));
     SET s4 = IF(v_cab_guard IS NOT NULL AND v_pend_cab = 0, 'conforme', IF(v_cab_guard IS NOT NULL, 'en_curso', 'pendiente'));
-    SET s5 = IF(v_cert IS NOT NULL, 'conforme', IF(v_ens_final IS NULL, 'bloqueado', IF(v_tk_estado IS NOT NULL, 'en_curso', 'pendiente')));
+    SET s5 = IF(v_cert IS NOT NULL OR v_an_corr IS NOT NULL, 'conforme', IF(v_tk_estado = 'solicitado' AND v_tk_ant = 1, 'en_curso', IF(v_ens_final IS NULL, 'bloqueado', IF(v_tk_estado IS NOT NULL, 'en_curso', 'pendiente'))));
 
     INSERT INTO tmp_etapas_mov (orden, codigo, nombre, estado, detalle, disponible) VALUES
         (1, 'variables', 'Variables ambientales', s1, IF(v_vars > 0, v_det_vars, 'Temperatura, humedad y procedencia'), 1),
@@ -206,9 +214,10 @@ BEGIN
             IF(s4 = 'conforme', 'Cabecera completa', IF(s4 = 'en_curso', v_prim_cab, 'Datos · Detalle Serv. · Observación y pruebas')), 1),
         (5, 'correlativo', 'Correlativo y certificado', s5,
             IF(v_cert IS NOT NULL, CONCAT('Certificado ', v_cert),
-               IF(v_ens_final IS NULL, 'Se habilita al finalizar los ensayos',
+               IF(v_an_corr IS NOT NULL, CONCAT('Correlativo ', v_an_corr, ' asignado (anticipado) · se aplica al finalizar'),
+               IF(v_ens_final IS NULL AND IFNULL(v_tk_ant, 0) = 0, 'Se habilita al finalizar los ensayos',
                   IF(v_tk_estado = 'asignado', CONCAT(v_tk_num, ' asignado · listo para usar'),
-                     IF(v_tk_estado = 'solicitado', CONCAT(v_tk_num, ' · esperando a Metrología'), 'Correlativo de Metrología → N° de certificado')))), 1);
+                     IF(v_tk_estado = 'solicitado', CONCAT(v_tk_num, ' · esperando a Metrología'), 'Correlativo de Metrología → N° de certificado'))))), 1);
 
     -- "notificado" (ensayo con lecturas fuera de EMP y el encargado ya avisado) cuenta como resuelto: no bloquea el cierre
     SELECT COUNT(*) INTO p_conformes FROM tmp_etapas_mov WHERE estado IN ('conforme', 'notificado');

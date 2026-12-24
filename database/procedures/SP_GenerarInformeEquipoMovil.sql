@@ -40,6 +40,8 @@ proc: BEGIN
     DECLARE v_n         INT;
     DECLARE v_cod       VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_ahora_utc DATETIME;
+    DECLARE v_an_tk     BIGINT DEFAULT NULL;
+    DECLARE v_an_cod    VARCHAR(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -114,6 +116,20 @@ proc: BEGIN
     UPDATE informe_secuencia SET ultimo = v_n WHERE anio = v_anio;
 
     SET v_ahora_utc = UTC_TIMESTAMP();
+    -- Correlativo ANTICIPADO asignado a este equipo: pasa solo al certificado del informe (el técnico no lo selecciona) y queda USADO
+    SELECT t.id_ticket_met, t.correlativo_asignado INTO v_an_tk, v_an_cod
+    FROM   ticket_metrologia t
+    WHERE  t.id_os = p_id_os AND t.id_equipo = v_id_eq AND t.anticipado = 1 AND t.estado = 'asignado' AND t.eliminado_en IS NULL
+    ORDER BY t.id_ticket_met DESC LIMIT 1 FOR UPDATE;
+    IF v_an_tk IS NOT NULL AND EXISTS (SELECT 1 FROM informe_tecnico x WHERE x.id_informe = v_informe AND x.numero_certificado IS NULL) THEN
+        UPDATE informe_tecnico SET numero_certificado = v_an_cod, modificado_por = p_id_usuario WHERE id_informe = v_informe;
+        UPDATE ticket_metrologia SET estado = 'despachado', usado_en = v_ahora_utc, modificado_por = p_id_usuario WHERE id_ticket_met = v_an_tk;
+        UPDATE correlativo_metrologia SET usado_en = v_ahora_utc, modificado_por = p_id_usuario WHERE codigo = v_an_cod AND eliminado_en IS NULL;
+        INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
+        VALUES ('informe_tecnico', v_informe, 'guardar_certificado', NULL, v_an_cod,
+                LEFT(CONCAT('Correlativo anticipado ', v_an_cod, ' aplicado solo al certificado del equipo de ', v_num_os), 900),
+                p_id_usuario, NOW(), JSON_OBJECT('certificado', v_an_cod, 'origen', 'anticipado', 'id_ticket_met', v_an_tk));
+    END IF;
     UPDATE informe_tecnico
     SET    numero_informe = v_cod, numero = v_cod, generado_en = UTC_TIMESTAMP(), generado_por = p_id_usuario, modificado_por = p_id_usuario,
            estado = IF(estado = 'borrador', 'pendiente_revision', estado), fecha_envio_revision = IFNULL(fecha_envio_revision, NOW())
