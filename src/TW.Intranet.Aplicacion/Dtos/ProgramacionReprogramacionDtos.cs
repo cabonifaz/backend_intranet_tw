@@ -13,12 +13,17 @@ public class ReprogramarProgramacionDto
     public List<long>? IdsEquipos         { get; set; }
     public int         IdMotivo           { get; set; }
     public string?     Comentario         { get; set; }
+    /// <summary>
+    /// #4520: nueva cantidad mínima (null = se mantiene). Solo en una programación por cantidad mínima y en la edición directa del
+    /// Jefe; en esas programaciones IdsEquipos se ignora (los equipos los toma el técnico en la app).
+    /// </summary>
+    public int?        EquiposMinimos     { get; set; }
 }
 
 /// <summary>Reprogramación ya validada que recibe el repositorio.</summary>
 public record NuevaReprogramacion(
     long IdProgramacion, DateTime? Fecha, TimeSpan? HoraInicio, TimeSpan? HoraFin, long? IdTecnicoPrincipal,
-    IReadOnlyList<long>? IdsApoyo, IReadOnlyList<long>? IdsEquipos, int IdMotivo, string? Comentario);
+    IReadOnlyList<long>? IdsApoyo, IReadOnlyList<long>? IdsEquipos, int IdMotivo, string? Comentario, int? EquiposMinimos = null);
 
 public record ReprogramacionResultadoDto(
     string  Modo,                     // directa | solicitud

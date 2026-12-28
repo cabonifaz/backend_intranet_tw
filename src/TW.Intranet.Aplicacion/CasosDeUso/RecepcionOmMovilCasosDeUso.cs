@@ -229,7 +229,8 @@ public class BuscarQrRecepcionOmMovilCasoDeUso(IRecepcionOmMovilRepositorio repo
 /// Genera la constancia de recepción (PDF), la guarda en el almacén y deja su ruta en la recepción. Si se pide y CONSTANCIA_ENVIO_CORREO = 1 la envía al contacto del cliente
 /// (best-effort: nunca revierte la recepción). Lo usan «Registrar recepción» y la descarga cuando el archivo ya no está.
 /// </summary>
-public class EmitirConstanciaRecepcionOmMovilCasoDeUso(IRecepcionOmMovilRepositorio repositorio, IGeneradorConstanciaRecepcionOmPdf pdf, IAlmacenArchivos almacen, NotificadorCorreo correo)
+public class EmitirConstanciaRecepcionOmMovilCasoDeUso(IRecepcionOmMovilRepositorio repositorio, IGeneradorConstanciaRecepcionOmPdf pdf, IAlmacenArchivos almacen, NotificadorCorreo correo,
+                                                       ResolverTextoBaseCliente? textosBase = null)
 {
     public async Task<(byte[]? Bytes, bool CorreoEnviado)> EjecutarAsync(long idUsuario, long idRecepcion, ConstanciaRecepcionOmDto? datos, bool enviarCorreo, CancellationToken ct)
     {
@@ -253,10 +254,22 @@ public class EmitirConstanciaRecepcionOmMovilCasoDeUso(IRecepcionOmMovilReposito
                 try
                 {
                     var nombre = c.ContactoNombre ?? "cliente";
+                    // #4512 Fase D: el texto base `recepcion_om_correo` pone el asunto (nombre) y el cuerpo (texto); sin él, el correo de siempre
+                    var tb = textosBase is null ? null : await textosBase.ObtenerAsync(CategoriasTextoBaseCliente.RecepcionOmCorreo, new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Cliente"]   = c.Cliente,
+                        ["RUC"]       = "",
+                        ["Fecha"]     = c.RecibidoEn ?? DateTime.UtcNow.AddHours(-5).ToString("dd/MM/yyyy"),
+                        ["Contacto"]  = c.ContactoNombre,
+                        ["Orden"]     = c.NumeroOm,
+                        ["Guia"]      = c.Guia ?? "",
+                        ["Propuesta"] = "",
+                    }, ct);
                     var texto = $"Estimado(a) {nombre}:\n\nAdjuntamos la constancia de recepción de instrumentos de la orden {c.NumeroOm} (guía {c.Guia}).\n\nTotal Weight";
                     var html = $"<p>Estimado(a) {System.Net.WebUtility.HtmlEncode(nombre)}:</p><p>Adjuntamos la constancia de recepción de instrumentos de la orden <b>{System.Net.WebUtility.HtmlEncode(c.NumeroOm)}</b> (guía {System.Net.WebUtility.HtmlEncode(c.Guia ?? "—")}).</p><p>Total Weight</p>";
                     var envio = await correo.EnviarAsync("constancia_recepcion_om",
-                        new MensajeCorreoDto(c.ContactoCorreo.Trim(), c.ContactoNombre, $"Constancia de recepción {c.NumeroOm}", html, texto,
+                        new MensajeCorreoDto(c.ContactoCorreo.Trim(), c.ContactoNombre,
+                            !string.IsNullOrWhiteSpace(tb?.Asunto) ? tb!.Asunto : $"Constancia de recepción {c.NumeroOm}", tb?.CuerpoHtml ?? html, tb?.Cuerpo ?? texto,
                             Adjuntos: [new AdjuntoCorreoDto($"constancia-recepcion-{c.NumeroOm}.pdf", Convert.ToBase64String(bytes))]),
                         "orden_servicio", null, idUsuario, ct);
                     enviado = envio.Enviado;

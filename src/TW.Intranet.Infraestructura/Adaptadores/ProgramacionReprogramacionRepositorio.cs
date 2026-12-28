@@ -114,6 +114,7 @@ public class ProgramacionReprogramacionRepositorio(CadenaConexionBd conexion) : 
                 p.AddWithValue("p_ids_equipos",     n.IdsEquipos is null ? DBNull.Value : JsonSerializer.Serialize(n.IdsEquipos));
                 p.AddWithValue("p_id_motivo",       n.IdMotivo);
                 p.AddWithValue("p_comentario",      Valor(n.Comentario));
+                p.AddWithValue("p_equipos_minimos", (object?)n.EquiposMinimos ?? DBNull.Value);
             },
             async (r, mensaje) =>
             {

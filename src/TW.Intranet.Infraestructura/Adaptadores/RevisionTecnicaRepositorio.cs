@@ -113,6 +113,35 @@ public class RevisionTecnicaRepositorio(CadenaConexionBd conexion) : Repositorio
                 return new RespuestaDto<InformeGuardadoDto>(2, mensaje, fila);
             }, ct);
 
+    public Task<RespuestaDto<VersionesInformeConFotoDto>> ObtenerVersionesAsync(long idInforme, int? version, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_ObtenerVersionesInformeTecnico",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_informe", idInforme);
+                p.AddWithValue("p_version",    version is null ? DBNull.Value : version.Value);
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var resumen = await LeerUnaAsync<VersionesInformeDto>(r, ct);
+                if (resumen is null) return new RespuestaDto<VersionesInformeConFotoDto>(1, "El informe no existe o no está en tu alcance.");
+                VersionInformeDto? foto = null;
+                if (version is not null && await r.NextResultAsync(ct) && await r.ReadAsync(ct))
+                {
+                    var ord   = r.GetOrdinal("datos_json");
+                    var texto = r.IsDBNull(ord) ? null : r.GetString(ord);
+                    System.Text.Json.JsonElement? datos = null;
+                    if (!string.IsNullOrWhiteSpace(texto))
+                    {
+                        using var doc = JsonDocument.Parse(texto);
+                        datos = doc.RootElement.Clone();
+                    }
+                    foto = new VersionInformeDto(Convert.ToInt32(r["version"]), Convert.ToInt32(r["es_version_actual"]) == 1, datos);
+                }
+                return new RespuestaDto<VersionesInformeConFotoDto>(2, mensaje, new VersionesInformeConFotoDto(resumen, foto));
+            }, ct);
+
     public Task<RespuestaDto<PrecotizacionGuardadaDto>> GuardarPrecotizacionAsync(long idInforme, GuardarPrecotizacionInformeDto d, long idUsuario, CancellationToken ct)
         => EjecutarAsync("SP_GuardarPrecotizacionInforme",
             p =>

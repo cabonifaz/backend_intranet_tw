@@ -10,9 +10,9 @@ namespace TW.Intranet.API.Controllers;
 /// <summary>
 /// Servicio Técnico › Revisión de Informes (Sprint 5, HU-56 a HU-59). El Supervisor / Jefe de Servicio Técnico revisa los
 /// informes que generan sus técnicos desde la app móvil y los marca como revisados.
-/// Cambio del 23/11/2026: el informe del técnico es INMUTABLE. Ya no se edita ni se precotiza aquí: el supervisor genera un
-/// Informe Complementario (InformeComplementarioController) donde agrega fotos, observaciones, recomendaciones y la precotización.
-/// Permisos: rt_bandeja (ver), rt_editar (complementario), rt_revisar (cerrar).
+/// Cambio del 23/11/2026: la precotización y las fotos nuevas van en el Informe Complementario (InformeComplementarioController).
+/// #4522 (18/12/2026): el supervisor vuelve a poder editar el informe original (PUT {idInforme}), con versión 1 del técnico y versión 2 suya.
+/// Permisos: rt_bandeja (ver), rt_editar (editar el original y el complementario), rt_revisar (cerrar).
 /// Cada SP vuelve a validar el permiso, el alcance (informes de los técnicos de su área) y el estado.
 /// </summary>
 [ApiController]
@@ -22,6 +22,8 @@ public class RevisionTecnicaController(
     ObtenerBandejaInformesCasoDeUso       bandeja,
     ExportarBandejaInformesCasoDeUso      exportar,
     ObtenerDetalleInformeCasoDeUso        detalle,
+    GuardarInformeTecnicoCasoDeUso        guardar,
+    ObtenerVersionesInformeCasoDeUso      versiones,
     PrepararRevisionInformeCasoDeUso      prepararRevision,
     RegistrarRevisionInformeCasoDeUso     registrarRevision,
     ObtenerHistorialInformeCasoDeUso      historial,
@@ -83,13 +85,24 @@ public class RevisionTecnicaController(
         return File(r.Datos.Contenido, r.Datos.TipoContenido, r.Datos.NombreArchivo);
     }
 
-    /// <summary>Bloqueado (23/11/2026): el informe del técnico es inmutable. Responde 403; los cambios van en el Informe Complementario
-    /// (POST {idInforme}/complementario y PUT complementarios/{id}).</summary>
+    /// <summary>
+    /// #4522 (observación del cliente 18/12/2026, revierte en parte la regla del 23/11): el Supervisor / Jefe de Servicio Técnico (rt_editar) edita
+    /// el informe original. Body = GuardarInformeTecnicoDto (cada sección opcional: null no cambia; una lista enviada es la lista completa).
+    /// La primera edición con cambios guarda la versión 1 (lo que dejó el técnico, inmutable) y todas crean o sobrescriben la versión 2.
+    /// Solo en pendiente_revision, en_revision u observado. El informe complementario sigue igual y parte de la versión vigente.
+    /// </summary>
     [RequierePermiso("rt_editar")]
+    [RequestSizeLimit(512 * 1024)]
     [HttpPut("{idInforme:long}")]
-    public IActionResult Guardar(long idInforme)
-        => StatusCode(StatusCodes.Status403Forbidden,
-                      new RespuestaDto<object>(1, "El informe del técnico es inmutable: genera un informe complementario para registrar tus cambios."));
+    public async Task<IActionResult> Guardar(long idInforme, [FromBody] GuardarInformeTecnicoDto? datos, CancellationToken ct = default)
+        => Responder(await guardar.EjecutarAsync(idInforme, datos, IdUsuarioActual, ct));
+
+    /// <summary>#4522 Versiones del informe original: resumen (versionActual, tieneV1, tieneV2, editadoPor…, puedeEditarOriginal) y, con
+    /// ?version=1 (técnico) o ?version=2 (supervisor), la foto de esa versión en version.datos.</summary>
+    [RequierePermiso("rt_bandeja", "precot_ver")]
+    [HttpGet("{idInforme:long}/versiones")]
+    public async Task<IActionResult> Versiones(long idInforme, [FromQuery] int? version, CancellationToken ct = default)
+        => Responder(await versiones.EjecutarAsync(idInforme, version, IdUsuarioActual, ct));
 
     /// <summary>Bloqueado (23/11/2026): la precotización se registra en el Informe Complementario (PUT complementarios/{id}). Responde 403.</summary>
     [RequierePermiso("rt_editar")]

@@ -29,7 +29,11 @@
 --   · #4519 (observación del cliente 18/12/2026): una OS con venta de suministros (clase Equipo, Instrumento o Pesa, en sus
 --     conceptos o en los ítems de su propuesta) exige p_coordinacion_st = 1: el asistente confirmó con Servicio Técnico la
 --     disponibilidad de los suministros. Queda en programacion.coordinacion_st_confirmada_en / _por (migración 165).
--- Resultados: 1 mensaje, 2 programación creada, 3 advertencias (texto).
+--   · #4520 (observación del cliente 18/12/2026, migración 169): p_equipos_minimos > 0 = programación por CANTIDAD MÍNIMA. No se
+--     eligen equipos (p_ids_equipos se ignora): se valida 1 <= mínimo <= equipos disponibles (FN_EquipoPendienteProgramar) y se
+--     guarda en programacion.equipos_minimos; programacion_equipo queda vacía y la llena la app cuando el técnico toma un equipo.
+--     NULL o 0 = flujo anterior por equipos elegidos.
+-- Resultados: 1 mensaje, 2 programación creada (con equipos_minimos), 3 advertencias (texto).
 DROP PROCEDURE IF EXISTS SP_CrearProgramacion;
 
 DELIMITER $$
@@ -44,7 +48,8 @@ CREATE PROCEDURE SP_CrearProgramacion(
     IN p_ids_apoyo            JSON,
     IN p_ids_equipos          JSON,
     IN p_observaciones        VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_coordinacion_st      TINYINT
+    IN p_coordinacion_st      TINYINT,
+    IN p_equipos_minimos      INT
 )
 proc: BEGIN
     DECLARE v_numero     VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -67,6 +72,8 @@ proc: BEGIN
     DECLARE v_parcial    TINYINT      DEFAULT 0;
     DECLARE v_otras      INT          DEFAULT 0;
     DECLARE v_venta      TINYINT      DEFAULT 0;
+    DECLARE v_minimo     INT          DEFAULT NULL;
+    DECLARE v_disp       INT          DEFAULT 0;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -115,10 +122,20 @@ proc: BEGIN
     END IF;
 
     SET v_obs = NULLIF(TRIM(IFNULL(p_observaciones, '')), '');
+    SET v_minimo = IF(IFNULL(p_equipos_minimos, 0) > 0, p_equipos_minimos, NULL);
+    IF IFNULL(p_equipos_minimos, 0) < 0 THEN
+        SELECT 1 AS IdTipoMensaje, 'La cantidad mínima de equipos no puede ser negativa.' AS Mensaje;
+        LEAVE proc;
+    END IF;
 
     -- Programación parcial (reunión con el cliente 14/12/2026), detrás del parámetro PROGRAMACION_PARCIAL (1 = activa)
     CALL SP_LeerParametroProgramacion('PROGRAMACION_PARCIAL', 0, v_param);
     SET v_parcial = IF(v_param = 1, 1, 0);
+    -- #4520: la cantidad mínima es una forma de programación parcial (la app elige los equipos): requiere el parámetro en 1
+    IF v_minimo IS NOT NULL AND v_parcial = 0 THEN
+        SELECT 1 AS IdTipoMensaje, 'La programación por cantidad mínima de equipos requiere la programación parcial activa (PROGRAMACION_PARCIAL).' AS Mensaje;
+        LEAVE proc;
+    END IF;
 
     -- ── Técnicos y equipos recibidos (sin repetidos) ─────────────────────
     DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
@@ -146,7 +163,7 @@ proc: BEGIN
         FROM JSON_TABLE(p_ids_apoyo, '$[*]' COLUMNS (id BIGINT PATH '$')) jt
         WHERE jt.id IS NOT NULL AND jt.id > 0;
     END IF;
-    IF p_ids_equipos IS NOT NULL THEN
+    IF p_ids_equipos IS NOT NULL AND v_minimo IS NULL THEN
         INSERT IGNORE INTO tmp_prg_eq (id_equipo)
         SELECT jt.id
         FROM JSON_TABLE(p_ids_equipos, '$[*]' COLUMNS (id BIGINT PATH '$')) jt
@@ -345,15 +362,13 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Un equipo solo puede estar en una programación activa de la OS (programación parcial)
+    -- Un equipo solo puede estar en una programación activa de la OS (programación parcial) y no puede estar ya ejecutado
     SET v_texto = NULL;
-    SELECT CONCAT('El equipo ', IFNULL(ec.codigo_tw, q.id_equipo), ' ya está en la programación ', pr.codigo, '.')
+    SELECT CONCAT('El equipo ', IFNULL(ec.codigo_tw, q.id_equipo), ' ya está atendido o en otra programación activa de la orden.')
     INTO   v_texto
     FROM   tmp_prg_eq q
-    JOIN   programacion_equipo pe ON pe.id_equipo = q.id_equipo AND pe.eliminado_en IS NULL
-    JOIN   programacion pr        ON pr.id_programacion = pe.id_programacion AND pr.id_os = p_id_os
-                                 AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
     LEFT JOIN equipo_cliente ec   ON ec.id_equipo = q.id_equipo
+    WHERE  FN_EquipoPendienteProgramar(p_id_os, q.id_equipo) = 0
     LIMIT 1;
     IF v_texto IS NOT NULL THEN
         ROLLBACK;
@@ -365,19 +380,41 @@ proc: BEGIN
         LEAVE proc;
     END IF;
 
-    -- Sin equipos elegidos = todos los pendientes por programar (los que no están en otra programación activa)
+    -- #4520: por cantidad mínima no se eligen equipos; el mínimo no puede superar los equipos disponibles
+    IF v_minimo IS NOT NULL THEN
+        SELECT COUNT(*) INTO v_disp FROM os_equipo oe
+        WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL AND FN_EquipoPendienteProgramar(p_id_os, oe.id_equipo) = 1;
+        IF v_n_eq_os = 0 OR v_disp = 0 THEN
+            ROLLBACK;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+            CALL SP_LimpiarSsomaProgramacion();
+            SELECT 1 AS IdTipoMensaje,
+                   IF(v_n_eq_os = 0, 'La orden no tiene equipos: prográmala sin cantidad mínima.',
+                      'Todos los equipos de la orden ya están atendidos o tomados en otra visita.') AS Mensaje;
+            LEAVE proc;
+        END IF;
+        IF v_minimo > v_disp THEN
+            ROLLBACK;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
+            DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
+            DROP TEMPORARY TABLE IF EXISTS tmp_ssoma_in;
+            CALL SP_LimpiarSsomaProgramacion();
+            SELECT 1 AS IdTipoMensaje, CONCAT('La cantidad mínima no puede ser mayor que los equipos disponibles (', v_disp, ').') AS Mensaje;
+            LEAVE proc;
+        END IF;
+    END IF;
+
+    -- Sin equipos elegidos (y sin mínimo) = todos los pendientes por programar (FN_EquipoPendienteProgramar)
     SELECT COUNT(*) INTO v_n FROM tmp_prg_eq;
-    IF v_n = 0 THEN
+    IF v_n = 0 AND v_minimo IS NULL THEN
         INSERT IGNORE INTO tmp_prg_eq (id_equipo)
         SELECT oe.id_equipo FROM os_equipo oe
-        WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
-          AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
-                          JOIN programacion pr ON pr.id_programacion = pe.id_programacion AND pr.id_os = p_id_os
-                                              AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
-                          WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL);
+        WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL AND FN_EquipoPendienteProgramar(p_id_os, oe.id_equipo) = 1;
         SELECT COUNT(*) INTO v_n FROM tmp_prg_eq;
     END IF;
-    IF v_n_eq_os > 0 AND v_n = 0 THEN
+    IF v_n_eq_os > 0 AND v_n = 0 AND v_minimo IS NULL THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
         DROP TEMPORARY TABLE IF EXISTS tmp_prg_eq;
@@ -449,10 +486,10 @@ proc: BEGIN
 
     INSERT INTO programacion (codigo, id_os, estado, fecha_ejecucion, hora_inicio, hora_fin_estimada,
                               id_tecnico_principal, observaciones, creado_por,
-                              coordinacion_st_confirmada_en, coordinacion_st_confirmada_por)
+                              coordinacion_st_confirmada_en, coordinacion_st_confirmada_por, equipos_minimos)
     VALUES (v_codigo, p_id_os, 'pendiente_confirmacion', p_fecha, p_hora_inicio, p_hora_fin,
             p_id_tecnico_principal, v_obs, p_id_usuario,
-            IF(v_venta = 1, NOW(), NULL), IF(v_venta = 1, p_id_usuario, NULL));
+            IF(v_venta = 1, NOW(), NULL), IF(v_venta = 1, p_id_usuario, NULL), v_minimo);
     SET v_id = LAST_INSERT_ID();
 
     INSERT INTO programacion_tecnico (id_programacion, id_usuario, rol, estado_ssoma, creado_por)
@@ -504,7 +541,8 @@ proc: BEGIN
                    TIME_FORMAT(p_hora_inicio, '%H:%i'), ' a ', TIME_FORMAT(p_hora_fin, '%H:%i'), '. Pendiente de confirmación del cliente.'),
             p_id_usuario, NOW(),
             JSON_OBJECT('programacion', v_codigo, 'idProgramacion', v_id, 'idTecnicoPrincipal', p_id_tecnico_principal,
-                        'tecnicos', (SELECT COUNT(*) FROM tmp_prg_tec), 'equipos', (SELECT COUNT(*) FROM tmp_prg_eq)));
+                        'tecnicos', (SELECT COUNT(*) FROM tmp_prg_tec), 'equipos', (SELECT COUNT(*) FROM tmp_prg_eq),
+                        'equiposMinimos', v_minimo));
 
     INSERT INTO notificacion (id_usuario_destino, id_canal, titulo, cuerpo, entidad_tipo, id_entidad, fecha_creacion, creado_por)
     SELECT t.id_usuario, 5, CONCAT('Nueva programación: ', v_numero),
@@ -529,7 +567,8 @@ proc: BEGIN
            'pendiente_confirmacion'              AS estado,
            p_fecha                               AS fecha_ejecucion,
            TIME_FORMAT(p_hora_inicio, '%H:%i')   AS hora_inicio,
-           TIME_FORMAT(p_hora_fin, '%H:%i')      AS hora_fin;
+           TIME_FORMAT(p_hora_fin, '%H:%i')      AS hora_fin,
+           v_minimo                              AS equipos_minimos;
 
     -- 3. Advertencias (no bloquean). Se arman con varias sentencias: MySQL no reabre una temporal en la misma consulta.
     DROP TEMPORARY TABLE IF EXISTS tmp_prg_adv;

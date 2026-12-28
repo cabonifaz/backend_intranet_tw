@@ -9,6 +9,8 @@ public interface IRevisionTecnicaRepositorio
     Task<RespuestaDto<BandejaInformesDto>> ObtenerBandejaAsync(FiltrosBandejaInformesDto filtros, bool exportar, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<DetalleInformeTecnicoDto>> ObtenerDetalleAsync(long idInforme, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<InformeGuardadoDto>> GuardarInformeAsync(long idInforme, GuardarInformeTecnicoDto datos, long idUsuario, CancellationToken ct);
+    /// <summary>#4522 Resumen de versiones del informe original y, con version 1 o 2, la foto JSON de esa versión.</summary>
+    Task<RespuestaDto<VersionesInformeConFotoDto>> ObtenerVersionesAsync(long idInforme, int? version, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<PrecotizacionGuardadaDto>> GuardarPrecotizacionAsync(long idInforme, GuardarPrecotizacionInformeDto datos, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<PreparacionRevisionInformeDto>> PrepararRevisionAsync(long idInforme, long idUsuario, CancellationToken ct);
     Task<RespuestaDto<InformeRevisadoDto>> RegistrarRevisionAsync(long idInforme, string? nota, long idUsuario, CancellationToken ct);

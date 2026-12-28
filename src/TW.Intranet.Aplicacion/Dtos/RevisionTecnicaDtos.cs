@@ -392,7 +392,28 @@ public record DetalleInformeTecnicoDto(
     ResponsableClienteDto?        ResponsableCliente = null,
     DiagnosticoFinalDto?          DiagnosticoFinal   = null,
     string?                       ComentarioPruebas  = null,
-    DetalleServicioInformeDto?    DetalleServicio    = null);
+    DetalleServicioInformeDto?    DetalleServicio    = null,
+    VersionesInformeDto?          Versiones          = null);
+
+/// <summary>
+/// #4522 Versiones del informe original: 1 = la del técnico (inmutable), 2 = la del supervisor (la vigente si existe). Lo que muestra el
+/// detalle (Procedimiento, Ensayos, Observaciones…) es siempre la versión vigente. PuedeEditarOriginal habilita el botón "Editar".
+/// </summary>
+public record VersionesInformeDto(
+    int       VersionActual,
+    bool      TieneV1,
+    bool      TieneV2,
+    long?     EditadoPor,
+    string?   EditadoPorNombre,
+    DateTime? EditadoEn,
+    bool      PuedeEditarOriginal);
+
+/// <summary>#4522 Foto de una versión del informe: Datos = { idInforme, descripcionComplementaria, resultado{…}, procedimiento[], ensayos[],
+/// observaciones[], recomendaciones[] } (cada elemento con id y orden; mismos nombres que el body del PUT).</summary>
+public record VersionInformeDto(int Version, bool EsVersionActual, System.Text.Json.JsonElement? Datos);
+
+/// <summary>Resumen de versiones y, si se pidió, la foto de una versión.</summary>
+public record VersionesInformeConFotoDto(VersionesInformeDto Resumen, VersionInformeDto? Version);
 
 /// <summary>Lo que necesita el PDF del informe del técnico: el detalle y las imágenes (id de evidencia → JPEG/PNG).</summary>
 public record DatosInformeTecnicoPdf(
@@ -482,7 +503,7 @@ public class RecomendacionGuardarDto
     public int?    IndiceObservacion { get; set; }
 }
 
-public record InformeGuardadoDto(long IdInforme, int CambiosRegistrados, string? Estado);
+public record InformeGuardadoDto(long IdInforme, int CambiosRegistrados, string? Estado, int VersionActual = 1);
 
 /// <summary>Paso 4: precotización (obligatoria si el servicio tiene observaciones). Items = lista completa.</summary>
 public class GuardarPrecotizacionInformeDto

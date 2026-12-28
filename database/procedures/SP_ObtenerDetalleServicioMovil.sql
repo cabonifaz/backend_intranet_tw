@@ -53,6 +53,7 @@ proc: BEGIN
     DECLARE v_fecha         DATE;
     DECLARE v_aplica        TINYINT      DEFAULT 0;
     DECLARE v_n_eq_prog     INT          DEFAULT 0;
+    DECLARE v_minimo        TINYINT      DEFAULT 0;
     DECLARE v_bloqueo       VARCHAR(600) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -129,6 +130,8 @@ proc: BEGIN
     SELECT COUNT(*) INTO v_n_eq_prog
     FROM   programacion_equipo pe
     WHERE  pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
+    -- #4520: visita por cantidad mínima: sin equipos tomados no son "todos": son los tomados + los pendientes por programar
+    SET v_minimo = IF(v_visita IS NOT NULL AND EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = v_visita AND pm.equipos_minimos IS NOT NULL), 1, 0);
 
     -- El SSOMA solo aplica mientras la orden sigue programada y su fecha es de hoy en adelante (como en la intranet). Fecha de Lima.
     SET v_aplica = IF(v_estado_os IN ('programada', 'reprogramada') AND v_fecha IS NOT NULL
@@ -195,7 +198,8 @@ proc: BEGIN
            (SELECT COUNT(*) FROM os_equipo oe
             WHERE  oe.id_os = os.id_os AND oe.eliminado_en IS NULL
               AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)
-              AND  (v_visita IS NULL OR v_n_eq_prog = 0
+              AND  (v_visita IS NULL OR (v_n_eq_prog = 0 AND v_minimo = 0)
+                    OR (v_minimo = 1 AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1)
                     OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = oe.id_equipo
                                  AND pe.eliminado_en IS NULL)))                           AS objetivos_total,
            os.notas_operativas,
@@ -357,7 +361,8 @@ proc: BEGIN
     JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL
       AND  EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)
-      AND  (v_visita IS NULL OR v_n_eq_prog = 0
+      AND  (v_visita IS NULL OR (v_n_eq_prog = 0 AND v_minimo = 0)
+            OR (v_minimo = 1 AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1)
             OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = oe.id_equipo
                          AND pe.eliminado_en IS NULL))
     ORDER BY ec.codigo_tw, ec.id_equipo;

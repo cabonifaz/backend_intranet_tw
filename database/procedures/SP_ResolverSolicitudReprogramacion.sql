@@ -239,7 +239,7 @@ proc: BEGIN
     SELECT TRIM(CONCAT(nombre, ' ', apellido)) INTO v_nom_tec_act FROM usuario WHERE id_usuario = v_tec_act;
     SELECT COUNT(*) INTO v_n_eq_act FROM programacion_equipo WHERE id_programacion = v_id_prog AND eliminado_en IS NULL;
 
-    CALL SP_AplicarCambiosProgramacion(p_id_usuario, v_id_prog, v_p_fecha, v_p_ini, v_p_fin, v_p_tec, v_p_apoyo, v_p_equipos, 1,
+    CALL SP_AplicarCambiosProgramacion(p_id_usuario, v_id_prog, v_p_fecha, v_p_ini, v_p_fin, v_p_tec, v_p_apoyo, v_p_equipos, NULL, 1,
                                        v_error, v_c_horario, v_c_tecnicos, v_c_equipos);
     IF v_error IS NOT NULL THEN
         ROLLBACK;

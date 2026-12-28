@@ -14,7 +14,13 @@
 --   p_cambiar_descripcion = 1 → guarda p_descripcion (descripción complementaria, hasta 1000 caracteres)
 -- La primera edición pasa el informe a 'en_revision' ("Inició la revisión del informe").
 -- Cada cambio queda en auditoria_evento (entidad 'informe_tecnico', metadata.categoria = 'edicion', metadata.cambios).
--- Resultados: 1 mensaje, 2 resumen (cambios registrados y estado).
+-- #4522 (observación del cliente 18/12/2026, revierte en parte la regla del 23/11): el Supervisor / Jefe de ST vuelve a editar el ORIGINAL,
+--   con versiones (migración 170, tabla informe_version, foto JSON con FN_InstantaneaInformeTecnico):
+--   · version 1 = lo que dejó el técnico: se guarda en la PRIMERA edición que cambia algo, con la foto tomada ANTES de aplicar los cambios. Inmutable.
+--   · version 2 = la del supervisor: las tablas vivas; cada guardado con cambios actualiza su foto, editado_por y editado_en (no hay v3).
+--   Solo se edita en pendiente_revision, en_revision u observado (no en borrador, revisado ni aprobado). Deja el evento
+--   "<Supervisor> editó el informe (versión 2)" en el historial. El complementario, el PDF y la app leen las tablas vivas = última versión.
+-- Resultados: 1 mensaje, 2 resumen (cambios registrados, estado y version_actual).
 DROP PROCEDURE IF EXISTS SP_GuardarInformeTecnico;
 
 DELIMITER $$
@@ -39,6 +45,8 @@ proc: BEGIN
     DECLARE v_max      INT DEFAULT 0;
     DECLARE v_texto    TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_previo   TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_foto_v1  JSON DEFAULT NULL;
+    DECLARE v_editor   VARCHAR(220) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -208,12 +216,19 @@ proc: BEGIN
     START TRANSACTION;
 
     SELECT estado INTO v_estado FROM informe_tecnico WHERE id_informe = p_id_informe FOR UPDATE;
-    IF v_estado IN ('revisado', 'aprobado') THEN
+    IF v_estado IS NULL OR v_estado NOT IN ('pendiente_revision', 'en_revision', 'observado') THEN
         ROLLBACK;
         DROP TEMPORARY TABLE IF EXISTS tmp_in_paso; DROP TEMPORARY TABLE IF EXISTS tmp_in_ens;
         DROP TEMPORARY TABLE IF EXISTS tmp_in_obs;  DROP TEMPORARY TABLE IF EXISTS tmp_in_rec;
-        SELECT 1 AS IdTipoMensaje, 'El informe ya fue revisado: es inmutable y no se puede editar.' AS Mensaje;
+        SELECT 1 AS IdTipoMensaje,
+               IF(v_estado IN ('revisado', 'aprobado'), 'El informe ya fue revisado: es inmutable y no se puede editar.',
+                  'El informe aún no fue enviado a revisión: el técnico debe generarlo desde la app.') AS Mensaje;
         LEAVE proc;
+    END IF;
+
+    -- #4522: foto de lo que dejó el técnico (versión 1), tomada ANTES de aplicar cambios; solo si aún no existe
+    IF NOT EXISTS (SELECT 1 FROM informe_version WHERE id_informe = p_id_informe AND version = 1) THEN
+        SET v_foto_v1 = FN_InstantaneaInformeTecnico(p_id_informe);
     END IF;
 
     IF v_estado IN ('pendiente_revision', 'observado') THEN
@@ -503,6 +518,26 @@ proc: BEGIN
         END IF;
     END IF;
 
+    -- #4522: versiones (solo si el guardado cambió algo)
+    IF v_cambios > 0 THEN
+        IF v_foto_v1 IS NOT NULL THEN
+            INSERT INTO informe_version (id_informe, version, datos_json, creado_por)
+            SELECT p_id_informe, 1, v_foto_v1, p_id_usuario FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM informe_version WHERE id_informe = p_id_informe AND version = 1);
+        END IF;
+        INSERT INTO informe_version (id_informe, version, datos_json, editado_por, editado_en, creado_por)
+        VALUES (p_id_informe, 2, FN_InstantaneaInformeTecnico(p_id_informe), p_id_usuario, NOW(), p_id_usuario)
+        ON DUPLICATE KEY UPDATE datos_json = VALUES(datos_json), editado_por = VALUES(editado_por), editado_en = VALUES(editado_en),
+                                modificado_por = p_id_usuario;
+
+        SELECT LEFT(TRIM(CONCAT(IFNULL(u.nombre, ''), ' ', IFNULL(u.apellido, ''))), 220) INTO v_editor
+        FROM usuario u WHERE u.id_usuario = p_id_usuario;
+        INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, descripcion, id_usuario, registrado_en, metadata)
+        VALUES ('informe_tecnico', p_id_informe, 'edicion_version',
+                CONCAT(IFNULL(NULLIF(v_editor, ''), 'El supervisor'), ' editó el informe (versión 2)'),
+                p_id_usuario, NOW(), JSON_OBJECT('categoria', 'edicion', 'version', 2, 'cambios', CONCAT(v_cambios, ' cambios')));
+    END IF;
+
     COMMIT;
 
     DROP TEMPORARY TABLE IF EXISTS tmp_in_paso;
@@ -513,7 +548,8 @@ proc: BEGIN
     SELECT 2 AS IdTipoMensaje,
            IF(v_cambios = 0, 'No hubo cambios que guardar.', CONCAT('Cambios guardados (', v_cambios, ').')) AS Mensaje;
     SELECT p_id_informe AS id_informe, v_cambios AS cambios_registrados,
-           (SELECT estado FROM informe_tecnico WHERE id_informe = p_id_informe) AS estado;
+           (SELECT estado FROM informe_tecnico WHERE id_informe = p_id_informe) AS estado,
+           IF(EXISTS (SELECT 1 FROM informe_version WHERE id_informe = p_id_informe AND version = 2), 2, 1) AS version_actual;
 END$$
 
 DELIMITER ;

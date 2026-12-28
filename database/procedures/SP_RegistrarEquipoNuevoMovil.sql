@@ -341,8 +341,10 @@ proc: BEGIN
             SET v_id_oe = LAST_INSERT_ID();
 
             -- Por visitas: el equipo queda en la visita (si la visita eligió equipos)
+            -- #4520: en una visita por cantidad mínima (programacion.equipos_minimos) siempre queda en la visita
             IF v_visita IS NOT NULL
-               AND EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.eliminado_en IS NULL)
+               AND (EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.eliminado_en IS NULL)
+                    OR EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = v_visita AND pm.equipos_minimos IS NOT NULL))
                AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_visita AND pe.id_equipo = v_id_equipo AND pe.eliminado_en IS NULL) THEN
                 INSERT INTO programacion_equipo (id_programacion, id_equipo, creado_por) VALUES (v_visita, v_id_equipo, p_id_usuario);
             END IF;

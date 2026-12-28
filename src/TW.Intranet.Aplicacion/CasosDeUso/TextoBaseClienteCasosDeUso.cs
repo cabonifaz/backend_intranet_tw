@@ -14,6 +14,12 @@ public static class CategoriasTextoBaseCliente
     public const string PropuestaCorreoReenvio = "propuesta_correo_reenvio";
     public const string CertificadoCorreoEnvio = "certificado_correo_envio";
     public const string SsomaCorreoEnvio       = "ssoma_correo_envio";
+    /// <summary>Fase D (app móvil): correo con la constancia de servicio firmada.</summary>
+    public const string ConstanciaCorreoEnvio  = "constancia_correo_envio";
+    /// <summary>Fase D (app móvil): párrafo de apertura del PDF de la constancia de servicio.</summary>
+    public const string ConstanciaPdfCuerpo    = "constancia_pdf_cuerpo";
+    /// <summary>Fase D (app móvil): correo con la constancia de recepción de instrumentos (OM).</summary>
+    public const string RecepcionOmCorreo      = "recepcion_om_correo";
     /// <summary>Recordatorio diario al cliente de documentos SSOMA por vencer (RecordatorioVencimientoClienteSsomaCasoDeUso).</summary>
     public const string SsomaCorreoVencimiento = "ssoma_correo_vencimiento";
 }

@@ -139,6 +139,8 @@ proc: BEGIN
         t.id_preasignacion, t.fecha_tentativa, t.tecnicos_tentativos, t.motivo_devolucion_ssoma,
         -- Programación parcial (14/12/2026): badge "Pendiente parcial" cuando pendiente_parcial = 1
         t.equipos_pendientes_programar, t.n_programaciones, t.pendiente_parcial, v_parcial AS programacion_parcial_habilitada,
+        -- #4520: programación por cantidad mínima ("Mínimo X · Tomados Y · Atendidos Z"; equipos_minimos NULL = por equipos elegidos)
+        t.equipos_minimos, t.equipos_tomados, t.equipos_atendidos,
         t.id_expediente, t.id_cliente, t.razon_social, t.ruc, t.id_sede, t.sede, t.zona,
         t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.numero_oc, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
@@ -179,9 +181,7 @@ proc: BEGIN
             FROM   os_equipo oe
             JOIN   equipo_cliente ec ON ec.id_equipo = oe.id_equipo
             WHERE  oe.id_os = t.id_os AND oe.eliminado_en IS NULL
-              AND  NOT EXISTS (SELECT 1 FROM programacion_equipo pe
-                               JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = t.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
-                               WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)),
+              AND  FN_EquipoPendienteProgramar(t.id_os, oe.id_equipo) = 1),
            NULL)                                                                      AS equipos_por_programar
     FROM tmp_prog_lista t
     LEFT JOIN reprogramacion_os_solicitud rp

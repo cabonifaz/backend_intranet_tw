@@ -175,6 +175,12 @@ public class ItemProgramacionDto
     public int       NumeroProgramaciones    { get; init; }
     public bool      PendienteParcial        { get; init; }
     public bool      ProgramacionParcialHabilitada { get; init; }
+    /// <summary>#4520: cantidad mínima de la programación activa más reciente (null = programación por equipos elegidos).</summary>
+    public int?      EquiposMinimos          { get; init; }
+    /// <summary>#4520: equipos que el técnico tomó en la app en esa programación.</summary>
+    public int       EquiposTomados          { get; init; }
+    /// <summary>#4520: de los tomados, los ya ejecutados.</summary>
+    public int       EquiposAtendidos        { get; init; }
     /// <summary>Código de la programación vigente (PRG-AAAA-NNNN); null si la OS aún no se programó.</summary>
     public long?     IdProgramacion          { get; init; }
     public string?   CodigoProgramacion      { get; init; }

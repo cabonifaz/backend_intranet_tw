@@ -16,6 +16,9 @@
 -- Programación parcial (FN_OsPorVisitas = 1): si el SP de entrada fijó la visita en la variable de sesión @tw_prog_movil, los objetivos son los
 --   equipos de ESA programación (+ los registrados en campo que no están en otra visita); sin ella, los de todas las programaciones activas de
 --   la OS (misma regla que vw_objetivo_visible). Sin visitas: la programación vigente = la última no cancelada, como antes.
+-- #4520 (migración 169): si la visita es por CANTIDAD MÍNIMA (programacion.equipos_minimos), no tiene equipos elegidos: los objetivos son los equipos de la OS
+--   que siguen pendientes por programar (FN_EquipoPendienteProgramar = 1) más los que ESA visita ya tomó (programacion_equipo, llenada por
+--   SP_CambiarEstadoEquipoMovil al iniciar). Un equipo tomado por otra visita abierta o ya ejecutado en otra visita no se ofrece.
 -- Solo lectura.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ArmarObjetivosMovil;
@@ -36,6 +39,7 @@ BEGIN
     DECLARE v_min_def   DECIMAL(18,6);
     DECLARE v_ahora_utc DATETIME;
     DECLARE v_visitas   TINYINT DEFAULT 0;
+    DECLARE v_minimo    TINYINT DEFAULT 0;
 
     CALL SP_EvaluarCampoMovil(p_id_os, p_estado, p_salida_utc, p_llegada_utc, p_habilitado, p_motivo);
     CALL SP_LeerParametroProgramacion('OBJETIVO_MINUTOS_POR_DEFECTO', 60, v_min_def);
@@ -51,6 +55,10 @@ BEGIN
         FROM   programacion pr
         WHERE  pr.id_os = p_id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
         ORDER BY pr.id_programacion DESC LIMIT 1;
+    END IF;
+
+    IF v_visitas = 1 AND v_id_prog IS NOT NULL THEN
+        SET v_minimo = IF(EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = v_id_prog AND pm.equipos_minimos IS NOT NULL), 1, 0);
     END IF;
 
     IF v_id_prog IS NOT NULL THEN
@@ -124,7 +132,9 @@ BEGIN
     LEFT JOIN tabla_maestra tc  ON tc.IdMaestro    = 71                         AND tc.IdEmpresa  = 1 AND tc.String2 = ec.clasificacion
     LEFT JOIN tabla_maestra teo ON teo.Descripcion = 'ESTADO_OPERATIVO_EQUIPO'   AND teo.IdEmpresa = 1 AND teo.String2 = ec.estado_operativo
     WHERE  oe.id_os = p_id_os AND oe.eliminado_en IS NULL
-      AND  (v_n_eq_prog = 0
+      AND  ((v_n_eq_prog = 0 AND v_minimo = 0)
+            -- Visita por cantidad mínima: los equipos que siguen pendientes por programar (los tomados por la visita entran por la regla de abajo)
+            OR (v_minimo = 1 AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1)
             -- Registrado en campo: sin visitas siempre; por visitas, si no quedó en otra visita
             OR (oe.ingresado_en_campo = 1
                 AND (v_visitas = 0 OR v_id_prog IS NULL

@@ -137,7 +137,13 @@ internal static partial class EntradaProgramar
         if (apoyo.Count > MaxApoyo)
             return (null, $"Una programación admite hasta {MaxApoyo} técnicos de apoyo.");
 
-        var equipos = (d.IdsEquipos ?? []).Distinct().ToList();
+        // #4520: con cantidad mínima no se eligen equipos (el técnico los elige en la app)
+        if (d.EquiposMinimos is < 0)
+            return (null, "La cantidad mínima de equipos no puede ser negativa.");
+        if (d.EquiposMinimos > MaxEquipos)
+            return (null, $"La cantidad mínima no puede superar {MaxEquipos} equipos.");
+        var minimo  = d.EquiposMinimos is > 0 ? d.EquiposMinimos : null;
+        var equipos = minimo is null ? (d.IdsEquipos ?? []).Distinct().ToList() : [];
         if (equipos.Any(id => id <= 0))
             return (null, "Los equipos seleccionados no son válidos.");
         if (equipos.Count > MaxEquipos)
@@ -149,7 +155,7 @@ internal static partial class EntradaProgramar
 
         return (new NuevaProgramacion(d.IdOs, d.FechaEjecucion.Value.Date, inicio, fin, d.IdTecnicoPrincipal,
                                       apoyo, equipos, string.IsNullOrEmpty(obs) ? null : obs,
-                                      d.CoordinacionServicioTecnicoConfirmada == true), null);
+                                      d.CoordinacionServicioTecnicoConfirmada == true, minimo), null);
     }
 }
 

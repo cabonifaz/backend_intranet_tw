@@ -66,7 +66,8 @@ public static class EntradaFirmaMovil
 /// se pierde nada: el cierre se reintenta al volver a "Generar constancia" o al firmar. Por OS no cambia el estado de la OS. Con idProgramacion (programación parcial,
 /// conformidad por visita) cierra esa visita: el SP cierra la programación y deriva el estado de la OS de sus programaciones.
 /// </summary>
-public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio, IGeneradorConstanciaPdf pdf, IAlmacenArchivos almacen, NotificadorCorreo correo)
+public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repositorio, IGeneradorConstanciaPdf pdf, IAlmacenArchivos almacen, NotificadorCorreo correo,
+                                          ResolverTextoBaseCliente? textosBase = null)
 {
     public async Task EjecutarAsync(long idUsuario, long idOs, CancellationToken ct, long? idProgramacion = null)
     {
@@ -79,7 +80,11 @@ public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repos
             var c = constancia.Datos.Cabecera;
             if (c.CerradaEn is not null || !c.Firmada || c.GeneradaEn is null || !firmas.Datos.Cabecera.Listo) return;
 
-            var bytes = pdf.Generar(new DatosConstanciaPdf(constancia.Datos, firmas.Datos));
+            // #4512 Fase D: los textos base de la intranet ponen el correo y el párrafo de apertura del PDF; sin texto configurado queda lo de siempre
+            var variables = VariablesConstancia(c);
+            var tbPdf = textosBase is null ? null : await textosBase.ObtenerAsync(CategoriasTextoBaseCliente.ConstanciaPdfCuerpo, variables, ct);
+            var tbCorreo = textosBase is null ? null : await textosBase.ObtenerAsync(CategoriasTextoBaseCliente.ConstanciaCorreoEnvio, variables, ct);
+            var bytes = pdf.Generar(new DatosConstanciaPdf(constancia.Datos, firmas.Datos, tbPdf?.Cuerpo));
             ruta = $"constancias/{idOs}/constancia_{(idProgramacion is > 0 ? $"v{idProgramacion}_" : "")}{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.pdf";
             await almacen.GuardarAsync(ruta, new MemoryStream(bytes), ct);
 
@@ -89,9 +94,9 @@ public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repos
             else
             {
                 destino = c.ContactoCorreo.Trim();
-                var asunto = $"Constancia de servicio {c.NumeroOs}";
-                var texto = $"Estimado(a) {c.ContactoNombre ?? "cliente"}:\n\nAdjuntamos la constancia de servicio {c.NumeroOs} firmada.\n\nTotal Weight";
-                var html = $"<p>Estimado(a) {System.Net.WebUtility.HtmlEncode(c.ContactoNombre ?? "cliente")}:</p><p>Adjuntamos la constancia de servicio <b>{System.Net.WebUtility.HtmlEncode(c.NumeroOs)}</b> firmada.</p><p>Total Weight</p>";
+                var asunto = !string.IsNullOrWhiteSpace(tbCorreo?.Asunto) ? tbCorreo!.Asunto : $"Constancia de servicio {c.NumeroOs}";
+                var texto = tbCorreo?.Cuerpo ?? $"Estimado(a) {c.ContactoNombre ?? "cliente"}:\n\nAdjuntamos la constancia de servicio {c.NumeroOs} firmada.\n\nTotal Weight";
+                var html = tbCorreo?.CuerpoHtml ?? $"<p>Estimado(a) {System.Net.WebUtility.HtmlEncode(c.ContactoNombre ?? "cliente")}:</p><p>Adjuntamos la constancia de servicio <b>{System.Net.WebUtility.HtmlEncode(c.NumeroOs)}</b> firmada.</p><p>Total Weight</p>";
                 var envio = await correo.EnviarAsync("constancia_servicio",
                     new MensajeCorreoDto(destino, c.ContactoNombre, asunto, html, texto, Adjuntos: [new AdjuntoCorreoDto($"constancia-{c.NumeroOs}.pdf", Convert.ToBase64String(bytes))]),
                     "orden_servicio", idOs, idUsuario, ct);
@@ -106,6 +111,17 @@ public class CierreServicioMovilCasoDeUso(IFirmaConstanciaMovilRepositorio repos
             if (ruta is not null) await almacen.EliminarAsync(ruta, CancellationToken.None);
         }
     }
+
+    /// <summary>Variables de los textos base de la constancia: las de la intranet ({Cliente}, {RUC}, {Fecha}, {Contacto}) más {Orden}. {RUC} y {Propuesta} no aplican aquí y salen vacías.</summary>
+    internal static Dictionary<string, string?> VariablesConstancia(CabeceraConstanciaMovilDto c) => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Cliente"]   = c.Cliente,
+        ["RUC"]       = "",
+        ["Fecha"]     = c.Fecha ?? DateTime.UtcNow.AddHours(-5).ToString("dd/MM/yyyy"),
+        ["Contacto"]  = c.ContactoNombre,
+        ["Orden"]     = c.NumeroOs,
+        ["Propuesta"] = "",
+    };
 }
 
 /// <summary>
