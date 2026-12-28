@@ -68,6 +68,10 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     EquiposPendientesProgramar    = TieneCol(r, "equipos_pendientes_programar") ? Entero(r, "equipos_pendientes_programar") : 0,
                     NumeroProgramaciones          = TieneCol(r, "n_programaciones") ? Entero(r, "n_programaciones") : 0,
                     IncluyeVenta                  = TieneCol(r, "incluye_venta") && Booleano(r, "incluye_venta"),
+                    CantidadTotalEquipos          = TieneCol(r, "cantidad_total_equipos") ? Entero(r, "cantidad_total_equipos") : Entero(r, "n_equipos"),
+                    EquiposDisponibles            = TieneCol(r, "equipos_disponibles") ? Entero(r, "equipos_disponibles")
+                                                  : TieneCol(r, "equipos_pendientes_programar") ? Entero(r, "equipos_pendientes_programar") : 0,
+                    EquiposMinimosGuardado        = TieneCol(r, "equipos_minimos_guardado") ? EnteroNulo(r, "equipos_minimos_guardado") : null,
                 };
 
                 await r.NextResultAsync(ct);
@@ -210,6 +214,7 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                 p.AddWithValue("p_ids_equipos",          JsonSerializer.Serialize(n.IdsEquipos));
                 p.AddWithValue("p_observaciones",        Valor(n.Observaciones));
                 p.AddWithValue("p_coordinacion_st",      n.CoordinacionServicioTecnicoConfirmada ? 1 : 0);
+                p.AddWithValue("p_equipos_minimos",      (object?)n.EquiposMinimos ?? DBNull.Value);
             },
             async (r, mensaje) =>
             {
@@ -225,6 +230,7 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                 var fecha          = Fecha(r, "fecha_ejecucion");
                 var horaInicio     = Texto(r, "hora_inicio");
                 var horaFin        = Texto(r, "hora_fin");
+                var minimos        = TieneCol(r, "equipos_minimos") ? EnteroNulo(r, "equipos_minimos") : null;
 
                 await r.NextResultAsync(ct);
                 var advertencias = new List<string>();
@@ -232,7 +238,8 @@ public class ProgramacionRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     advertencias.Add(Texto(r, "advertencia") ?? "");
 
                 return new RespuestaDto<ProgramacionCreadaDto>(2, mensaje,
-                    new ProgramacionCreadaDto(idProgramacion, codigo, idOs, numeroOs, estado, fecha, horaInicio, horaFin, advertencias));
+                    new ProgramacionCreadaDto(idProgramacion, codigo, idOs, numeroOs, estado, fecha, horaInicio, horaFin, advertencias)
+                    { EquiposMinimos = minimos });
             },
             ct);
 

@@ -25,7 +25,10 @@
 --                             fecha tentativa (paso 1). Incluye las que SSOMA devolvió (motivo_devolucion_ssoma).
 --                             Va antes de pendiente_ssoma.
 --   pendiente_programar       OS/OM emitida que todavía no tiene programación y que SSOMA deja programar. También una OS/OM con una reprogramación de
---                             pendientes aprobada desde la app (reprogramacion_pendiente = 1: equipos sin visita en la misma orden)
+--                             pendientes aprobada desde la app (reprogramacion_pendiente = 1: equipos sin visita en la misma orden), y (#4520) una
+--                             OS/OM programada cuyas visitas ya terminaron y aún tiene equipos sin atender (n_visitas_abiertas = 0).
+--   #4520: equipos_pendientes_programar usa FN_EquipoPendienteProgramar; equipos_minimos / equipos_tomados / equipos_atendidos
+--   son de la programación activa más reciente (equipos_minimos NULL = programación por equipos elegidos).
 --   observada_programacion    (flujo 14/12/2026) programada, el cliente observó la fecha (pidió reprogramar) y aún no se corrige
 --   pendiente_conf_cliente    programada internamente, falta la confirmación del cliente
 --   (programación parcial: equipos_pendientes_programar > 0 con n_programaciones > 0 = "Pendiente parcial"; no es un
@@ -137,15 +140,30 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM os_preasignacion pv WHERE pv.id_os = os.id_os AND pv.estado = 'vigente'
                                 AND pv.eliminado_en IS NULL)
             ORDER BY pa.id_preasignacion DESC LIMIT 1)                                     AS motivo_devolucion_ssoma,
-           -- Programación parcial (14/12/2026): equipos de la OS que no están en ninguna programación activa
+           -- Programación parcial (14/12/2026) y #4520: equipos que todavía esperan visita (FN_EquipoPendienteProgramar)
            (SELECT COUNT(*) FROM os_equipo oe
             WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL
-              AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
-                              JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = os.id_os
-                                                  AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
-                              WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)) AS equipos_pendientes_programar,
+              AND FN_EquipoPendienteProgramar(os.id_os, oe.id_equipo) = 1)                AS equipos_pendientes_programar,
            (SELECT COUNT(*) FROM programacion px
             WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL)   AS n_programaciones,
+           -- #4520: visitas activas todavía abiertas (sin cerrar ni finalizadas)
+           (SELECT COUNT(*) FROM programacion px
+            WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+              AND px.cerrada_en IS NULL AND px.estado_campo <> 'finalizada')                AS n_visitas_abiertas,
+           -- #4520: de la programación activa más reciente, el mínimo, los equipos que tomó el técnico y los ya atendidos
+           (SELECT px.equipos_minimos FROM programacion px
+            WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
+            ORDER BY px.id_programacion DESC LIMIT 1)                                       AS equipos_minimos,
+           (SELECT COUNT(*) FROM programacion_equipo pe
+            WHERE pe.eliminado_en IS NULL
+              AND pe.id_programacion = (SELECT MAX(px.id_programacion) FROM programacion px
+                                        WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL)) AS equipos_tomados,
+           (SELECT COUNT(*) FROM programacion_equipo pe
+            JOIN os_equipo ox ON ox.id_os = os.id_os AND ox.id_equipo = pe.id_equipo AND ox.eliminado_en IS NULL
+                             AND ox.estado_ejecucion = 'ejecutado'
+            WHERE pe.eliminado_en IS NULL
+              AND pe.id_programacion = (SELECT MAX(px.id_programacion) FROM programacion px
+                                        WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL)) AS equipos_atendidos,
            -- El cliente observó la fecha (pidió reprogramar) y todavía no se corrigió: la respuesta es posterior al último cambio
            (SELECT IF(COUNT(*) > 0, 1, 0)
             FROM programacion pr
@@ -242,6 +260,9 @@ BEGIN
                     AND EXISTS (SELECT 1 FROM reprogramacion_os_solicitud rp
                                 WHERE rp.id_os = t.id_os AND rp.estado = 'aprobada' AND rp.eliminado_en IS NULL)
                                                                                  THEN 'pendiente_programar'
+               -- #4520: todas sus visitas ya terminaron y quedan equipos sin atender (por cantidad mínima o sin tomar): otra visita
+               WHEN t.equipos_pendientes_programar > 0 AND t.estado IN ('programada', 'reprogramada')
+                    AND t.n_programaciones > 0 AND t.n_visitas_abiertas = 0       THEN 'pendiente_programar'
                -- Flujo 14/12/2026: emitida que no está en SSOMA = falta la pre-asignación de Operaciones (paso 1)
                WHEN t.estado = 'emitida' AND t.estado_ssoma_os IS NULL           THEN 'pendiente_preasignacion'
                WHEN t.ssoma_motivo IS NOT NULL                                   THEN 'pendiente_ssoma'

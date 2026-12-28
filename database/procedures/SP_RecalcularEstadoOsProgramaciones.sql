@@ -48,12 +48,10 @@ proc: BEGIN
 
     CALL SP_LeerParametroProgramacion('PROGRAMACION_PARCIAL', 0, v_param);
     IF v_param = 1 THEN
+        -- #4520: equipos que todavía esperan visita (no ejecutados ni en una programación activa que los tenga)
         SET v_pend = (SELECT COUNT(*) FROM os_equipo oe
                       WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
-                                        JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = p_id_os
-                                                            AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
-                                        WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL));
+                        AND FN_EquipoPendienteProgramar(p_id_os, oe.id_equipo) = 1);
     END IF;
 
     SET v_nuevo = CASE

@@ -65,6 +65,12 @@ public class OrdenParaProgramarDto
     /// confirmar con Servicio Técnico la disponibilidad de los suministros (CrearProgramacionDto.CoordinacionServicioTecnicoConfirmada).
     /// </summary>
     public bool      IncluyeVenta                  { get; init; }
+    /// <summary>#4520: equipos de la OS (sin los eliminados).</summary>
+    public int       CantidadTotalEquipos          { get; init; }
+    /// <summary>#4520: equipos que todavía se pueden programar (no ejecutados ni tomados por otra visita). Tope de la cantidad mínima.</summary>
+    public int       EquiposDisponibles            { get; init; }
+    /// <summary>#4520: cantidad mínima de la programación activa más reciente de la OS, si es por cantidad mínima (null si no).</summary>
+    public int?      EquiposMinimosGuardado        { get; init; }
 }
 
 /// <summary>Equipo de la OS. PendienteProgramar = true: no está en ninguna programación activa (seleccionable); si no,
@@ -189,13 +195,18 @@ public class CrearProgramacionDto
     /// venta (OrdenParaProgramarDto.IncluyeVenta); en las demás se ignora.
     /// </summary>
     public bool?      CoordinacionServicioTecnicoConfirmada { get; set; }
+    /// <summary>
+    /// #4520: cantidad mínima de equipos que el técnico debe atender (1 a OrdenParaProgramarDto.EquiposDisponibles). Con valor, la
+    /// programación no elige equipos (IdsEquipos se ignora) y el técnico los elige en la app. Null o 0 = programación por equipos elegidos.
+    /// </summary>
+    public int?       EquiposMinimos       { get; set; }
 }
 
 /// <summary>Programación ya validada que recibe el repositorio.</summary>
 public record NuevaProgramacion(
     long IdOs, DateTime Fecha, TimeSpan HoraInicio, TimeSpan HoraFin, long IdTecnicoPrincipal,
     IReadOnlyList<long> IdsApoyo, IReadOnlyList<long> IdsEquipos, string? Observaciones,
-    bool CoordinacionServicioTecnicoConfirmada = false);
+    bool CoordinacionServicioTecnicoConfirmada = false, int? EquiposMinimos = null);
 
 public record ProgramacionCreadaDto(
     long    IdProgramacion,
@@ -206,7 +217,11 @@ public record ProgramacionCreadaDto(
     string? FechaEjecucion,
     string? HoraInicio,
     string? HoraFin,
-    IReadOnlyList<string> Advertencias);
+    IReadOnlyList<string> Advertencias)
+{
+    /// <summary>#4520: cantidad mínima guardada (null = programación por equipos elegidos).</summary>
+    public int? EquiposMinimos { get; init; }
+}
 
 // ══════════════════════ #4489 Programación masiva ══════════════════════
 

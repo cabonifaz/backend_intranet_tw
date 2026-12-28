@@ -8,6 +8,14 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 /// <summary>HU-37 Detalle de la Programación y registro de la confirmación con el cliente (Sprint 5).</summary>
 public class ProgramacionDetalleRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(conexion), IProgramacionDetalleRepositorio
 {
+    /// <summary>Columnas opcionales (#4520): un SP anterior no las trae.</summary>
+    private static bool TieneColumna(MySqlDataReader r, string nombre)
+    {
+        for (var i = 0; i < r.FieldCount; i++)
+            if (string.Equals(r.GetName(i), nombre, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     // ══════════════════════ Detalle de la programación ══════════════════════
 
     public Task<RespuestaDto<DetalleProgramacionDto>> ObtenerDetalleAsync(long idProgramacion, long idUsuario, CancellationToken ct)
@@ -55,7 +63,11 @@ public class ProgramacionDetalleRepositorio(CadenaConexionBd conexion) : Reposit
                     TecnicoPrincipal   = Texto(r, "tecnico_principal"),
                     NumeroTecnicos     = Entero(r, "n_tecnicos"),
                     NumeroEquipos      = Entero(r, "n_equipos"),
-                    NumeroConceptos    = Entero(r, "n_conceptos"),
+                    EquiposMinimos     = TieneColumna(r, "equipos_minimos") ? EnteroNulo(r, "equipos_minimos") : null,
+                    EquiposTomados     = TieneColumna(r, "equipos_tomados") ? Entero(r, "equipos_tomados") : Entero(r, "n_equipos"),
+                    EquiposAtendidos   = TieneColumna(r, "equipos_atendidos") ? Entero(r, "equipos_atendidos") : 0,
+                    CantidadTotalEquipos = TieneColumna(r, "cantidad_total_equipos") ? Entero(r, "cantidad_total_equipos") : 0,
+                    NumeroConceptos   = Entero(r, "n_conceptos"),
                     ProximoPaso        = Texto(r, "proximo_paso") ?? "",
                     CreadoEn           = FechaHora(r, "creado_en"),
                     CreadoPor          = Texto(r, "creado_por_nombre"),

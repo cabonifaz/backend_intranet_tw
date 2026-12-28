@@ -120,6 +120,8 @@ proc: BEGIN
         t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.numero_oc, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
         t.id_tipo_servicio, t.tipo_servicio, t.ssoma_motivo, t.id_programacion, t.codigo_programacion,
+        -- Programación parcial y #4520 (cantidad mínima): equipos sin visita y "Mínimo X · Tomados Y · Atendidos Z"
+        t.equipos_pendientes_programar, t.n_programaciones, t.equipos_minimos, t.equipos_tomados, t.equipos_atendidos,
         t.fecha_ejecucion,
         TIME_FORMAT(t.hora_inicio, '%H:%i')                                           AS hora_inicio,
         TIME_FORMAT(t.hora_fin, '%H:%i')                                              AS hora_fin,

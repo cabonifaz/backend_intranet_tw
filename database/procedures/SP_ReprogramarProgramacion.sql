@@ -7,6 +7,8 @@
 --     por programación. Aquí solo se valida la forma; los cruces de horario y la SSOMA se validan al aprobar.
 --   p_fecha, p_hora_inicio, p_hora_fin, p_id_tecnico, p_ids_apoyo (JSON [ids]), p_ids_equipos (JSON [ids]): NULL = se mantiene.
 --   p_id_motivo: obligatorio, del catálogo MOTIVO_REPROGRAMACION (13). p_comentario: hasta 400; obligatorio en la solicitud.
+--   p_equipos_minimos (#4520): NULL = se mantiene. Cambia la cantidad mínima de una programación por cantidad mínima; solo en la
+--     edición directa del Jefe (la solicitud no la guarda). En esas programaciones p_ids_equipos se ignora.
 -- Efecto del cambio sobre el estado: si cambia fecha u hora la programación VUELVE a 'pendiente_confirmacion' y hay que registrar de
 -- nuevo la respuesta del cliente (HU-37); si cambia solo el técnico o los equipos el estado se mantiene.
 -- Reglas de la edición directa: las mismas de SP_CrearProgramacion (fecha desde hoy, horas, técnicos programables, equipos de la OS,
@@ -28,7 +30,8 @@ CREATE PROCEDURE SP_ReprogramarProgramacion(
     IN p_ids_apoyo        JSON,
     IN p_ids_equipos      JSON,
     IN p_id_motivo        INT,
-    IN p_comentario       VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_comentario       VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_equipos_minimos  INT
 )
 proc: BEGIN
     DECLARE v_directa     TINYINT      DEFAULT 0;
@@ -68,6 +71,8 @@ proc: BEGIN
     DECLARE v_id_cliente  BIGINT       DEFAULT NULL;
     DECLARE v_apoyo_json  JSON;
     DECLARE v_equipos_json JSON;
+    DECLARE v_min_act     INT          DEFAULT NULL;
+    DECLARE v_min_n       INT          DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -119,6 +124,12 @@ proc: BEGIN
     IF (p_ids_apoyo IS NOT NULL AND JSON_TYPE(p_ids_apoyo) <> 'ARRAY')
        OR (p_ids_equipos IS NOT NULL AND JSON_TYPE(p_ids_equipos) <> 'ARRAY') THEN
         SELECT 1 AS IdTipoMensaje, 'Los técnicos de apoyo y los equipos deben enviarse como listas de identificadores.' AS Mensaje;
+        LEAVE proc;
+    END IF;
+
+    -- #4520: la cantidad mínima solo la cambia el Jefe en la edición directa (la solicitud no la guarda)
+    IF v_directa = 0 AND IFNULL(p_equipos_minimos, 0) > 0 THEN
+        SELECT 1 AS IdTipoMensaje, 'El cambio de la cantidad mínima de equipos lo hace directamente el Jefe de Operaciones.' AS Mensaje;
         LEAVE proc;
     END IF;
 
@@ -231,7 +242,7 @@ proc: BEGIN
         END IF;
 
         CALL SP_AplicarCambiosProgramacion(p_id_usuario, p_id_programacion, p_fecha, p_hora_inicio, p_hora_fin,
-                                           p_id_tecnico, p_ids_apoyo, p_ids_equipos, 0,
+                                           p_id_tecnico, p_ids_apoyo, p_ids_equipos, NULL, 0,
                                            v_error, v_c_horario, v_c_tecnicos, v_c_equipos);
         IF v_error IS NOT NULL THEN
             ROLLBACK;
@@ -288,6 +299,7 @@ proc: BEGIN
     -- ══════════════ JEFE: edición directa ══════════════
     SELECT TRIM(CONCAT(nombre, ' ', apellido)) INTO v_nom_tec_act FROM usuario WHERE id_usuario = v_tec_act;
     SELECT COUNT(*) INTO v_n_eq_act FROM programacion_equipo WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
+    SELECT equipos_minimos INTO v_min_act FROM programacion WHERE id_programacion = p_id_programacion;
 
     -- Los técnicos bloqueados deben ser exactamente los que quedan: si otra persona cambió la programación en el medio, se reintenta
     DROP TEMPORARY TABLE IF EXISTS tmp_prg_tec;
@@ -309,7 +321,7 @@ proc: BEGIN
     END IF;
 
     CALL SP_AplicarCambiosProgramacion(p_id_usuario, p_id_programacion, p_fecha, p_hora_inicio, p_hora_fin,
-                                       p_id_tecnico, p_ids_apoyo, p_ids_equipos, 1,
+                                       p_id_tecnico, p_ids_apoyo, p_ids_equipos, p_equipos_minimos, 1,
                                        v_error, v_c_horario, v_c_tecnicos, v_c_equipos);
     IF v_error IS NOT NULL THEN
         ROLLBACK;
@@ -322,6 +334,7 @@ proc: BEGIN
     FROM programacion WHERE id_programacion = p_id_programacion;
     SELECT TRIM(CONCAT(nombre, ' ', apellido)) INTO v_nom_tec_n FROM usuario WHERE id_usuario = v_tec_n;
     SELECT COUNT(*) INTO v_n_eq_n FROM programacion_equipo WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
+    SELECT equipos_minimos INTO v_min_n FROM programacion WHERE id_programacion = p_id_programacion;
 
     -- Descripción del cambio: solo lo que cambió
     SET v_desc = 'Edición directa del Jefe:';
@@ -337,7 +350,9 @@ proc: BEGIN
     ELSEIF v_c_tecnicos = 1 THEN
         SET v_desc = CONCAT(v_desc, ' técnicos de apoyo;');
     END IF;
-    IF v_c_equipos = 1 THEN
+    IF v_c_equipos = 1 AND v_min_act IS NOT NULL THEN
+        SET v_desc = CONCAT(v_desc, ' cantidad mínima de equipos ', v_min_act, ' → ', IFNULL(v_min_n, v_min_act), ';');
+    ELSEIF v_c_equipos = 1 THEN
         SET v_desc = CONCAT(v_desc, ' equipos ', v_n_eq_act, ' → ', v_n_eq_n, ';');
     END IF;
     SET v_desc = CONCAT(v_desc, ' Motivo: ', v_motivo, '.', IFNULL(CONCAT(' Comentario: ', v_comentario, IF(RIGHT(v_comentario, 1) IN ('.', '!', '?'), '', '.')), ''),

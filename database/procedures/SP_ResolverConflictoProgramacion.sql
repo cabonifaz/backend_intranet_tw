@@ -154,9 +154,9 @@ proc: BEGIN
     CALL SP_LimpiarConflictosProgramacion();
 
     IF v_opcion = 'reasignar' THEN
-        CALL SP_ReprogramarProgramacion(p_id_usuario, v_id_prog, NULL, NULL, NULL, v_tec_param, v_apoyo, NULL, v_id_motivo, v_coment);
+        CALL SP_ReprogramarProgramacion(p_id_usuario, v_id_prog, NULL, NULL, NULL, v_tec_param, v_apoyo, NULL, v_id_motivo, v_coment, NULL);
     ELSE
-        CALL SP_ReprogramarProgramacion(p_id_usuario, v_id_prog, p_fecha, p_hora_inicio, p_hora_fin, NULL, NULL, NULL, v_id_motivo, v_coment);
+        CALL SP_ReprogramarProgramacion(p_id_usuario, v_id_prog, p_fecha, p_hora_inicio, p_hora_fin, NULL, NULL, NULL, v_id_motivo, v_coment, NULL);
     END IF;
 END$$
 

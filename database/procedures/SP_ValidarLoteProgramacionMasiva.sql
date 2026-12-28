@@ -80,13 +80,11 @@ proc: BEGIN
     SELECT 2 AS IdTipoMensaje, 'Lote válido.' AS Mensaje;
 
     SELECT os.id_os, os.numero, os.tipo, os.estado, os.id_cliente, c.razon_social, os.id_sede, sc.nombre AS sede,
-           -- Programación parcial (14/12/2026): solo los equipos que no están en otra programación activa de la OS
+           -- Programación parcial (14/12/2026) y #4520: solo los equipos que todavía esperan visita (FN_EquipoPendienteProgramar).
+           -- La programación masiva sigue siendo por equipos elegidos (todos los pendientes de cada orden), sin cantidad mínima.
            IFNULL((SELECT JSON_ARRAYAGG(oe.id_equipo) FROM os_equipo oe
                    WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL
-                     AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
-                                     JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = os.id_os
-                                                         AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
-                                     WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)), JSON_ARRAY()) AS ids_equipos
+                     AND FN_EquipoPendienteProgramar(os.id_os, oe.id_equipo) = 1), JSON_ARRAY()) AS ids_equipos
     FROM   tmp_prg_lote l
     JOIN   orden_servicio os ON os.id_os = l.id_os
     LEFT JOIN cliente c       ON c.id_cliente = os.id_cliente

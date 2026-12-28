@@ -88,8 +88,12 @@ internal static class EntradaReprogramacion
             equipos = lista;
         }
 
+        if (d.EquiposMinimos is < 0) return (null, "La cantidad mínima de equipos no puede ser negativa.");
+        if (d.EquiposMinimos > EntradaProgramar.MaxEquipos)
+            return (null, $"La cantidad mínima no puede superar {EntradaProgramar.MaxEquipos} equipos.");
+
         return (new NuevaReprogramacion(idProgramacion, fecha, inicio, fin, d.IdTecnicoPrincipal, apoyo, equipos,
-            d.IdMotivo, string.IsNullOrEmpty(comentario) ? null : comentario), null);
+            d.IdMotivo, string.IsNullOrEmpty(comentario) ? null : comentario, d.EquiposMinimos is > 0 ? d.EquiposMinimos : null), null);
     }
 
     internal static (ResolucionSolicitudNormalizada? Resolucion, string? Error) NormalizarResolucion(long idSolicitud, string decision, ResolverSolicitudDto? d)

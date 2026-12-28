@@ -8,6 +8,8 @@
 --   5 conceptos del servicio (os_concepto).
 -- Programación parcial (14/12/2026, parámetro PROGRAMACION_PARCIAL = 1): una OS emitida o programada con equipos pendientes se
 --   puede programar otra vez; cada equipo indica si ya está en una programación activa (pendiente_programar = 0).
+-- #4520 (programación por cantidad mínima): cantidad_total_equipos, equipos_disponibles (no ejecutados ni tomados por otra visita,
+--   FN_EquipoPendienteProgramar; tope del mínimo) y equipos_minimos_guardado (mínimo de la programación activa más reciente).
 -- #4519 (18/12/2026): incluye_venta = 1 si la OS vende suministros (clase Equipo, Instrumento o Pesa): el front pide confirmar con
 --   Servicio Técnico la disponibilidad antes de programar.
 DROP PROCEDURE IF EXISTS SP_PrepararProgramacion;
@@ -45,13 +47,11 @@ proc: BEGIN
     CALL SP_LeerParametroProgramacion('PROGRAMACION_PARCIAL', 0, v_param);
     SET v_parcial = IF(v_param = 1, 1, 0);
     SELECT COUNT(*) INTO v_n_eq FROM os_equipo WHERE id_os = p_id_os AND eliminado_en IS NULL;
+    -- #4520: pendiente = no ejecutado y sin programación activa que lo tenga (FN_EquipoPendienteProgramar)
     SELECT COUNT(*) INTO v_pend
     FROM os_equipo oe
     WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
-      AND NOT EXISTS (SELECT 1 FROM programacion_equipo pe
-                      JOIN programacion px ON px.id_programacion = pe.id_programacion AND px.id_os = p_id_os
-                                          AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL
-                      WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL);
+      AND FN_EquipoPendienteProgramar(p_id_os, oe.id_equipo) = 1;
 
     -- 1. Header
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
@@ -109,7 +109,11 @@ proc: BEGIN
                    OR EXISTS (SELECT 1 FROM propuesta_item i
                               JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase IN ('equipo', 'instrumento', 'pesa')
                               WHERE i.id_propuesta = os.id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0)),
-              1, 0)                                                     AS incluye_venta
+              1, 0)                                                     AS incluye_venta,
+           -- #4520 programación por cantidad mínima: total, disponibles (tope del mínimo) y mínimo de la programación activa
+           v_n_eq                                                       AS cantidad_total_equipos,
+           v_pend                                                       AS equipos_disponibles,
+           pr.equipos_minimos                                           AS equipos_minimos_guardado
     FROM orden_servicio os
     LEFT JOIN cliente c             ON c.id_cliente = os.id_cliente
     LEFT JOIN sede_cliente sc       ON sc.id_sede = os.id_sede
@@ -129,13 +133,15 @@ proc: BEGIN
            ec.ubicacion_especifica, ec.alcance_maximo,
            IFNULL(oe.orden, oe.id) AS orden,
            px.id_programacion AS id_programacion_equipo, px.codigo AS codigo_programacion_equipo,
-           IF(px.id_programacion IS NULL, 1, 0) AS pendiente_programar
+           FN_EquipoPendienteProgramar(p_id_os, oe.id_equipo) AS pendiente_programar
     FROM os_equipo oe
     JOIN equipo_cliente ec ON ec.id_equipo = oe.id_equipo
     LEFT JOIN programacion px ON px.id_programacion = (SELECT MAX(pe.id_programacion) FROM programacion_equipo pe
                                                        JOIN programacion py ON py.id_programacion = pe.id_programacion
                                                                            AND py.id_os = p_id_os AND py.estado <> 'cancelada'
                                                                            AND py.eliminado_en IS NULL
+                                                                           AND (py.equipos_minimos IS NULL
+                                                                                OR (py.cerrada_en IS NULL AND py.estado_campo <> 'finalizada'))
                                                        WHERE pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)
     WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL
     ORDER BY IFNULL(oe.orden, oe.id);

@@ -40,6 +40,8 @@ proc: BEGIN
     DECLARE v_principal    VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_n_eq_prog    INT          DEFAULT 0;
     DECLARE v_n_eq_os      INT          DEFAULT 0;
+    DECLARE v_minimo       INT          DEFAULT NULL;
+    DECLARE v_n_atend      INT          DEFAULT 0;
     DECLARE v_n_bloq       INT          DEFAULT 0;
     DECLARE v_motivo       VARCHAR(600) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_n_cruces     INT          DEFAULT 0;
@@ -113,6 +115,12 @@ proc: BEGIN
 
     SELECT COUNT(*) INTO v_n_eq_prog FROM programacion_equipo WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
     SELECT COUNT(*) INTO v_n_eq_os   FROM os_equipo           WHERE id_os = v_id_os AND eliminado_en IS NULL;
+    -- #4520: programación por cantidad mínima (equipos tomados por el técnico en la app y, de ellos, los ya ejecutados)
+    SELECT equipos_minimos INTO v_minimo FROM programacion WHERE id_programacion = p_id_programacion;
+    SELECT COUNT(*) INTO v_n_atend
+    FROM programacion_equipo pe
+    JOIN os_equipo oe ON oe.id_os = v_id_os AND oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL AND oe.estado_ejecucion = 'ejecutado'
+    WHERE pe.id_programacion = p_id_programacion AND pe.eliminado_en IS NULL;
 
     IF v_aplica = 1 THEN
         SELECT COUNT(*),
@@ -166,9 +174,12 @@ proc: BEGIN
             IF(v_principal IS NULL, 'No hay técnico principal asignado.',
                CONCAT(v_principal, IF(v_n_tec > 1, CONCAT(' y ', v_n_tec - 1, ' de apoyo'), '')))),
         (2, 'equipos_reservados', 'Equipos reservados',
-            IF(v_n_eq_prog > 0 OR v_n_eq_os = 0, 1, 0), IF(v_n_eq_prog > 0 OR v_n_eq_os = 0, 0, 1),
-            IF(v_n_eq_prog > 0, CONCAT(v_n_eq_prog, IF(v_n_eq_prog = 1, ' equipo', ' equipos'), ' del listado de la OS'),
-               IF(v_n_eq_os = 0, 'La OS no tiene equipos.', 'No hay equipos confirmados para esta programación.'))),
+            IF(v_minimo IS NOT NULL OR v_n_eq_prog > 0 OR v_n_eq_os = 0, 1, 0), IF(v_minimo IS NOT NULL OR v_n_eq_prog > 0 OR v_n_eq_os = 0, 0, 1),
+            IF(v_minimo IS NOT NULL,
+               CONCAT('Mínimo ', v_minimo, ' de ', v_n_eq_os, IF(v_n_eq_os = 1, ' equipo', ' equipos'),
+                      ' (el técnico los elige en campo) · Tomados ', v_n_eq_prog, ' · Atendidos ', v_n_atend),
+               IF(v_n_eq_prog > 0, CONCAT(v_n_eq_prog, IF(v_n_eq_prog = 1, ' equipo', ' equipos'), ' del listado de la OS'),
+                  IF(v_n_eq_os = 0, 'La OS no tiene equipos.', 'No hay equipos confirmados para esta programación.')))),
         (3, 'ssoma_habilitado', 'SSOMA habilitado',
             IF(v_aplica = 1 AND v_n_bloq > 0, 0, 1), IF(v_aplica = 1 AND v_n_bloq > 0, 1, 0),
             IF(v_aplica = 1 AND v_n_bloq > 0, CONCAT(v_motivo, ' — Requiere acción'),
@@ -211,6 +222,11 @@ proc: BEGIN
            v_principal                                                                                    AS tecnico_principal,
            v_n_tec                                                                                        AS n_tecnicos,
            v_n_eq_prog                                                                                    AS n_equipos,
+           -- #4520: cantidad mínima (NULL = por equipos elegidos); con mínimo, n_equipos = equipos tomados por el técnico
+           v_minimo                                                                                       AS equipos_minimos,
+           v_n_eq_prog                                                                                    AS equipos_tomados,
+           v_n_atend                                                                                      AS equipos_atendidos,
+           v_n_eq_os                                                                                      AS cantidad_total_equipos,
            (SELECT COUNT(*) FROM os_concepto oc WHERE oc.id_os = os.id_os AND oc.eliminado_en IS NULL)    AS n_conceptos,
            v_proximo                                                                                      AS proximo_paso,
            pr.creado_en, TRIM(CONCAT(uc.nombre, ' ', uc.apellido))                                        AS creado_por_nombre,

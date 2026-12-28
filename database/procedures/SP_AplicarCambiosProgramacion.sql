@@ -5,6 +5,10 @@
 --   p_aplicar = 0: solo valida la forma (para registrar una solicitud): fecha de hoy en adelante, horas, técnicos programables,
 --                  equipos de la OS y que haya al menos un cambio. No mira cruces ni SSOMA ni escribe nada.
 --   p_aplicar = 1: además valida cruces de horario y SSOMA (las mismas reglas de SP_CrearProgramacion) y escribe.
+--   p_equipos_minimos (#4520): NULL = se mantiene. Solo para una programación por cantidad mínima (equipos_minimos no NULL):
+--     cambia el mínimo (1 a los equipos disponibles para esta visita: pendientes + los que ya tomó). En esas programaciones los
+--     equipos los toma la app: p_ids_equipos se ignora y programacion_equipo NO se toca. Una programación por equipos elegidos
+--     no se convierte a cantidad mínima.
 --   OUT p_error: NULL si todo bien; si no, el mensaje de negocio (nada se escribió).
 --   OUT p_cambio_horario: cambió fecha u hora → la programación vuelve a PENDIENTE DE CONFIRMACIÓN DEL CLIENTE.
 --        Si solo cambia técnico o equipos el estado se mantiene (el cliente no se entera del cambio interno).
@@ -24,6 +28,7 @@ CREATE PROCEDURE SP_AplicarCambiosProgramacion(
     IN  p_id_tecnico        BIGINT,
     IN  p_ids_apoyo         JSON,
     IN  p_ids_equipos       JSON,
+    IN  p_equipos_minimos   INT,
     IN  p_aplicar           TINYINT,
     OUT p_error             VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     OUT p_cambio_horario    TINYINT,
@@ -46,6 +51,9 @@ proc: BEGIN
     DECLARE v_n          INT          DEFAULT 0;
     DECLARE v_n_eq_os    INT          DEFAULT 0;
     DECLARE v_texto      VARCHAR(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_min_act    INT          DEFAULT NULL;
+    DECLARE v_min        INT          DEFAULT NULL;
+    DECLARE v_disp       INT          DEFAULT 0;
 
     SET p_error = NULL, p_cambio_horario = 0, p_cambio_tecnicos = 0, p_cambio_equipos = 0;
 
@@ -57,8 +65,8 @@ proc: BEGIN
 
     body: BEGIN
         -- ── Programación y orden vigentes ────────────────────────────────
-        SELECT id_os, estado, fecha_ejecucion, hora_inicio, hora_fin_estimada, id_tecnico_principal
-          INTO v_id_os, v_estado_prg, v_fecha_act, v_ini_act, v_fin_act, v_tec_act
+        SELECT id_os, estado, fecha_ejecucion, hora_inicio, hora_fin_estimada, id_tecnico_principal, equipos_minimos
+          INTO v_id_os, v_estado_prg, v_fecha_act, v_ini_act, v_fin_act, v_tec_act, v_min_act
         FROM programacion
         WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
 
@@ -125,7 +133,34 @@ proc: BEGIN
             WHERE jt.id IS NOT NULL AND jt.id > 0;
         END IF;
 
-        IF p_ids_equipos IS NULL THEN
+        -- #4520: cantidad mínima. Solo en una programación que ya es por mínimo; los equipos los toma la app (no se tocan aquí)
+        IF IFNULL(p_equipos_minimos, 0) < 0 THEN
+            SET p_error = 'La cantidad mínima de equipos no puede ser negativa.';
+            LEAVE body;
+        END IF;
+        IF v_min_act IS NULL AND IFNULL(p_equipos_minimos, 0) > 0 THEN
+            SET p_error = 'Esta programación es por equipos elegidos: no se puede cambiar a cantidad mínima. Cancélala y programa de nuevo.';
+            LEAVE body;
+        END IF;
+        SET v_min = IF(v_min_act IS NULL, NULL, IF(IFNULL(p_equipos_minimos, 0) > 0, p_equipos_minimos, v_min_act));
+        IF v_min IS NOT NULL AND v_min <> v_min_act THEN
+            SELECT COUNT(*) INTO v_disp
+            FROM os_equipo oe
+            WHERE oe.id_os = v_id_os AND oe.eliminado_en IS NULL
+              AND (FN_EquipoPendienteProgramar(v_id_os, oe.id_equipo) = 1
+                   OR EXISTS (SELECT 1 FROM programacion_equipo pe
+                              WHERE pe.id_programacion = p_id_programacion AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL));
+            IF v_min > v_disp THEN
+                SET p_error = CONCAT('La cantidad mínima no puede ser mayor que los equipos disponibles para esta visita (', v_disp, ').');
+                LEAVE body;
+            END IF;
+        END IF;
+
+        IF v_min_act IS NOT NULL THEN
+            -- Por cantidad mínima: los equipos tomados quedan como están (tmp_prg_eq = los actuales, sin cambios)
+            INSERT IGNORE INTO tmp_prg_eq (id_equipo)
+            SELECT id_equipo FROM programacion_equipo WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
+        ELSEIF p_ids_equipos IS NULL THEN
             INSERT IGNORE INTO tmp_prg_eq (id_equipo)
             SELECT id_equipo FROM programacion_equipo WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
         ELSE
@@ -163,7 +198,7 @@ proc: BEGIN
             LEAVE body;
         END IF;
         SELECT COUNT(*) INTO v_n FROM tmp_prg_eq;
-        IF v_n_eq_os > 0 AND v_n = 0 THEN
+        IF v_n_eq_os > 0 AND v_n = 0 AND v_min_act IS NULL THEN
             SET p_error = 'Confirma al menos un equipo a intervenir.';
             LEAVE body;
         END IF;
@@ -190,7 +225,7 @@ proc: BEGIN
         FROM programacion_equipo pe
         WHERE pe.id_programacion = p_id_programacion AND pe.eliminado_en IS NULL
           AND NOT EXISTS (SELECT 1 FROM tmp_prg_eq q WHERE q.id_equipo = pe.id_equipo);
-        SET p_cambio_equipos = IF(v_n > 0, 1, 0);
+        SET p_cambio_equipos = IF(v_n > 0 OR (v_min IS NOT NULL AND v_min <> v_min_act), 1, 0);
 
         IF p_cambio_horario = 0 AND p_cambio_tecnicos = 0 AND p_cambio_equipos = 0 THEN
             SET p_error = 'No hay cambios respecto a la programación actual.';
@@ -295,11 +330,15 @@ proc: BEGIN
             FROM tmp_prg_tec t;
         END IF;
 
-        IF p_cambio_equipos = 1 THEN
+        IF p_cambio_equipos = 1 AND v_min_act IS NULL THEN
             UPDATE programacion_equipo SET eliminado_en = NOW(), eliminado_por = p_id_usuario
             WHERE id_programacion = p_id_programacion AND eliminado_en IS NULL;
             INSERT INTO programacion_equipo (id_programacion, id_equipo, creado_por)
             SELECT p_id_programacion, q.id_equipo, p_id_usuario FROM tmp_prg_eq q;
+        ELSEIF p_cambio_equipos = 1 THEN
+            -- #4520: solo cambia el mínimo; los equipos que tomó el técnico no se tocan
+            UPDATE programacion SET equipos_minimos = v_min, modificado_por = p_id_usuario
+            WHERE id_programacion = p_id_programacion;
         END IF;
 
         -- Reflejo en la OS (la leen la bandeja HU-35, el expediente y la app móvil)

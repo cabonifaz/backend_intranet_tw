@@ -49,6 +49,11 @@ public class CabeceraProgramacionDto
     public string?  TecnicoPrincipal { get; init; }
     public int      NumeroTecnicos   { get; init; }
     public int      NumeroEquipos    { get; init; }
+    /// <summary>#4520: cantidad mínima (null = programación por equipos elegidos). Con mínimo, NumeroEquipos = equipos tomados.</summary>
+    public int?     EquiposMinimos   { get; init; }
+    public int      EquiposTomados   { get; init; }
+    public int      EquiposAtendidos { get; init; }
+    public int      CantidadTotalEquipos { get; init; }
     public int      NumeroConceptos  { get; init; }
     public string   ProximoPaso      { get; init; } = "";
     public DateTime? CreadoEn        { get; init; }
