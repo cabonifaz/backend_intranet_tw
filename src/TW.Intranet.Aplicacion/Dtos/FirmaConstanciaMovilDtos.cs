@@ -53,4 +53,5 @@ public record FaltaFirmaMovilDto(string Nombre, string? Cargo, string? Informes)
 public record ConstanciaMovilDto(CabeceraConstanciaMovilDto Cabecera, List<EquipoConstanciaMovilDto> Equipos, List<FaltaFirmaMovilDto> Faltan);
 
 /// <summary>Datos con los que se arma el PDF de la constancia.</summary>
-public record DatosConstanciaPdf(ConstanciaMovilDto Constancia, FirmasMovilDto Firmas);
+/// <summary>TextoCuerpo: párrafo de apertura que viene del texto base `constancia_pdf_cuerpo` (null = el PDF sale como siempre).</summary>
+public record DatosConstanciaPdf(ConstanciaMovilDto Constancia, FirmasMovilDto Firmas, string? TextoCuerpo = null);

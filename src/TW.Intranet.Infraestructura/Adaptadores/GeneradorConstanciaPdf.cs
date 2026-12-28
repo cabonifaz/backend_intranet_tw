@@ -74,6 +74,8 @@ public class GeneradorConstanciaPdf : IGeneradorConstanciaPdf
                         d.Item().Text($"Fecha: {c.Fecha ?? "—"} · Informes técnicos firmados: {informesFirmados}").FontColor(Gris);
                     });
 
+                    if (!string.IsNullOrWhiteSpace(datos.TextoCuerpo)) col.Item().Text(datos.TextoCuerpo.Trim());
+
                     col.Item().Text("Equipos intervenidos").Bold().FontSize(11).FontColor(Primario);
                     col.Item().Table(t =>
                     {
