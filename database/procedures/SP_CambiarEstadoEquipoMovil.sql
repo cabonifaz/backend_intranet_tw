@@ -14,6 +14,9 @@
 --   - Programación parcial (FN_OsPorVisitas = 1): la visita es la del EQUIPO (la programación activa de la OS que lo incluye, la del técnico
 --     primero; sin equipos elegidos o equipo de campo, la del técnico de hoy). El Hard Stop y los botones se evalúan con esa visita
 --     (@tw_prog_movil); el primer inicio pone la VISITA en_ejecucion y SP_RecalcularEstadoOsProgramaciones deriva la OS. Sin cambio de firma.
+--   - #4520 (visita por cantidad mínima, programacion.equipos_minimos): al INICIAR un equipo que la visita aún no tiene, queda registrado en programacion_equipo de esa
+--     visita (el técnico "toma" el equipo; puede pasarse del mínimo). La visita es la del técnico (SP_ResolverProgramacionTecnicoMovil). Dos técnicos no pueden tomar
+--     el mismo equipo: la fila de la OS y la del equipo están bloqueadas (FOR UPDATE) hasta el COMMIT y SP_ArmarObjetivosMovil ya ofrece solo los equipos pendientes.
 -- Resultados: 1 mensaje; 2 (id_os_equipo, accion, estado, repetida, diferida).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_CambiarEstadoEquipoMovil;
@@ -234,6 +237,15 @@ proc: BEGIN
             SET    estado_ejecucion = 'en_proceso', iniciado_utc = IFNULL(iniciado_utc, v_t_utc), reanudado_utc = v_t_utc,
                    pausado = 0, motivo_pausa = NULL, pausa_requiere_aprobacion = 0, id_usuario_ejecucion = p_id_usuario, modificado_por = p_id_usuario
             WHERE  id = p_id_os_equipo;
+
+            -- #4520: visita por cantidad mínima: el equipo queda tomado por esta visita
+            IF v_prog IS NOT NULL AND EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = v_prog AND pm.equipos_minimos IS NOT NULL) THEN
+                INSERT INTO programacion_equipo (id_programacion, id_equipo, creado_por)
+                SELECT v_prog, oe.id_equipo, p_id_usuario
+                FROM   os_equipo oe
+                WHERE  oe.id = p_id_os_equipo
+                  AND  NOT EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL);
+            END IF;
 
             -- El primer equipo iniciado pone la OS "en ejecución" y marca el inicio del trabajo (lo lee la bandeja de seguimiento)
             IF v_prog IS NOT NULL THEN

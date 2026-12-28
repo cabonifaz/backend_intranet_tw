@@ -66,6 +66,9 @@ proc: BEGIN
     DECLARE v_id_prog   BIGINT DEFAULT NULL;
     DECLARE v_n_prog    INT DEFAULT 0;
     DECLARE v_pend      INT DEFAULT 0;
+    DECLARE v_min_vis   INT DEFAULT NULL;
+    DECLARE v_ejec_vis  INT DEFAULT 0;
+    DECLARE v_disp_vis  INT DEFAULT 0;
     DECLARE v_tipo_cie  INT DEFAULT NULL;
     DECLARE v_cerro     TINYINT DEFAULT 0;
 
@@ -174,17 +177,35 @@ proc: BEGIN
                 WHERE  pg.id_os = v_id_os AND pg.estado = 'confirmada' AND pg.eliminado_en IS NULL AND pg.fecha_ejecucion = v_fecha;
             END IF;
             SELECT COUNT(*) INTO v_n_prog FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
+            -- #4520: visita por cantidad mínima: se exigen terminar los equipos que la visita TOMÓ y cumplir el mínimo (no todos los de la OS)
+            SET v_min_vis = IF(v_visitas = 1, (SELECT pg.equipos_minimos FROM programacion pg WHERE pg.id_programacion = v_id_prog), NULL);
             -- mismos equipos que ve el técnico en la app (SP_ArmarObjetivosMovil); por visitas, solo los de la visita
             SELECT COUNT(*) INTO v_pend
             FROM   os_equipo oe
             WHERE  oe.id_os = v_id_os AND oe.eliminado_en IS NULL AND IFNULL(oe.estado_ejecucion, '') <> 'ejecutado'
-              AND  (v_n_prog = 0 OR (oe.ingresado_en_campo = 1 AND v_visitas = 0)
+              AND  ((v_n_prog = 0 AND v_min_vis IS NULL) OR (oe.ingresado_en_campo = 1 AND v_visitas = 0)
                     OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL));
             IF v_pend > 0 THEN
                 ROLLBACK;
                 SELECT 1 AS IdTipoMensaje,
                        CONCAT('Aún falta ejecutar ', v_pend, IF(v_pend = 1, ' equipo', ' equipos'), ' del servicio ', v_num_os, '. Termina el trabajo antes de marcar la salida de planta.') AS Mensaje;
                 LEAVE proc;
+            END IF;
+            IF v_min_vis IS NOT NULL THEN
+                SELECT COUNT(*) INTO v_ejec_vis
+                FROM   programacion_equipo pe
+                JOIN   os_equipo oe ON oe.id_os = v_id_os AND oe.id_equipo = pe.id_equipo AND oe.eliminado_en IS NULL AND oe.estado_ejecucion = 'ejecutado'
+                WHERE  pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
+                SELECT COUNT(*) INTO v_disp_vis FROM os_equipo oe
+                WHERE  oe.id_os = v_id_os AND oe.eliminado_en IS NULL AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1;
+                -- Sin equipos disponibles que tomar, el mínimo no se puede cumplir y no se bloquea la salida
+                IF v_ejec_vis < v_min_vis AND v_disp_vis > 0 THEN
+                    ROLLBACK;
+                    SELECT 1 AS IdTipoMensaje,
+                           CONCAT('Esta visita pide atender al menos ', v_min_vis, IF(v_min_vis = 1, ' equipo', ' equipos'), ' del servicio ', v_num_os, ' y llevas ', v_ejec_vis,
+                                  '. Atiende los que faltan antes de marcar la salida de planta.') AS Mensaje;
+                    LEAVE proc;
+                END IF;
             END IF;
         END IF;
     END IF;

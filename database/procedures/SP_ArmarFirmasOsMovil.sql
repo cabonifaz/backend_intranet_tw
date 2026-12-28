@@ -86,8 +86,10 @@ BEGIN
             OR (p_id_programacion IS NOT NULL
                 AND (EXISTS (SELECT 1 FROM programacion_equipo pe
                              WHERE pe.id_programacion = p_id_programacion AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL)
+                     -- #4520: una visita por cantidad mínima sin equipos tomados no tiene informes (no cae a "todos los de la OS")
                      OR (NOT EXISTS (SELECT 1 FROM programacion_equipo pe
                                      WHERE pe.id_programacion = p_id_programacion AND pe.eliminado_en IS NULL)
+                         AND NOT EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = p_id_programacion AND pm.equipos_minimos IS NOT NULL)
                          AND EXISTS (SELECT 1 FROM vw_objetivo_visible vv WHERE vv.id_os_equipo = oe.id)))))
     ORDER BY oe.id;
 

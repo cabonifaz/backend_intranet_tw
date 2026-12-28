@@ -108,9 +108,13 @@ proc: BEGIN
                                 WHERE  pr.id_os = oe.id_os AND pr.estado <> 'cancelada' AND pr.eliminado_en IS NULL
                                   AND  pe.eliminado_en IS NULL AND pe.id_equipo = oe.id_equipo)))
            OR  (f.id_programacion IS NOT NULL
-                AND (NOT EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = f.id_programacion AND pe.eliminado_en IS NULL)
+                AND ((NOT EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = f.id_programacion AND pe.eliminado_en IS NULL)
+                      AND NOT EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = f.id_programacion AND pm.equipos_minimos IS NOT NULL))
                      OR EXISTS (SELECT 1 FROM programacion_equipo pe
-                                WHERE pe.id_programacion = f.id_programacion AND pe.eliminado_en IS NULL AND pe.id_equipo = oe.id_equipo)))
+                                WHERE pe.id_programacion = f.id_programacion AND pe.eliminado_en IS NULL AND pe.id_equipo = oe.id_equipo)
+                     -- #4520: visita por cantidad mínima: los equipos tomados + los que siguen pendientes por programar
+                     OR (EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = f.id_programacion AND pm.equipos_minimos IS NOT NULL)
+                         AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1)))
     ),
     detalle AS (
         SELECT os.id_os,
