@@ -3,6 +3,8 @@
 --   - El técnico sale del token; la OS debe ser suya, no estar finalizada ni anulada y tener al menos un objetivo sin informe generado.
 --   - Aquí NO se cierra nada: queda la solicitud 'pendiente' y se avisa al encargado del área (regla Área + Rol; si no hay, a los administradores).
 --     La orden se finaliza en SP_ResolverCierreOsMovil. Una sola solicitud pendiente por OS.
+--   - Es excluyente con reprogramar lo pendiente: con una reprogramación esperando a Jefatura, o ya aprobada y con equipos por programar, NO se puede pedir el cierre de la orden
+--     completa (la visita se cierra con normalidad y la orden vuelve a Programación Operativa).
 -- Resultados: 1 mensaje.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_SolicitarCierreOsMovil;
@@ -60,6 +62,15 @@ proc: BEGIN
     IF EXISTS (SELECT 1 FROM cierre_os_solicitud s WHERE s.id_os = p_id_os AND s.estado = 'pendiente' AND s.eliminado_en IS NULL) THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT('El cierre de ', v_num, ' ya está esperando la aprobación de Jefatura.') AS Mensaje; LEAVE proc;
+    END IF;
+    IF EXISTS (SELECT 1 FROM reprogramacion_os_solicitud r WHERE r.id_os = p_id_os AND r.estado = 'pendiente' AND r.eliminado_en IS NULL) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('La reprogramación de lo pendiente de ', v_num, ' está esperando a Jefatura: espera su respuesta antes de pedir el cierre.') AS Mensaje; LEAVE proc;
+    END IF;
+    IF EXISTS (SELECT 1 FROM reprogramacion_os_solicitud r WHERE r.id_os = p_id_os AND r.estado = 'aprobada' AND r.eliminado_en IS NULL)
+       AND EXISTS (SELECT 1 FROM os_equipo oe WHERE oe.id_os = p_id_os AND oe.eliminado_en IS NULL AND FN_EquipoPendienteProgramar(p_id_os, oe.id_equipo) = 1) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, CONCAT('Ya se aprobó reprogramar lo pendiente de ', v_num, ': cierra la visita con normalidad (firmas y constancia). La orden vuelve a Programación Operativa.') AS Mensaje; LEAVE proc;
     END IF;
 
     CALL SP_ArmarFirmasOsMovil(p_id_os, NULL, v_horas, v_vence, v_seg, v_inf, v_comp, v_firm, v_resp, v_ok, v_listo);
