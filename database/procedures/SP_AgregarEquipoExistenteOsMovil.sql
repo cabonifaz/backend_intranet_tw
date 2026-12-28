@@ -69,6 +69,7 @@ proc: BEGIN
     DECLARE v_nom_obj     VARCHAR(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
     DECLARE v_id_prog     BIGINT DEFAULT NULL;
     DECLARE v_n_prog      INT DEFAULT 0;
+    DECLARE v_minimo      TINYINT DEFAULT 0;
     DECLARE v_dup         BIGINT DEFAULT NULL;
     DECLARE v_id_dest     BIGINT DEFAULT NULL;
     DECLARE v_id_equipo_obj BIGINT DEFAULT NULL;
@@ -202,11 +203,17 @@ proc: BEGIN
         ORDER BY pr.id_programacion DESC LIMIT 1;
     END IF;
     SELECT COUNT(*) INTO v_n_prog FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.eliminado_en IS NULL;
+    -- #4520: visita por cantidad mínima: el equipo agregado siempre queda en programacion_equipo de la visita, y los equipos pendientes por programar son objetivos
+    IF v_visita IS NOT NULL AND EXISTS (SELECT 1 FROM programacion pm WHERE pm.id_programacion = v_visita AND pm.equipos_minimos IS NOT NULL) THEN
+        SET v_minimo = 1;
+        SET v_n_prog = GREATEST(v_n_prog, 1);
+    END IF;
 
     -- Con objetivo elegido, el escaneado no puede ser su equipo actual ni el de otro objetivo de la lista
     IF IFNULL(p_id_os_equipo_objetivo, 0) > 0 AND EXISTS (SELECT 1 FROM os_equipo oe
                WHERE oe.id_os = p_id_os AND oe.id_equipo = v_id_equipo AND oe.eliminado_en IS NULL
                  AND (v_n_prog = 0 OR oe.ingresado_en_campo = 1
+                      OR (v_minimo = 1 AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1)
                       OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL))) THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT(v_codigo_tw, ' ya es un objetivo de esta OS: escanea el equipo que lo va a reemplazar.') AS Mensaje;
@@ -233,6 +240,7 @@ proc: BEGIN
       AND  oe.id_equipo <> v_id_equipo
       AND  (IFNULL(p_id_os_equipo_objetivo, 0) = 0 OR oe.id = p_id_os_equipo_objetivo)
       AND  (v_n_prog = 0 OR oe.ingresado_en_campo = 1
+            OR (v_minimo = 1 AND FN_EquipoPendienteProgramar(oe.id_os, oe.id_equipo) = 1)
             OR EXISTS (SELECT 1 FROM programacion_equipo pe WHERE pe.id_programacion = v_id_prog AND pe.id_equipo = oe.id_equipo AND pe.eliminado_en IS NULL))
       AND  (IFNULL(p_id_os_equipo_objetivo, 0) > 0
             OR (IFNULL(oe.estado_ejecucion, 'pendiente') = 'pendiente' AND NOT EXISTS (SELECT 1 FROM os_equipo_ingreso i WHERE i.id_os_equipo = oe.id)))
