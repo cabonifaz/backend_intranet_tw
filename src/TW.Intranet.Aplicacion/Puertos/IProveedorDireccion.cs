@@ -7,4 +7,10 @@ namespace TW.Intranet.Aplicacion.Puertos;
 public interface IProveedorDireccion
 {
     Task<string?> ObtenerDireccionAsync(decimal latitud, decimal longitud, CancellationToken ct);
+
+    /// <summary>
+    /// Camino inverso: coordenadas de una dirección escrita (calle, distrito, provincia, departamento). Solo devuelve un punto si el servicio lo encuentra
+    /// dentro del Perú; nunca lanza: si falla, no responde a tiempo o no hay resultado, devuelve null.
+    /// </summary>
+    Task<(decimal Latitud, decimal Longitud)?> ObtenerCoordenadasAsync(string direccion, string? distrito, string? provincia, string? departamento, CancellationToken ct);
 }

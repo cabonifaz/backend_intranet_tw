@@ -343,6 +343,7 @@ public class MaestrosRepositorio(CadenaConexionBd conexion) : IMaestrosRepositor
             cmd.Parameters.AddWithValue("p_latitud",          dto.Latitud         ?? (object)DBNull.Value);
             cmd.Parameters.AddWithValue("p_longitud",         dto.Longitud        ?? (object)DBNull.Value);
             cmd.Parameters.AddWithValue("p_quitar_ubicacion", dto.QuitarUbicacion ? 1 : 0);
+            cmd.Parameters.AddWithValue("p_ubicacion_estimada", dto.UbicacionEstimada ? 1 : 0);
             cmd.Parameters.AddWithValue("p_usu_cre",          usuCre);
 
             await using var reader = await cmd.ExecuteReaderAsync(ct);

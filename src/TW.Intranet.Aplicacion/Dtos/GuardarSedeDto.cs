@@ -20,7 +20,10 @@ public record GuardarSedeDto(
     // true = borra la ubicación guardada (al editar).
     bool QuitarUbicacion = false,
     // TRANSICIÓN: nombre viejo de Referencia, mientras el front no se actualice. Se usa solo si Referencia no llega. Quitar cuando el front envíe "referencia".
-    [StringLength(200)] string? Urbanizacion = null
+    [StringLength(200)] string? Urbanizacion = null,
+    // Lo pone el backend, no el front: las coordenadas salieron de la dirección escrita (aproximadas), no de un pin del mapa.
+    // Al editar, el SP solo las aplica si la sede no tenía ubicación, para no pisar un pin exacto.
+    bool UbicacionEstimada = false
 )
 {
     /// <summary>Referencia que se guarda: la nueva si llega; si no, la del campo viejo "urbanizacion".</summary>
