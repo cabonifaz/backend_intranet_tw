@@ -987,6 +987,7 @@ builder.Services.AddScoped<ObtenerBandejaInformesCasoDeUso>();
 builder.Services.AddScoped<ExportarBandejaInformesCasoDeUso>();
 builder.Services.AddScoped<ObtenerDetalleInformeCasoDeUso>();
 builder.Services.AddScoped<GuardarInformeTecnicoCasoDeUso>();
+builder.Services.AddScoped<ObtenerVersionesInformeCasoDeUso>();
 builder.Services.AddScoped<GuardarPrecotizacionInformeCasoDeUso>();
 builder.Services.AddScoped<PrepararRevisionInformeCasoDeUso>();
 builder.Services.AddScoped<RegistrarRevisionInformeCasoDeUso>();

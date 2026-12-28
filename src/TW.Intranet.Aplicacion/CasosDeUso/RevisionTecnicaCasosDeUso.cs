@@ -90,16 +90,34 @@ public class ExportarBandejaInformesCasoDeUso(IRevisionTecnicaRepositorio reposi
     }
 }
 
-/// <summary>HU-57 Detalle del informe (modal y pantalla de edición).</summary>
+/// <summary>HU-57 Detalle del informe (modal y pantalla de edición). #4522: trae además el resumen de versiones (Versiones).</summary>
 public class ObtenerDetalleInformeCasoDeUso(IRevisionTecnicaRepositorio repositorio)
 {
-    public Task<RespuestaDto<DetalleInformeTecnicoDto>> EjecutarAsync(long idInforme, long idUsuario, CancellationToken ct = default)
-        => idInforme <= 0
-            ? Task.FromResult(new RespuestaDto<DetalleInformeTecnicoDto>(1, "Informe no válido."))
-            : repositorio.ObtenerDetalleAsync(idInforme, idUsuario, ct);
+    public async Task<RespuestaDto<DetalleInformeTecnicoDto>> EjecutarAsync(long idInforme, long idUsuario, CancellationToken ct = default)
+    {
+        if (idInforme <= 0) return new(1, "Informe no válido.");
+        var r = await repositorio.ObtenerDetalleAsync(idInforme, idUsuario, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return r;
+        // Si el resumen de versiones falla (por ejemplo, la migración 170 aún no corre), el detalle sale igual, sin versiones
+        var v = await repositorio.ObtenerVersionesAsync(idInforme, null, idUsuario, ct);
+        return v.IdTipoMensaje == 2 && v.Datos is not null ? r with { Datos = r.Datos with { Versiones = v.Datos.Resumen } } : r;
+    }
 }
 
-/// <summary>HU-58 "Guardar cambios" de la edición del informe.</summary>
+/// <summary>#4522 Resumen de versiones del informe original y, con version = 1 (técnico) o 2 (supervisor), la foto de esa versión.</summary>
+public class ObtenerVersionesInformeCasoDeUso(IRevisionTecnicaRepositorio repositorio)
+{
+    public Task<RespuestaDto<VersionesInformeConFotoDto>> EjecutarAsync(long idInforme, int? version, long idUsuario, CancellationToken ct = default)
+    {
+        if (idInforme <= 0) return Task.FromResult(new RespuestaDto<VersionesInformeConFotoDto>(1, "Informe no válido."));
+        if (version is not null and not (1 or 2))
+            return Task.FromResult(new RespuestaDto<VersionesInformeConFotoDto>(1, "Versión no válida: use 1 (técnico) o 2 (supervisor)."));
+        return repositorio.ObtenerVersionesAsync(idInforme, version, idUsuario, ct);
+    }
+}
+
+/// <summary>HU-58 "Guardar cambios" de la edición del informe. #4522: vuelve a usarse para que el Supervisor edite el original (crea o
+/// sobrescribe la versión 2; la versión 1 del técnico queda guardada en la primera edición).</summary>
 public class GuardarInformeTecnicoCasoDeUso(IRevisionTecnicaRepositorio repositorio)
 {
     private static readonly string[] TiposEnsayo   = ["pesaje", "excentricidad"];
