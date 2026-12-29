@@ -141,6 +141,8 @@ proc: BEGIN
         t.equipos_pendientes_programar, t.n_programaciones, t.pendiente_parcial, v_parcial AS programacion_parcial_habilitada,
         -- #4520: programación por cantidad mínima ("Mínimo X · Tomados Y · Atendidos Z"; equipos_minimos NULL = por equipos elegidos)
         t.equipos_minimos, t.equipos_tomados, t.equipos_atendidos,
+        -- #4519: expuesto a la bandeja para que el front avise en la programación masiva ANTES de entrar a la ficha (antes solo estaba en SP_PrepararProgramacion)
+        t.incluye_venta,
         t.id_expediente, t.id_cliente, t.razon_social, t.ruc, t.id_sede, t.sede, t.zona,
         t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.numero_oc, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,
