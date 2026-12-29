@@ -141,6 +141,15 @@ proc: BEGIN
         t.equipos_pendientes_programar, t.n_programaciones, t.pendiente_parcial, v_parcial AS programacion_parcial_habilitada,
         -- #4520: programación por cantidad mínima ("Mínimo X · Tomados Y · Atendidos Z"; equipos_minimos NULL = por equipos elegidos)
         t.equipos_minimos, t.equipos_tomados, t.equipos_atendidos,
+        -- #4519: expuesto a la bandeja para que el front avise en la programación masiva ANTES de entrar a la ficha.
+        -- Misma regla que SP_PrepararProgramacion/SP_CrearProgramacion. tmp_prog_base.id_propuesta ya resuelve el COALESCE con el expediente.
+        IF(t.tipo = 'OS'
+           AND (EXISTS (SELECT 1 FROM os_concepto oc JOIN suministros s ON s.id_suministro = oc.id_suministro
+                        WHERE oc.id_os = t.id_os AND oc.eliminado_en IS NULL AND s.clase IN ('equipo', 'instrumento', 'pesa'))
+                OR EXISTS (SELECT 1 FROM propuesta_item i
+                           JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase IN ('equipo', 'instrumento', 'pesa')
+                           WHERE i.id_propuesta = t.id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0)),
+           1, 0)                                                                   AS incluye_venta,
         t.id_expediente, t.id_cliente, t.razon_social, t.ruc, t.id_sede, t.sede, t.zona,
         t.id_propuesta, t.numero_propuesta, t.version_propuesta, t.numero_requerimiento, t.numero_oc, t.id_area, t.area,
         t.id_tecnico, t.tecnico, t.tecnicos_apoyo, t.n_tecnicos,

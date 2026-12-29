@@ -230,6 +230,7 @@ public class ProgramacionOperativaRepositorio(CadenaConexionBd conexion) : Repos
         EquiposMinimos               = TieneColumna(r, "equipos_minimos") ? EnteroNulo(r, "equipos_minimos") : null,
         EquiposTomados               = TieneColumna(r, "equipos_tomados") ? Entero(r, "equipos_tomados") : 0,
         EquiposAtendidos             = TieneColumna(r, "equipos_atendidos") ? Entero(r, "equipos_atendidos") : 0,
+        IncluyeVenta                 = TieneColumna(r, "incluye_venta") && Booleano(r, "incluye_venta"),
         IdProgramacion             = EnteroLargoNulo(r, "id_programacion"),
         CodigoProgramacion           = Texto(r, "codigo_programacion"),
         FechaEjecucion               = Fecha(r, "fecha_ejecucion"),

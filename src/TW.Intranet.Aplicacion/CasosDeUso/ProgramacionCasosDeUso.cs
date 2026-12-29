@@ -241,15 +241,16 @@ public class ProgramarMasivoCasoDeUso(IProgramacionRepositorio repositorio, Crea
                         : item.IdsEquipos is { Count: > 0 } ? item.IdsEquipos : orden?.IdsEquipos.ToList() ?? [];
             var r = await crear.EjecutarAsync(new CrearProgramacionDto
             {
-                IdOs               = item.IdOs,
-                FechaEjecucion     = d.FechaEjecucion,
-                HoraInicio         = item.HoraInicio,
-                HoraFin            = item.HoraFin,
-                IdTecnicoPrincipal = d.IdTecnicoPrincipal,
-                IdsTecnicosApoyo   = d.IdsTecnicosApoyo,
-                IdsEquipos         = equipos,
-                Observaciones      = d.Observaciones,
-                EquiposMinimos     = minimo,
+                IdOs                                  = item.IdOs,
+                FechaEjecucion                        = d.FechaEjecucion,
+                HoraInicio                            = item.HoraInicio,
+                HoraFin                               = item.HoraFin,
+                IdTecnicoPrincipal                    = d.IdTecnicoPrincipal,
+                IdsTecnicosApoyo                      = d.IdsTecnicosApoyo,
+                IdsEquipos                            = equipos,
+                Observaciones                         = d.Observaciones,
+                EquiposMinimos                        = minimo,
+                CoordinacionServicioTecnicoConfirmada = d.CoordinacionServicioTecnicoConfirmada,
             }, idUsuario, ct);
 
             if (r.IdTipoMensaje == 2 && r.Datos is { } p)

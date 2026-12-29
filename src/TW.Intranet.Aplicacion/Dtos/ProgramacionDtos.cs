@@ -234,6 +234,11 @@ public class ProgramarMasivoDto
     public List<long>? IdsTecnicosApoyo   { get; set; }
     public string?     Observaciones      { get; set; }
     public List<ItemProgramarMasivoDto>? Items { get; set; }
+    /// <summary>
+    /// #4519: el asistente confirmó con Servicio Técnico la disponibilidad de los suministros para TODAS las órdenes del lote
+    /// que incluyen venta. Se propaga a cada CrearProgramacionDto; en las órdenes sin venta se ignora.
+    /// </summary>
+    public bool?       CoordinacionServicioTecnicoConfirmada { get; set; }
 }
 
 /// <summary>Una orden del lote con su horario (HH:mm). IdsEquipos null o vacío = todos los equipos de la orden.</summary>

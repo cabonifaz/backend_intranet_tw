@@ -181,6 +181,8 @@ public class ItemProgramacionDto
     public int       EquiposTomados          { get; init; }
     /// <summary>#4520: de los tomados, los ya ejecutados.</summary>
     public int       EquiposAtendidos        { get; init; }
+    /// <summary>#4519: la OS incluye venta de equipos/instrumentos/pesas. El front lo usa para avisar antes de programar (individual y masivo).</summary>
+    public bool      IncluyeVenta            { get; init; }
     /// <summary>Código de la programación vigente (PRG-AAAA-NNNN); null si la OS aún no se programó.</summary>
     public long?     IdProgramacion          { get; init; }
     public string?   CodigoProgramacion      { get; init; }
