@@ -624,6 +624,17 @@ builder.Services.AddScoped<DescargaEnvioSsomaCasoDeUso>();    // #4488 link púb
 builder.Services.AddScoped<IEmisionCertificadosRepositorio, EmisionCertificadosRepositorio>();
 builder.Services.AddScoped<ConsultarEmisionCertificadosCasoDeUso>();
 builder.Services.AddScoped<GestionarCertificadosOmCasoDeUso>();
+// M18 Evaluaciones de Servicio Técnico (HU-102 a HU-104)
+builder.Services.AddScoped<IEvaluacionesRepositorio, EvaluacionesRepositorio>();
+builder.Services.AddScoped<ObtenerTecnicosEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerEquiposClienteEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerRqsElegiblesEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerMotivosAnulacionEvaluacionCasoDeUso>();
+builder.Services.AddScoped<GuardarEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerBandejaEvaluacionesCasoDeUso>();
+builder.Services.AddScoped<ObtenerDetalleEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ReprogramarEvaluacionCasoDeUso>();
+builder.Services.AddScoped<AnularEvaluacionCasoDeUso>();
 // Conformidad del cliente por visita (programación parcial, fase 3)
 builder.Services.AddScoped<IConformidadesOsRepositorio, ConformidadesOsRepositorio>();
 builder.Services.AddScoped<ConformidadesOsCasoDeUso>();

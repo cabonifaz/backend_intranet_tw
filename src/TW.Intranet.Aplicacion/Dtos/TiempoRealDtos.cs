@@ -52,6 +52,11 @@ public static class EventosTiempoReal
     public const string CertificadoEnviado           = "certificado.enviado";
     public const string EquipoFinalizado             = "equipo.finalizado";
     public const string OmAvance                     = "om.avance";
+
+    // M18 Evaluaciones de Servicio Técnico (28/12/2026) → permiso_evaluacion_bandeja (+ evaluacion_{idEvaluacion})
+    public const string EvaluacionCreada             = "evaluacion.creada";
+    public const string EvaluacionReprogramada       = "evaluacion.reprogramada";
+    public const string EvaluacionAnulada            = "evaluacion.anulada";
 }
 
 /// <summary>
@@ -64,7 +69,7 @@ public static class GruposTiempoReal
     /// <summary>Acciones (tabla_maestra 88) que dan un grupo permiso_{accion}: las bandejas que se refrescan con eventos de dominio.</summary>
     public static readonly IReadOnlyList<string> AccionesConGrupo =
         ["oc_bandeja", "propuesta_vb_bandeja", "os_bandeja", "os_bandeja_operaciones", "precot_ver", "ssoma_os_ver", "ssoma_catalogo_ver",
-         "rt_bandeja", "prog_bandeja", "rq_ver", "expediente_bandeja", "emision_certificados"];
+         "rt_bandeja", "prog_bandeja", "rq_ver", "expediente_bandeja", "emision_certificados", "evaluacion_bandeja"];
 
     /// <summary>Entidades a las que el front se puede suscribir y las acciones que permiten verlas (basta una).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> EntidadesSuscribibles = new Dictionary<string, string[]>
@@ -77,6 +82,7 @@ public static class GruposTiempoReal
         ["rq"]           = ["rq_ver"],
         ["expediente"]   = ["expediente_bandeja"],
         ["om"]           = ["emision_certificados"],   // M17: detalle de la OM en Emisión de Certificados
+        ["evaluacion"]   = ["evaluacion_bandeja", "evaluacion_gestionar"],   // M18: detalle de la evaluación
     };
 
     public static string Usuario(long idUsuario)            => $"user_{idUsuario}";

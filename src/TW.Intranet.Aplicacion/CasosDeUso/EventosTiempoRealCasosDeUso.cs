@@ -210,4 +210,12 @@ public static class EventosTiempoRealCasosDeUso
         await n.EnviarAGruposAsync(GruposOm(idOm), EventosTiempoReal.OmAvance,
                                    new OmAvanceEventoDto(idOm, a.NumeroOm, a.NEquipos, a.NCalibrados, a.NSubidos, a.NEnviados), CancellationToken.None);
     }
+
+    // ── M18 Evaluaciones de Servicio Técnico ──
+
+    /// <summary>evaluacion.creada / evaluacion.reprogramada / evaluacion.anulada → permiso_evaluacion_bandeja + evaluacion_{id}.</summary>
+    public static Task EvaluacionEventoAsync(this INotificadorTiempoReal n, string evento, EvaluacionGuardadaDto e)
+        => n.EnviarAGruposAsync([GruposTiempoReal.Permiso("evaluacion_bandeja"), GruposTiempoReal.Entidad("evaluacion", e.IdEvaluacion)], evento,
+                                new EvaluacionEventoDto(e.IdEvaluacion, e.NumeroEvaluacion, e.Estado, e.IdTecnicoResponsable, e.FechaEvaluacion),
+                                CancellationToken.None);
 }
