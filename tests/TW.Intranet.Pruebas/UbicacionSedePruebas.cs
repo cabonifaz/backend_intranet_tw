@@ -100,18 +100,49 @@ public class UbicacionSedePruebas
     public async Task Guardar_sede_fuera_del_peru_no_llega_a_la_base()
     {
         var (repo, contador) = Proxy<IMaestrosRepositorio>();
-        var r = await new GuardarSedeCasoDeUso(repo).EjecutarAsync(Sede(40.4m, -3.7m), "prueba");
+        var r = await new GuardarSedeCasoDeUso(repo, new DireccionFalsa(null)).EjecutarAsync(Sede(40.4m, -3.7m), "prueba");
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal(0, contador.Llamadas);
     }
 
     [Fact]
-    public async Task Guardar_sede_sin_mapa_sigue_funcionando()
+    public async Task Guardar_sede_sin_mapa_y_sin_resultado_de_direccion_sigue_funcionando()
     {
         var (repo, contador) = Proxy<IMaestrosRepositorio>();
-        var r = await new GuardarSedeCasoDeUso(repo).EjecutarAsync(Sede(null, null), "prueba");
+        var direccion = new DireccionFalsa(null);
+        var r = await new GuardarSedeCasoDeUso(repo, direccion).EjecutarAsync(Sede(null, null), "prueba");
         Assert.Equal(2, r.IdTipoMensaje);
         Assert.Equal(1, contador.Llamadas);
+        Assert.Equal(1, direccion.LlamadasCoordenadas);
+    }
+
+    [Fact]
+    public async Task Guardar_sede_con_pin_no_busca_la_direccion()
+    {
+        var (repo, _) = Proxy<IMaestrosRepositorio>();
+        var direccion = new DireccionFalsa(null) { Punto = (-10m, -77m) };
+        await new GuardarSedeCasoDeUso(repo, direccion).EjecutarAsync(Sede(-12.9m, -76.1m), "prueba");
+        Assert.Equal(0, direccion.LlamadasCoordenadas);
+    }
+
+    [Fact]
+    public async Task Guardar_sede_quitando_la_ubicacion_no_la_busca_de_nuevo()
+    {
+        var (repo, _) = Proxy<IMaestrosRepositorio>();
+        var direccion = new DireccionFalsa(null) { Punto = (-10m, -77m) };
+        await new GuardarSedeCasoDeUso(repo, direccion).EjecutarAsync(Sede(null, null) with { QuitarUbicacion = true }, "prueba");
+        Assert.Equal(0, direccion.LlamadasCoordenadas);
+    }
+
+    [Theory]
+    [InlineData("""[{"lat":"-10.0687","lon":"-78.1518"}]""", true)]
+    [InlineData("""[{"lat":"40.4","lon":"-3.7"}]""", false)]
+    [InlineData("""[]""", false)]
+    [InlineData("""[{"lat":"x","lon":"y"}]""", false)]
+    public void Coordenadas_de_nominatim_solo_se_aceptan_dentro_del_peru(string json, bool valido)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Equal(valido, TW.Intranet.Infraestructura.Adaptadores.NominatimProveedorDireccion.LeerPunto(doc.RootElement) is not null);
     }
 
     [Fact]
@@ -138,6 +169,14 @@ public class DireccionFalsa(string? direccion) : IProveedorDireccion
     {
         Llamadas++;
         return Task.FromResult(direccion);
+    }
+
+    public (decimal Latitud, decimal Longitud)? Punto { get; init; }
+    public int LlamadasCoordenadas { get; private set; }
+    public Task<(decimal Latitud, decimal Longitud)?> ObtenerCoordenadasAsync(string direccion, string? distrito, string? provincia, string? departamento, CancellationToken ct)
+    {
+        LlamadasCoordenadas++;
+        return Task.FromResult(Punto);
     }
 }
 

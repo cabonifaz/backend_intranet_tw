@@ -74,6 +74,10 @@ proc: BEGIN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT(v_num, ' ya está cerrada.') AS Mensaje; LEAVE proc;
     END IF;
+    IF EXISTS (SELECT 1 FROM cierre_os_solicitud c WHERE c.id_os = p_id_os AND c.estado = 'pendiente' AND c.eliminado_en IS NULL) THEN
+        ROLLBACK;
+        SELECT 1 AS IdTipoMensaje, 'El cierre de la orden está esperando a Jefatura: espera su respuesta antes de reprogramar lo pendiente.' AS Mensaje; LEAVE proc;
+    END IF;
     IF EXISTS (SELECT 1 FROM reprogramacion_os_solicitud s WHERE s.id_os = p_id_os AND s.estado = 'pendiente' AND s.eliminado_en IS NULL) THEN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT('La reprogramación de ', v_num, ' ya está esperando la aprobación de Jefatura.') AS Mensaje; LEAVE proc;

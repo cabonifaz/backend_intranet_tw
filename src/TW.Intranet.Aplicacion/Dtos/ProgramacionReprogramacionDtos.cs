@@ -91,7 +91,15 @@ public record ProgramacionPreparadaDto(
     int     ComentarioMaximo,
     IReadOnlyList<TecnicoReprogramacionDto> Tecnicos,
     IReadOnlyList<EquipoReprogramacionDto>  Equipos,
-    IReadOnlyList<MotivoDto> Motivos);
+    IReadOnlyList<MotivoDto> Motivos)
+{
+    /// <summary>#4520: cantidad mínima guardada (null = programación por equipos elegidos).</summary>
+    public int? EquiposMinimos       { get; init; }
+    /// <summary>#4520: equipos de la OS (sin los eliminados).</summary>
+    public int  CantidadTotalEquipos { get; init; }
+    /// <summary>#4520: tope del mínimo = equipos pendientes de la OS + los que ya tiene esta visita.</summary>
+    public int  EquiposDisponibles   { get; init; }
+}
 
 public record SolicitudReprogramacionDto(
     long    IdSolicitud,

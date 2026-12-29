@@ -4,6 +4,8 @@
 -- (puede_reprogramar = 0) si la programación está cancelada, el servicio ya empezó o, para el Asistente, ya hay una solicitud pendiente.
 -- Solo lectura. Acceso: prog_gestionar.
 -- Resultados: 1 mensaje, 2 programación, 3 técnicos actuales, 4 equipos de la OS (reservado 0/1), 5 motivos.
+-- #4520 (28/12/2026): la programación trae equipos_minimos (NULL = por equipos elegidos), cantidad_total_equipos y
+--   equipos_disponibles (pendientes de la OS + los que ya tiene esta visita = tope del mínimo, igual que SP_AplicarCambiosProgramacion).
 DROP PROCEDURE IF EXISTS SP_PrepararReprogramacion;
 
 DELIMITER $$
@@ -68,7 +70,15 @@ proc: BEGIN
                                                WHERE rp.id_programacion = pr.id_programacion AND rp.estado = 'pendiente' AND rp.eliminado_en IS NULL)
                      THEN 'Ya hay una solicitud de reprogramación pendiente del Jefe.'
                 ELSE NULL END                                                                             AS motivo_no_reprogramable,
-           400                                                                                            AS comentario_maximo
+           400                                                                                            AS comentario_maximo,
+           pr.equipos_minimos,
+           (SELECT COUNT(*) FROM os_equipo oe WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL)      AS cantidad_total_equipos,
+           (SELECT COUNT(*) FROM os_equipo oe
+            WHERE oe.id_os = os.id_os AND oe.eliminado_en IS NULL
+              AND (FN_EquipoPendienteProgramar(os.id_os, oe.id_equipo) = 1
+                   OR EXISTS (SELECT 1 FROM programacion_equipo pe
+                              WHERE pe.id_programacion = pr.id_programacion AND pe.id_equipo = oe.id_equipo
+                                AND pe.eliminado_en IS NULL)))                                            AS equipos_disponibles
     FROM programacion pr
     JOIN orden_servicio os          ON os.id_os = pr.id_os
     LEFT JOIN cliente c             ON c.id_cliente = os.id_cliente

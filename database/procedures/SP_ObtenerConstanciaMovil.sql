@@ -4,7 +4,7 @@
 -- Resultados: 1 mensaje · 2 cabecera (1 fila) · 3 equipos intervenidos (los informes completos) · 4 responsables que faltan firmar.
 --   Cabecera: cliente, dirección fiscal, contacto en planta (nombre, cargo, teléfono, correo), RQ, OS, fecha (Lima) y el resumen de informes (firmados de N) ·
 --     la firma del cliente (modo, quién firmó, cuándo, trazos; foto = hay formato físico) · generada_en · cerrada_en · envío (en_espera | enviado | error |
---     desactivado | sin_correo, a qué correo y cuándo) · puede_generar (hay firma del cliente y al menos un informe completo) · envio_activo (parámetro
+--     desactivado | sin_correo, a qué correo y cuándo) · puede_generar (el cliente ya firmó —teléfono, formato físico o link/QR— y hay al menos un informe completo; enviar el link no basta) · envio_activo (parámetro
 --     CONSTANCIA_ENVIO_CORREO = 1: el caso de uso envía la constancia al correo del contacto al cerrar el servicio).
 --   Equipo: marca, modelo, serie, capacidad, d y e (división mínima y de verificación), ubicación, procedencia (variables ambientales HU-09) y el certificado
 --     del informe (informe_tecnico.numero_certificado, HU-14).
@@ -72,7 +72,7 @@ proc: BEGIN
            IF(k.ruta_foto IS NULL, 0, 1) AS tiene_foto,
            IF(k.firmado_en IS NULL, 0, 1) AS firmada, CONVERT_TZ(k.generada_en, '+00:00', '-05:00') AS generada_en, CONVERT_TZ(k.cerrada_en, '+00:00', '-05:00') AS cerrada_en,
            IFNULL(k.envio_estado, 'en_espera') AS envio_estado, k.envio_destino AS envio_destino, CONVERT_TZ(k.envio_en, '+00:00', '-05:00') AS envio_en, k.envio_detalle AS envio_detalle,
-           IF(v_comp > 0 AND k.cerrada_en IS NULL AND (k.firmado_en IS NOT NULL OR (v_enlace = 1 AND v_comp >= v_inf)), 1, 0) AS puede_generar,
+           IF(v_comp > 0 AND k.cerrada_en IS NULL AND k.firmado_en IS NOT NULL, 1, 0) AS puede_generar,
            v_enlace AS enlace_enviado, v_prog AS id_programacion,
            IF(IFNULL((SELECT MAX(m.Num2) FROM tabla_maestra m WHERE m.Descripcion = 'PARAMETRO_PROGRAMACION' AND m.String2 = 'CONSTANCIA_ENVIO_CORREO' AND m.eliminado_en IS NULL), 0) = 1, 1, 0) AS envio_activo
     FROM   orden_servicio os
