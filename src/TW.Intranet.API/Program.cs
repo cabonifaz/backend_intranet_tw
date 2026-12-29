@@ -288,6 +288,10 @@ builder.Services.AddScoped<MarcarNotificacionMovilCasoDeUso>();
 builder.Services.AddScoped<IDemorasMovilRepositorio, DemorasMovilRepositorio>();
 builder.Services.AddScoped<ObtenerDemorasMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarDemoraMovilCasoDeUso>();
+// App Mobile M18 — evaluaciones de Servicio Técnico (lista del técnico, iniciar y finalizar)
+builder.Services.AddScoped<IEvaluacionesMovilRepositorio, EvaluacionesMovilRepositorio>();
+builder.Services.AddScoped<ObtenerEvaluacionesMovilCasoDeUso>();
+builder.Services.AddScoped<CambiarEstadoEvaluacionMovilCasoDeUso>();
 // App Mobile HU-06 — registro de llegada y Hard Stop
 builder.Services.AddScoped<ILlegadaMovilRepositorio, LlegadaMovilRepositorio>();
 builder.Services.AddScoped<ILlegadaForzadaRepositorio, LlegadaForzadaRepositorio>();
