@@ -235,7 +235,10 @@ public class ProgramarMasivoCasoDeUso(IProgramacionRepositorio repositorio, Crea
         foreach (var item in items)
         {
             ordenes.TryGetValue(item.IdOs, out var orden);
-            var equipos = item.IdsEquipos is { Count: > 0 } ? item.IdsEquipos : orden?.IdsEquipos.ToList() ?? [];
+            // #4520: con cantidad mínima no se eligen equipos (los toma el técnico en la app)
+            var minimo  = item.EquiposMinimos is > 0 ? item.EquiposMinimos : null;
+            var equipos = minimo is not null ? []
+                        : item.IdsEquipos is { Count: > 0 } ? item.IdsEquipos : orden?.IdsEquipos.ToList() ?? [];
             var r = await crear.EjecutarAsync(new CrearProgramacionDto
             {
                 IdOs               = item.IdOs,
@@ -246,6 +249,7 @@ public class ProgramarMasivoCasoDeUso(IProgramacionRepositorio repositorio, Crea
                 IdsTecnicosApoyo   = d.IdsTecnicosApoyo,
                 IdsEquipos         = equipos,
                 Observaciones      = d.Observaciones,
+                EquiposMinimos     = minimo,
             }, idUsuario, ct);
 
             if (r.IdTipoMensaje == 2 && r.Datos is { } p)

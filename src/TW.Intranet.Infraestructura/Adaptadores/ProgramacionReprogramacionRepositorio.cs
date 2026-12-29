@@ -84,6 +84,9 @@ public class ProgramacionReprogramacionRepositorio(CadenaConexionBd conexion) : 
                 var puede  = Booleano(r, "puede_reprogramar");
                 var motNo  = Texto(r, "motivo_no_reprogramable");
                 var maxCom = Entero(r, "comentario_maximo");
+                var minimo = Tiene(r, "equipos_minimos") ? EnteroNulo(r, "equipos_minimos") : null;
+                var totEq  = Tiene(r, "cantidad_total_equipos") ? Entero(r, "cantidad_total_equipos") : nEq;
+                var dispEq = Tiene(r, "equipos_disponibles") ? Entero(r, "equipos_disponibles") : nEq;
 
                 await r.NextResultAsync(ct);
                 var tecnicos = await LeerTecnicosAsync(r, ct);
@@ -94,7 +97,8 @@ public class ProgramacionReprogramacionRepositorio(CadenaConexionBd conexion) : 
 
                 return new RespuestaDto<ProgramacionPreparadaDto>(2, mensaje,
                     new ProgramacionPreparadaDto(idProg, codigo, estado, label, idOs, numero, tipo, estOs, razon, sede, ubic, tserv,
-                        fecha, hIni, hFin, durac, idTec, tec, nEq, viat, modo, idSol, puede, motNo, maxCom, tecnicos, equipos, motivos));
+                        fecha, hIni, hFin, durac, idTec, tec, nEq, viat, modo, idSol, puede, motNo, maxCom, tecnicos, equipos, motivos)
+                    { EquiposMinimos = minimo, CantidadTotalEquipos = totEq, EquiposDisponibles = dispEq });
             },
             ct);
 

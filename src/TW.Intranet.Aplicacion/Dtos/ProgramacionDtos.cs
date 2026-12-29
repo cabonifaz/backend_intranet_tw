@@ -243,6 +243,11 @@ public class ItemProgramarMasivoDto
     public string?     HoraInicio { get; set; }
     public string?     HoraFin    { get; set; }
     public List<long>? IdsEquipos { get; set; }
+    /// <summary>
+    /// #4520: cantidad mínima de equipos de esta orden. Mayor que 0 = programación por cantidad mínima (IdsEquipos se ignora; el tope
+    /// lo valida SP_CrearProgramacion y, si lo supera, solo falla esta orden). Null o 0 = por equipos elegidos (comportamiento anterior).
+    /// </summary>
+    public int?        EquiposMinimos { get; set; }
 }
 
 /// <summary>Orden del lote validado por SP_ValidarLoteProgramacionMasiva.</summary>
