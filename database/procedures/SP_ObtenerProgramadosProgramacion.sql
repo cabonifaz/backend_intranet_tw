@@ -122,8 +122,14 @@ proc: BEGIN
         t.id_tipo_servicio, t.tipo_servicio, t.ssoma_motivo, t.id_programacion, t.codigo_programacion,
         -- Programación parcial y #4520 (cantidad mínima): equipos sin visita y "Mínimo X · Tomados Y · Atendidos Z"
         t.equipos_pendientes_programar, t.n_programaciones, t.equipos_minimos, t.equipos_tomados, t.equipos_atendidos,
-        -- #4519: expuesto a la bandeja (ver comentario en SP_ObtenerPendientesProgramacion)
-        t.incluye_venta,
+        -- #4519: expuesto a la bandeja (ver comentario en SP_ObtenerPendientesProgramacion).
+        IF(t.tipo = 'OS'
+           AND (EXISTS (SELECT 1 FROM os_concepto oc JOIN suministros s ON s.id_suministro = oc.id_suministro
+                        WHERE oc.id_os = t.id_os AND oc.eliminado_en IS NULL AND s.clase IN ('equipo', 'instrumento', 'pesa'))
+                OR EXISTS (SELECT 1 FROM propuesta_item i
+                           JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase IN ('equipo', 'instrumento', 'pesa')
+                           WHERE i.id_propuesta = t.id_propuesta AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0)),
+           1, 0)                                                                   AS incluye_venta,
         t.fecha_ejecucion,
         TIME_FORMAT(t.hora_inicio, '%H:%i')                                           AS hora_inicio,
         TIME_FORMAT(t.hora_fin, '%H:%i')                                              AS hora_fin,

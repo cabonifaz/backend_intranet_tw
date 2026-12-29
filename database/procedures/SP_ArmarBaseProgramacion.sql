@@ -164,16 +164,6 @@ BEGIN
             WHERE pe.eliminado_en IS NULL
               AND pe.id_programacion = (SELECT MAX(px.id_programacion) FROM programacion px
                                         WHERE px.id_os = os.id_os AND px.estado <> 'cancelada' AND px.eliminado_en IS NULL)) AS equipos_atendidos,
-           -- #4519: la OS incluye venta de equipos (clase equipo/instrumento/pesa) — misma regla que valida SP_CrearProgramacion y expone SP_PrepararProgramacion.
-           -- Expuesto en la bandeja para que el front pueda advertir en la programación masiva ANTES de entrar a la ficha.
-           -- Ojo: la propuesta puede estar en os.id_propuesta o heredarse del expediente, igual que en el COALESCE de más arriba.
-           IF(os.tipo = 'OS'
-              AND (EXISTS (SELECT 1 FROM os_concepto oc JOIN suministros s ON s.id_suministro = oc.id_suministro
-                           WHERE oc.id_os = os.id_os AND oc.eliminado_en IS NULL AND s.clase IN ('equipo', 'instrumento', 'pesa'))
-                   OR EXISTS (SELECT 1 FROM propuesta_item i
-                              JOIN suministros s ON s.id_suministro = i.id_catalogo_item AND s.clase IN ('equipo', 'instrumento', 'pesa')
-                              WHERE i.id_propuesta = COALESCE(os.id_propuesta, e.id_propuesta) AND i.eliminado_en IS NULL AND IFNULL(i.es_espaciado, 0) = 0)),
-              1, 0)                                                                 AS incluye_venta,
            -- El cliente observó la fecha (pidió reprogramar) y todavía no se corrigió: la respuesta es posterior al último cambio
            (SELECT IF(COUNT(*) > 0, 1, 0)
             FROM programacion pr
