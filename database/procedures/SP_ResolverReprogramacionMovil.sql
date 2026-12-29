@@ -128,6 +128,13 @@ proc: BEGIN
         DROP TEMPORARY TABLE IF EXISTS tmp_rp_pend;
     END IF;
 
+    -- Aprobada: la orden sigue abierta (vuelve a Programación Operativa), así que un cierre completo que estuviera esperando ya no aplica
+    IF v_aprobar = 1 THEN
+        UPDATE cierre_os_solicitud
+        SET    estado = 'rechazada', id_jefe = p_id_jefe, resuelto_en = NOW(), comentario = 'Se aprobó reprogramar lo pendiente: la orden sigue abierta.', modificado_por = p_id_jefe
+        WHERE  id_os = v_id_os AND estado = 'pendiente' AND eliminado_en IS NULL;
+    END IF;
+
     UPDATE reprogramacion_os_solicitud
     SET    estado = IF(v_aprobar = 1, 'aprobada', 'rechazada'), id_jefe = p_id_jefe, resuelto_en = NOW(), comentario = v_com, modificado_por = p_id_jefe
     WHERE  id_solicitud = p_id_solicitud;

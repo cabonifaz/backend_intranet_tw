@@ -3,7 +3,7 @@
 -- Una fila por OS o por visita (os_constancia). El estado de los informes lo arma SP_ArmarFirmasOsMovil (una sola vez). Se necesita al menos un informe completo.
 --   p_accion = firma   : firma del cliente por dispositivo (p_trazos ≤ 30 000 caracteres + p_hash SHA-256) y p_nombre (quien firmó, 3 a 150).
 --              fisico  : foto del formato en papel (p_ruta_foto, guardada por el caso de uso) y p_nombre (quien firmó). Es OPCIONAL: se suma a la firma del cliente.
---              generar : "Generar constancia": exige la firma del cliente; deja la constancia generada (una sola vez).
+--              generar : "Generar constancia": exige la firma del cliente YA confirmada (enviar el link o QR no basta; al firmar el cliente se habilita); deja la constancia generada (una sola vez).
 --   Con el servicio ya cerrado no se cambia nada. Orden de bloqueos: orden_servicio → constancia. Auditoría: auditoria_evento (entidad os_constancia).
 -- Resultados: 1 mensaje (1 regla de negocio · 2 éxito · 3 error) · 2 (solo éxito) generada, listo (todos los informes completos y los responsables resueltos),
 --   cierre_listo (listo + firmada + generada y sin cerrar: el caso de uso genera el PDF y registra el cierre), ruta_foto_anterior.
@@ -101,12 +101,16 @@ proc: BEGIN
                modo = IF(trazos IS NULL, 'fisico', modo), modificado_por = p_id_usuario WHERE id_os = p_id_os AND clave_visita = IFNULL(v_prog, 0);
         SET v_firmada = IFNULL(v_firmada, v_ahora), v_texto = CONCAT('Formato físico de la constancia firmado por ', p_nombre, '.');
     ELSE
-        -- Sin firma todavía solo se genera si el cliente ya tiene su link o QR vigente; el servicio no se cierra hasta que firme
-        IF v_firmada IS NULL AND (v_comp < v_inf OR NOT EXISTS (SELECT 1 FROM os_firma_enlace e
-                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND (e.id_programacion <=> v_prog)
-                                    AND e.usado_en IS NULL AND e.vence_en > v_ahora)) THEN
+        -- Solo se genera con la firma del cliente CONFIRMADA (en el teléfono, formato físico o desde su link o QR, que al firmar graba firmado_en).
+        -- Enviar el link no basta: el sistema espera a que el cliente firme.
+        IF v_firmada IS NULL THEN
             ROLLBACK;
-            SELECT 1 AS IdTipoMensaje, 'Primero el cliente debe firmar la constancia o debes enviarle el link o QR.' AS Mensaje; LEAVE proc;
+            SELECT 1 AS IdTipoMensaje, IF(EXISTS (SELECT 1 FROM os_firma_enlace e
+                                                  WHERE e.id_os = p_id_os AND e.clave IS NULL AND (e.id_programacion <=> v_prog)
+                                                    AND e.usado_en IS NULL AND e.vence_en > v_ahora),
+                                          'El cliente aún no firma desde su link o QR: la constancia se podrá generar cuando firme.',
+                                          'Primero el cliente debe firmar la constancia (en el teléfono, en formato físico o desde el link o QR).') AS Mensaje;
+            LEAVE proc;
         END IF;
         IF v_gen IS NULL THEN
             UPDATE os_constancia SET generada_en = v_ahora, generada_por = p_id_usuario, modificado_por = p_id_usuario

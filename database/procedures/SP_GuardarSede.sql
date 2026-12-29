@@ -4,6 +4,7 @@
 -- GPS (SP_EvaluarLlegadaMovil), el mapa, la distancia y la ETA del seguimiento.
 --   Ubicación: van las dos o ninguna; dentro del recuadro de Perú (latitud -18.5..-0.5, longitud -82..-68). Al EDITAR, si no llegan (NULL) se conserva la que había
 --   (el front viejo no las envía y no debe borrarlas); para quitarla, p_quitar_ubicacion = 1.
+--   p_ubicacion_estimada = 1: las coordenadas las buscó el backend con la dirección escrita (aproximadas). Al editar solo se aplican si la sede no tenía ubicación.
 -- p_referencia: pistas de llegada ("frente al grifo, portón negro"); antes urbanizacion (migración 116).
 -- p_tipo_instalacion: opcional desde la reunión con el cliente del 14/12 (no lo usan); al editar sin valor se conserva el que había.
 -- ============================================================
@@ -23,6 +24,7 @@ CREATE PROCEDURE SP_GuardarSede(
     IN p_latitud          DECIMAL(10,7),
     IN p_longitud         DECIMAL(10,7),
     IN p_quitar_ubicacion TINYINT,
+    IN p_ubicacion_estimada TINYINT,
     IN p_usu_cre          VARCHAR(100)
 )
 proc: BEGIN
@@ -60,8 +62,9 @@ proc: BEGIN
                 distrito         = p_distrito,
                 referencia       = p_referencia,
                 direccion_exacta = p_direccion_exacta,
-                latitud          = IF(IFNULL(p_quitar_ubicacion, 0) = 1, NULL, COALESCE(p_latitud, latitud)),
-                longitud         = IF(IFNULL(p_quitar_ubicacion, 0) = 1, NULL, COALESCE(p_longitud, longitud)),
+                -- Si las coordenadas salieron de la dirección escrita (p_ubicacion_estimada = 1) solo se aplican a una sede que no tenía ubicación: no pisan un pin exacto
+                latitud          = IF(IFNULL(p_quitar_ubicacion, 0) = 1, NULL, IF(IFNULL(p_ubicacion_estimada, 0) = 1, COALESCE(latitud, p_latitud), COALESCE(p_latitud, latitud))),
+                longitud         = IF(IFNULL(p_quitar_ubicacion, 0) = 1, NULL, IF(IFNULL(p_ubicacion_estimada, 0) = 1, COALESCE(longitud, p_longitud), COALESCE(p_longitud, longitud))),
                 UsuMod           = p_usu_cre,
                 FchMod           = NOW()
             WHERE id_sede = p_id_sede AND SoftDelete = 0;
