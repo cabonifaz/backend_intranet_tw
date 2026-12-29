@@ -288,6 +288,10 @@ builder.Services.AddScoped<MarcarNotificacionMovilCasoDeUso>();
 builder.Services.AddScoped<IDemorasMovilRepositorio, DemorasMovilRepositorio>();
 builder.Services.AddScoped<ObtenerDemorasMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarDemoraMovilCasoDeUso>();
+// App Mobile M18 — evaluaciones de Servicio Técnico (lista del técnico, iniciar y finalizar)
+builder.Services.AddScoped<IEvaluacionesMovilRepositorio, EvaluacionesMovilRepositorio>();
+builder.Services.AddScoped<ObtenerEvaluacionesMovilCasoDeUso>();
+builder.Services.AddScoped<CambiarEstadoEvaluacionMovilCasoDeUso>();
 // App Mobile HU-06 — registro de llegada y Hard Stop
 builder.Services.AddScoped<ILlegadaMovilRepositorio, LlegadaMovilRepositorio>();
 builder.Services.AddScoped<ILlegadaForzadaRepositorio, LlegadaForzadaRepositorio>();
@@ -624,6 +628,17 @@ builder.Services.AddScoped<DescargaEnvioSsomaCasoDeUso>();    // #4488 link púb
 builder.Services.AddScoped<IEmisionCertificadosRepositorio, EmisionCertificadosRepositorio>();
 builder.Services.AddScoped<ConsultarEmisionCertificadosCasoDeUso>();
 builder.Services.AddScoped<GestionarCertificadosOmCasoDeUso>();
+// M18 Evaluaciones de Servicio Técnico (HU-102 a HU-104)
+builder.Services.AddScoped<IEvaluacionesRepositorio, EvaluacionesRepositorio>();
+builder.Services.AddScoped<ObtenerTecnicosEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerEquiposClienteEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerRqsElegiblesEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerMotivosAnulacionEvaluacionCasoDeUso>();
+builder.Services.AddScoped<GuardarEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ObtenerBandejaEvaluacionesCasoDeUso>();
+builder.Services.AddScoped<ObtenerDetalleEvaluacionCasoDeUso>();
+builder.Services.AddScoped<ReprogramarEvaluacionCasoDeUso>();
+builder.Services.AddScoped<AnularEvaluacionCasoDeUso>();
 // Conformidad del cliente por visita (programación parcial, fase 3)
 builder.Services.AddScoped<IConformidadesOsRepositorio, ConformidadesOsRepositorio>();
 builder.Services.AddScoped<ConformidadesOsCasoDeUso>();
