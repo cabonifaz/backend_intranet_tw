@@ -3,6 +3,8 @@
 -- Lista paginada de requerimientos con KPIs.
 -- Alcance (pedido 14, SP_ObtenerAlcanceCrm): usuario → sus RQs + suplencias vigentes;
 --       supervisor / administrador / visor → su área; gerencia / TI → todo. KPIs sobre el mismo subconjunto.
+-- #172 (29-dic): Servicio Técnico ve todos los RQ con id_area = 'servicio_tecnico'
+--                (override del alcance por responsable, solo lectura desde la bandeja).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerRequerimientos;
 
@@ -23,35 +25,58 @@ BEGIN
     DECLARE v_solo_propio TINYINT DEFAULT 1;
     DECLARE v_ids         TEXT;
     DECLARE v_area        VARCHAR(40);
+    DECLARE v_id_area_st  INT DEFAULT NULL;
+    DECLARE v_es_st       TINYINT DEFAULT 0;
     SET v_offset = (p_pagina - 1) * p_por_pagina;
     SET v_limit  = p_por_pagina;
 
     -- Pedido 14: alcance por usuario autenticado (p_rol queda solo por compatibilidad)
     CALL SP_ObtenerAlcanceCrm(p_id_usuario, v_ver_todo, v_solo_propio, v_ids, v_area);
 
+    -- #172: ST ve TODOS los RQ cuya id_area apunte a 'servicio_tecnico'.
+    IF v_area = 'servicio_tecnico' THEN
+        SET v_es_st = 1;
+        SELECT Num1 INTO v_id_area_st
+        FROM tabla_maestra
+        WHERE IdMaestro = 64 AND IdEmpresa = 1 AND String2 = 'servicio_tecnico'
+        LIMIT 1;
+    END IF;
+
     -- 1. Header
     SELECT 2 AS IdTipoMensaje, 'Éxito.' AS Mensaje;
 
-    -- 2. KPIs (globales para jefe/admin, filtrados por usuario para comercial)
+    -- 2. KPIs
     SELECT
         (SELECT COUNT(*) FROM requerimiento
          WHERE estado NOT IN ('cerrado','anulado') AND SoftDelete = 0
-           AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
-                OR (id_responsable IS NULL AND v_solo_propio = 0))) AS rq_activos,
+           AND (
+                (v_es_st = 1 AND id_area = v_id_area_st)
+             OR (v_es_st = 0 AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
+                                  OR (id_responsable IS NULL AND v_solo_propio = 0)))
+           )) AS rq_activos,
         (SELECT COUNT(*) FROM requerimiento
          WHERE estado = 'nuevo' AND SoftDelete = 0
-           AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
-                OR (id_responsable IS NULL AND v_solo_propio = 0))) AS sin_propuesta,
+           AND (
+                (v_es_st = 1 AND id_area = v_id_area_st)
+             OR (v_es_st = 0 AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
+                                  OR (id_responsable IS NULL AND v_solo_propio = 0)))
+           )) AS sin_propuesta,
         (SELECT COUNT(*) FROM requerimiento
          WHERE estado NOT IN ('cerrado','anulado') AND SoftDelete = 0
            AND id_prioridad = 1 AND DATEDIFF(NOW(), fecha_creacion) >= 7
-           AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
-                OR (id_responsable IS NULL AND v_solo_propio = 0))) AS sla_urgentes,
+           AND (
+                (v_es_st = 1 AND id_area = v_id_area_st)
+             OR (v_es_st = 0 AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
+                                  OR (id_responsable IS NULL AND v_solo_propio = 0)))
+           )) AS sla_urgentes,
         (SELECT COUNT(*) FROM requerimiento
          WHERE estado IN ('nuevo','en_proceso','con_propuesta') AND SoftDelete = 0
            AND DATEDIFF(NOW(), fecha_creacion) > 15
-           AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
-                OR (id_responsable IS NULL AND v_solo_propio = 0))) AS bloqueados;
+           AND (
+                (v_es_st = 1 AND id_area = v_id_area_st)
+             OR (v_es_st = 0 AND (v_ver_todo = 1 OR FIND_IN_SET(id_responsable, v_ids) > 0
+                                  OR (id_responsable IS NULL AND v_solo_propio = 0)))
+           )) AS bloqueados;
 
     -- 3. Lista paginada
     SELECT
@@ -91,8 +116,11 @@ BEGIN
            OR r.numero        LIKE CONCAT('%', p_busqueda, '%')
            OR c.razon_social  LIKE CONCAT('%', p_busqueda, '%')
            OR c.ruc           LIKE CONCAT('%', p_busqueda, '%'))
-      AND (v_ver_todo = 1 OR FIND_IN_SET(r.id_responsable, v_ids) > 0
-           OR (r.id_responsable IS NULL AND v_solo_propio = 0))
+      AND (
+            (v_es_st = 1 AND r.id_area = v_id_area_st)
+         OR (v_es_st = 0 AND (v_ver_todo = 1 OR FIND_IN_SET(r.id_responsable, v_ids) > 0
+                              OR (r.id_responsable IS NULL AND v_solo_propio = 0)))
+      )
     ORDER BY r.fecha_creacion DESC
     LIMIT v_limit OFFSET v_offset;
 
@@ -106,8 +134,11 @@ BEGIN
            OR r.numero        LIKE CONCAT('%', p_busqueda, '%')
            OR c.razon_social  LIKE CONCAT('%', p_busqueda, '%')
            OR c.ruc           LIKE CONCAT('%', p_busqueda, '%'))
-      AND (v_ver_todo = 1 OR FIND_IN_SET(r.id_responsable, v_ids) > 0
-           OR (r.id_responsable IS NULL AND v_solo_propio = 0));
+      AND (
+            (v_es_st = 1 AND r.id_area = v_id_area_st)
+         OR (v_es_st = 0 AND (v_ver_todo = 1 OR FIND_IN_SET(r.id_responsable, v_ids) > 0
+                              OR (r.id_responsable IS NULL AND v_solo_propio = 0)))
+      );
 
 END //
 
