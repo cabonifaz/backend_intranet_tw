@@ -54,6 +54,40 @@ public class PropuestasRepositorio(CadenaConexionBd conexion)
                     descripcion, existente, esAcred, cantAdj, condCliente, condCodigo));
             }, ct);
 
+    // ── RQ elegibles para nueva propuesta (HU-07, modal "Elegir RQ") ──────────
+    public Task<RespuestaDto<IReadOnlyList<RqElegiblePropuestaDto>>> ListarRqsElegiblesPropuestaAsync(string? q, long idUsuario, CancellationToken ct)
+        => EjecutarAsync<IReadOnlyList<RqElegiblePropuestaDto>>("SP_ObtenerRqsElegiblesPropuesta",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_q",          Valor(q));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var filas = new List<(long IdRq, string? Numero, DateTime? Fecha, long IdCliente, string? Cliente, string? Ruc, string? Descripcion,
+                                      DateTime? Solicitada, long? IdComercial, string? Comercial, long? IdSedeRq, string? AreaLabel)>();
+                while (await r.ReadAsync(ct))
+                    filas.Add((EnteroLargo(r, "id_rq"), Texto(r, "numero_rq"), FechaHora(r, "fecha_rq"), EnteroLargo(r, "id_cliente"), Texto(r, "cliente"),
+                               Texto(r, "ruc"), Texto(r, "descripcion_cliente"), FechaHora(r, "fecha_solicitada"), EnteroLargoNulo(r, "id_comercial"),
+                               Texto(r, "comercial"), EnteroLargoNulo(r, "id_sede_rq"), Texto(r, "area_label")));
+
+                await r.NextResultAsync(ct);
+                var sedes = new Dictionary<long, List<SedeRqPropuestaDto>>();
+                while (await r.ReadAsync(ct))
+                {
+                    var idCliente = EnteroLargo(r, "id_cliente");
+                    if (!sedes.TryGetValue(idCliente, out var lista)) sedes[idCliente] = lista = [];
+                    lista.Add(new SedeRqPropuestaDto(EnteroLargo(r, "id_sede"), Texto(r, "nombre") ?? "", Texto(r, "direccion"), Texto(r, "ciudad")));
+                }
+
+                IReadOnlyList<RqElegiblePropuestaDto> resultado = filas.Select(f => new RqElegiblePropuestaDto(
+                    f.IdRq, f.Numero, f.Fecha, f.IdCliente, f.Cliente, f.Ruc, f.Descripcion, f.Solicitada, f.IdComercial, f.Comercial, f.IdSedeRq,
+                    f.AreaLabel, sedes.TryGetValue(f.IdCliente, out var s) ? s : [])).ToList();
+                return new(2, mensaje, resultado);
+            },
+            ct);
+
     // ── Listado (bandeja HU-08) ───────────────────────────────────────────────
     public Task<RespuestaDto<PropuestasPaginadoDto>> ObtenerPropuestasAsync(FiltrosPropuestasDto f, long idUsuario, CancellationToken ct)
         => EjecutarAsync("SP_ObtenerPropuestas",

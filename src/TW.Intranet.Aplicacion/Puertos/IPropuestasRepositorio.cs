@@ -7,6 +7,10 @@ public interface IPropuestasRepositorio
     Task<RespuestaDto<DatosNuevaPropuestaDto>> ObtenerDatosNuevaPropuestaAsync(
         long idRequerimiento, CancellationToken ct);
 
+    /// <summary>HU-07 — RQ elegibles para iniciar propuesta (áreas Comercial y Metrología).</summary>
+    Task<RespuestaDto<IReadOnlyList<RqElegiblePropuestaDto>>> ListarRqsElegiblesPropuestaAsync(
+        string? q, long idUsuario, CancellationToken ct);
+
     Task<RespuestaDto<PropuestasPaginadoDto>> ObtenerPropuestasAsync(
         FiltrosPropuestasDto filtros, long idUsuario, CancellationToken ct);
 

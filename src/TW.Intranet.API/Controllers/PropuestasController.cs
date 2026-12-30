@@ -13,6 +13,7 @@ namespace TW.Intranet.API.Controllers;
 [Authorize]
 public class PropuestasController(
     ObtenerDatosNuevaPropuestaCasoDeUso obtenerDatosNueva,
+    ObtenerRqsElegiblesPropuestaCasoDeUso obtenerRqsElegibles,
     ObtenerPropuestasCasoDeUso          obtenerPropuestas,
     ObtenerPropuestaPorIdCasoDeUso      obtenerPropuestaPorId,
     GuardarPropuestaCasoDeUso           guardarPropuesta,
@@ -53,6 +54,12 @@ public class PropuestasController(
     [HttpGet("nueva")]
     public async Task<IActionResult> ObtenerDatosNueva([FromQuery] long idRequerimiento, CancellationToken ct = default)
         => Responder(await obtenerDatosNueva.EjecutarAsync(idRequerimiento, ct), noEncontradoComo404: true);
+
+    /// <summary>HU-07 — RQ derivados a Comercial o Metrología, activos. Alimenta el modal "Elegir RQ" al crear propuesta. ?q=</summary>
+    [RequierePermiso("propuesta_guardar")]
+    [HttpGet("rqs-elegibles")]
+    public async Task<IActionResult> RqsElegibles([FromQuery] string? q, CancellationToken ct = default)
+        => Responder(await obtenerRqsElegibles.EjecutarAsync(q, IdUsuarioActual, ct));
 
     /// <summary>
     /// Bandeja de propuestas (HU-08). Filtros por query string: idRequerimiento, estado (BD),
