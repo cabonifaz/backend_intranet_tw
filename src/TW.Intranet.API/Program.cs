@@ -675,6 +675,7 @@ builder.Services.AddScoped<CambiarEstadoEquipoClienteCasoDeUso>();
 // ── INYECCIÓN DE DEPENDENCIAS — Propuestas (HU-07 / HU-08 / HU-09 / HU-10 / HU-11 / HU-12) ───────────────────
 builder.Services.AddScoped<IPropuestasRepositorio, PropuestasRepositorio>();
 builder.Services.AddScoped<ObtenerDatosNuevaPropuestaCasoDeUso>();
+builder.Services.AddScoped<ObtenerRqsElegiblesPropuestaCasoDeUso>();
 builder.Services.AddScoped<ObtenerPropuestasCasoDeUso>();
 builder.Services.AddScoped<ObtenerPropuestaPorIdCasoDeUso>();
 builder.Services.AddScoped<GuardarPropuestaCasoDeUso>();
