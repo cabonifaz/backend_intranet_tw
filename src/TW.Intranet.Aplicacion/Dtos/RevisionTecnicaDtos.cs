@@ -476,6 +476,34 @@ public class EnsayoGuardarDto
     public string?  Resultado  { get; set; }
 }
 
+/// <summary>#4522 Petición de previsualización: el front envía las lecturas actuales del supervisor sin persistir.</summary>
+public class PrevisualizarEnsayosInformeDto
+{
+    public List<EnsayoPreviewEntradaDto>? Ensayos { get; set; }
+}
+
+public class EnsayoPreviewEntradaDto
+{
+    public long?    IdEnsayo { get; set; }
+    public string?  Tipo     { get; set; }
+    public string?  Punto    { get; set; }
+    public decimal? Carga    { get; set; }
+    public decimal? Lectura  { get; set; }
+}
+
+/// <summary>#4522 Resultado del preview: lecturas recalculadas + resumen del informe.</summary>
+public record PrevisualizacionEnsayosInformeDto(
+    IReadOnlyList<EnsayoPreviewResultadoDto> Ensayos,
+    ResumenEnsayosPreviewDto Resumen);
+
+public record EnsayoPreviewResultadoDto(
+    long? IdEnsayo, string? Tipo, string? Punto, decimal? Carga, decimal? Lectura,
+    decimal? Error, decimal? Tolerancia, string? Resultado, bool Critico);
+
+public record ResumenEnsayosPreviewDto(
+    string? ResultadoGlobal, decimal? ErrorMaximo, int Criticos,
+    string? ClaseEquipo, decimal? EEquipo);
+
 public class ObservacionGuardarDto
 {
     public long?   Id              { get; set; }

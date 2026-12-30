@@ -113,6 +113,36 @@ public class RevisionTecnicaRepositorio(CadenaConexionBd conexion) : Repositorio
                 return new RespuestaDto<InformeGuardadoDto>(2, mensaje, fila);
             }, ct);
 
+    public Task<RespuestaDto<PrevisualizacionEnsayosInformeDto>> PrevisualizarEnsayosAsync(long idInforme, PrevisualizarEnsayosInformeDto datos, long idUsuario, CancellationToken ct)
+        => EjecutarAsync("SP_PrevisualizarEnsayosInformeRt",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario);
+                p.AddWithValue("p_id_informe", idInforme);
+                p.AddWithValue("p_json",       Json(new { ensayos = datos.Ensayos ?? [] }));
+            },
+            async (r, mensaje) =>
+            {
+                await r.NextResultAsync(ct);
+                var filas = new List<EnsayoPreviewResultadoDto>();
+                while (await r.ReadAsync(ct))
+                    filas.Add(new EnsayoPreviewResultadoDto(
+                        EnteroLargoNulo(r, "id_ensayo"), Texto(r, "tipo"), Texto(r, "punto"),
+                        DecimalNulo(r, "carga"), DecimalNulo(r, "lectura"),
+                        DecimalNulo(r, "error"), DecimalNulo(r, "tolerancia"),
+                        Texto(r, "resultado"), Booleano(r, "critico")));
+
+                await r.NextResultAsync(ct);
+                ResumenEnsayosPreviewDto resumen = new(null, null, 0, null, null);
+                if (await r.ReadAsync(ct))
+                    resumen = new ResumenEnsayosPreviewDto(
+                        Texto(r, "resultado_global"), DecimalNulo(r, "error_maximo"),
+                        Entero(r, "criticos"), Texto(r, "clase_equipo"), DecimalNulo(r, "e_equipo"));
+
+                return new RespuestaDto<PrevisualizacionEnsayosInformeDto>(2, mensaje,
+                    new PrevisualizacionEnsayosInformeDto(filas, resumen));
+            }, ct);
+
     public Task<RespuestaDto<VersionesInformeConFotoDto>> ObtenerVersionesAsync(long idInforme, int? version, long idUsuario, CancellationToken ct)
         => EjecutarAsync("SP_ObtenerVersionesInformeTecnico",
             p =>

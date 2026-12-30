@@ -354,3 +354,16 @@ public class ConvertirPrecotizacionCasoDeUso(IRevisionTecnicaRepositorio reposit
         return repositorio.ConvertirPrecotizacionAsync(idPrecotizacion, d.IdPropuesta, idUsuario, ct);
     }
 }
+
+/// <summary>#4522 Preview de ensayos al editar el informe: recalcula Error, EMP y Conformidad al cambiar L o I, sin persistir.</summary>
+public class PrevisualizarEnsayosInformeCasoDeUso(IRevisionTecnicaRepositorio repositorio)
+{
+    public Task<RespuestaDto<PrevisualizacionEnsayosInformeDto>> EjecutarAsync(long idInforme, PrevisualizarEnsayosInformeDto? d, long idUsuario, CancellationToken ct = default)
+    {
+        if (idInforme <= 0)
+            return Task.FromResult(new RespuestaDto<PrevisualizacionEnsayosInformeDto>(1, "Informe no indicado."));
+        d ??= new PrevisualizarEnsayosInformeDto();
+        d.Ensayos ??= [];
+        return repositorio.PrevisualizarEnsayosAsync(idInforme, d, idUsuario, ct);
+    }
+}
