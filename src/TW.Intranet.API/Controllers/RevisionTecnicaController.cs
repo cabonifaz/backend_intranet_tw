@@ -23,6 +23,7 @@ public class RevisionTecnicaController(
     ExportarBandejaInformesCasoDeUso      exportar,
     ObtenerDetalleInformeCasoDeUso        detalle,
     GuardarInformeTecnicoCasoDeUso        guardar,
+    PrevisualizarEnsayosInformeCasoDeUso  previsualizarEnsayos,
     ObtenerVersionesInformeCasoDeUso      versiones,
     PrepararRevisionInformeCasoDeUso      prepararRevision,
     RegistrarRevisionInformeCasoDeUso     registrarRevision,
@@ -96,6 +97,16 @@ public class RevisionTecnicaController(
     [HttpPut("{idInforme:long}")]
     public async Task<IActionResult> Guardar(long idInforme, [FromBody] GuardarInformeTecnicoDto? datos, CancellationToken ct = default)
         => Responder(await guardar.EjecutarAsync(idInforme, datos, IdUsuarioActual, ct));
+
+    /// <summary>
+    /// #4522 Previsualiza ensayos del Supervisor al editar: recalcula Error (I − L), EMP y Conformidad fila por fila,
+    /// más resultadoGlobal y errorMaximo del informe, sin persistir. El front lo llama con debounce al cambiar L o I.
+    /// </summary>
+    [RequierePermiso("rt_editar")]
+    [RequestSizeLimit(64 * 1024)]
+    [HttpPost("{idInforme:long}/ensayos/previsualizar")]
+    public async Task<IActionResult> PrevisualizarEnsayos(long idInforme, [FromBody] PrevisualizarEnsayosInformeDto? datos, CancellationToken ct = default)
+        => Responder(await previsualizarEnsayos.EjecutarAsync(idInforme, datos, IdUsuarioActual, ct));
 
     /// <summary>#4522 Versiones del informe original: resumen (versionActual, tieneV1, tieneV2, editadoPor…, puedeEditarOriginal) y, con
     /// ?version=1 (técnico) o ?version=2 (supervisor), la foto de esa versión en version.datos.</summary>
