@@ -67,7 +67,8 @@ proc: BEGIN
     END IF;
 
     IF v_borrada IS NULL THEN
-        UPDATE evaluacion_equipo_foto SET eliminado_en = NOW(), eliminado_por = p_id_usuario WHERE id_foto = p_id_foto;
+        UPDATE evaluacion_equipo_foto SET eliminado_en = NOW(), eliminado_por = p_id_usuario
+        WHERE  id_foto = p_id_foto AND id_evaluacion = p_id_evaluacion AND id_equipo = p_id_equipo;
     END IF;
 
     COMMIT;

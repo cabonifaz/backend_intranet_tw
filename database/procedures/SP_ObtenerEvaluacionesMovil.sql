@@ -64,7 +64,8 @@ proc: BEGIN
     JOIN   equipo_cliente    ec ON ec.id_equipo     = ee.id_equipo
     LEFT JOIN suministros    su ON su.id_suministro = ec.id_suministro
     LEFT JOIN tabla_maestra  tc ON tc.IdMaestro = 71 AND tc.IdEmpresa = 1 AND tc.String2 = ec.clasificacion
-    LEFT JOIN evaluacion_equipo_informe inf ON inf.id_evaluacion = ee.id_evaluacion AND inf.id_equipo = ee.id_equipo AND inf.eliminado_en IS NULL
+    LEFT JOIN evaluacion_equipo_informe inf ON inf.id_informe_eval = (SELECT MAX(x.id_informe_eval) FROM evaluacion_equipo_informe x
+                                                                         WHERE x.id_evaluacion = ee.id_evaluacion AND x.id_equipo = ee.id_equipo AND x.eliminado_en IS NULL)
     WHERE  e.eliminado_en IS NULL
       AND  e.estado IN ('programada', 'en_ejecucion')
       AND  (e.id_tecnico_responsable = p_id_usuario OR e.id_tecnico_apoyo = p_id_usuario)

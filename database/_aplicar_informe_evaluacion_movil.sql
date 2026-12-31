@@ -282,7 +282,8 @@ DELIMITER ;
 --   variables : temperatura y humedad guardadas.
 --   fotos     : las 4 tomas obligatorias (equipo, indicador, plataforma, placa). La falla encontrada («adicional») es opcional. SIN foto del informe.
 --   ensayos   : variables guardadas y ensayo finalizado (pesaje y excentricidad completos).
---   cabecera  : detalle del resultado (mínimo 10 caracteres) y resumen del resultado (visible en el presupuesto).
+--   cabecera  : cabecera guardada con fecha de evaluación y condiciones iniciales (fuente, enciende, pesa). Detalle, resumen y recomendaciones son opcionales.
+-- Todo se calcula con los datos de UN solo informe (una evaluación + un equipo): nada se toma de otros equipos de la misma evaluación.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_RecalcularEtapasEvaluacionEquipoMovil;
 
@@ -1088,7 +1089,8 @@ proc: BEGIN
     END IF;
 
     IF v_borrada IS NULL THEN
-        UPDATE evaluacion_equipo_foto SET eliminado_en = NOW(), eliminado_por = p_id_usuario WHERE id_foto = p_id_foto;
+        UPDATE evaluacion_equipo_foto SET eliminado_en = NOW(), eliminado_por = p_id_usuario
+        WHERE  id_foto = p_id_foto AND id_evaluacion = p_id_evaluacion AND id_equipo = p_id_equipo;
     END IF;
 
     COMMIT;
@@ -1635,7 +1637,8 @@ proc: BEGIN
     JOIN   equipo_cliente    ec ON ec.id_equipo     = ee.id_equipo
     LEFT JOIN suministros    su ON su.id_suministro = ec.id_suministro
     LEFT JOIN tabla_maestra  tc ON tc.IdMaestro = 71 AND tc.IdEmpresa = 1 AND tc.String2 = ec.clasificacion
-    LEFT JOIN evaluacion_equipo_informe inf ON inf.id_evaluacion = ee.id_evaluacion AND inf.id_equipo = ee.id_equipo AND inf.eliminado_en IS NULL
+    LEFT JOIN evaluacion_equipo_informe inf ON inf.id_informe_eval = (SELECT MAX(x.id_informe_eval) FROM evaluacion_equipo_informe x
+                                                                         WHERE x.id_evaluacion = ee.id_evaluacion AND x.id_equipo = ee.id_equipo AND x.eliminado_en IS NULL)
     WHERE  e.eliminado_en IS NULL
       AND  e.estado IN ('programada', 'en_ejecucion')
       AND  (e.id_tecnico_responsable = p_id_usuario OR e.id_tecnico_apoyo = p_id_usuario)

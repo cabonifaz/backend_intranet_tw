@@ -5,7 +5,8 @@
 --   variables : temperatura y humedad guardadas.
 --   fotos     : las 4 tomas obligatorias (equipo, indicador, plataforma, placa). La falla encontrada («adicional») es opcional. SIN foto del informe.
 --   ensayos   : variables guardadas y ensayo finalizado (pesaje y excentricidad completos).
---   cabecera  : detalle del resultado (mínimo 10 caracteres) y resumen del resultado (visible en el presupuesto).
+--   cabecera  : cabecera guardada con fecha de evaluación y condiciones iniciales (fuente, enciende, pesa). Detalle, resumen y recomendaciones son opcionales.
+-- Todo se calcula con los datos de UN solo informe (una evaluación + un equipo): nada se toma de otros equipos de la misma evaluación.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_RecalcularEtapasEvaluacionEquipoMovil;
 
