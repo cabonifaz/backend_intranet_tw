@@ -22,6 +22,31 @@ public static class EntradaEvaluacionEquipoMovil
     public const int MaxCampoCelda       = 30;
     public const int MaxTiempoMin        = 9999;
     public const int TotalTomas          = 4;
+    public const int MaxCeldasCamiones   = 12;
+
+    /// <summary>Tipos de equipo del formato (los mismos de Detalle Serv. de una OS: `formato.tipo`).</summary>
+    public static readonly IReadOnlySet<string> TiposEquipo = new HashSet<string> { "laboratorio", "sobremesa", "unicelda", "plataforma", "camiones", "determinadora", "otros" };
+
+    /// <summary>Tipo normalizado (minúsculas) o null si no se envió.</summary>
+    public static string? Tipo(string? t) => string.IsNullOrWhiteSpace(t) ? null : t.Trim().ToLowerInvariant();
+
+    /// <summary>Valida el tipo de equipo y la cantidad de celdas; null si está bien.</summary>
+    public static string? ValidarTipo(string? tipo, int? cantidadCeldas)
+    {
+        if (Tipo(tipo) is { } t && !TiposEquipo.Contains(t)) return "El tipo de equipo no es válido.";
+        if (cantidadCeldas is < 1 or > MaxCeldasCamiones) return $"La cantidad de celdas debe estar entre 1 y {MaxCeldasCamiones}.";
+        return null;
+    }
+
+    /// <summary>Celdas (mV, señal en vacío…) que admite el tipo: laboratorio, sobremesa y determinadora no tienen; unicelda 1; plataforma 4; camiones las que tenga; otros libre.</summary>
+    public static int CeldasPermitidas(string? tipo, int? cantidadCeldas) => Tipo(tipo) switch
+    {
+        "laboratorio" or "sobremesa" or "determinadora" => 0,
+        "unicelda" => 1,
+        "plataforma" => 4,
+        "camiones" => Math.Clamp(cantidadCeldas ?? MaxCeldasCamiones, 1, MaxCeldasCamiones),
+        _ => MaxCeldas,
+    };
 
     public static readonly IReadOnlyList<string> ComponentesIndicador = ["carcaza", "teclado", "conectores", "cables", "bateria", "cablePoder", "adaptador", "baseParante", "baseIndicador"];
     public static readonly IReadOnlyList<string> ComponentesPlataforma = ["estructura", "cubierta", "montMec", "patas", "pernosFij", "cajaSumat", "tarjetaSumat"];
@@ -58,6 +83,7 @@ public static class EntradaEvaluacionEquipoMovil
         if (resumen.Length > MaxResumenResultado) return $"El resumen del resultado puede tener hasta {MaxResumenResultado} caracteres.";
         if (EntradaObjetivosMovil.Limpiar(d.Recomendaciones) is { Length: > MaxRecomendaciones }) return $"Las recomendaciones pueden tener hasta {MaxRecomendaciones} caracteres.";
         if (d.TiempoEjecucionMin is < 0 or > MaxTiempoMin) return "El tiempo de ejecución no es válido.";
+        if (ValidarTipo(d.TipoEquipo, d.CantidadCeldas) is { } errTipo) return errTipo;
 
         var c = d.Condiciones;
         if (c is not null)
@@ -178,10 +204,11 @@ public class GuardarEnsayosEvaluacionEquipoMovilCasoDeUso(IEvaluacionEquipoMovil
             FormaPlato = d.Forma, Pesaje = d.Pesaje, Excentricidad = d.Excentricidad, MotivoErrorCritico = d.MotivoErrorCritico, Finalizar = d.Finalizar, Posiciones = d.Posiciones,
         };
         if (EntradaEnsayosMovil.Validar(comun) is { } error) return new(1, error);
+        if (EntradaEvaluacionEquipoMovil.ValidarTipo(d.TipoEquipo, d.CantidadCeldas) is { } errorTipo) return new(1, errorTipo);
 
         var forma = (d.Forma ?? "rectangular").Trim().ToLowerInvariant();
         var r = await repositorio.GuardarEnsayosAsync(idUsuario, idEvaluacion, idEquipo, forma, EntradaEnsayosMovil.ArmarJson(comun),
-            EntradaObjetivosMovil.Limpiar(d.MotivoErrorCritico), d.Finalizar, ct);
+            EntradaObjetivosMovil.Limpiar(d.MotivoErrorCritico), d.Finalizar, EntradaEvaluacionEquipoMovil.Tipo(d.TipoEquipo), d.CantidadCeldas, ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
         var trabajo = await repositorio.ObtenerTrabajoAsync(idUsuario, idEvaluacion, idEquipo, ct);
         return new(2, r.Mensaje, trabajo.IdTipoMensaje == 2 ? trabajo.Datos : null);
@@ -201,8 +228,9 @@ public class GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(IEvaluacionEquipoMovi
         var datos = new DatosCabeceraEvaluacionEquipo(
             EntradaObjetivosMovil.Limpiar(c?.Cie), EntradaEvaluacionEquipoMovil.Fecha(c?.FechaEvaluacion), c?.Fuente, c?.Enciende, c?.Pesa,
             EntradaObjetivosMovil.Limpiar(c?.DetalleCondicion),
-            EntradaEvaluacionEquipoMovil.ComponentesJson(d.EstadoComponentes), EntradaEvaluacionEquipoMovil.CeldasJson(d.Celdas), d.TiempoEjecucionMin,
-            EntradaObjetivosMovil.Limpiar(d.DetalleResultado)!, EntradaObjetivosMovil.Limpiar(d.ResumenResultado)!, EntradaObjetivosMovil.Limpiar(d.Recomendaciones));
+            EntradaEvaluacionEquipoMovil.ComponentesJson(d.EstadoComponentes), EntradaEvaluacionEquipoMovil.CeldasJson(d.Celdas?.Take(EntradaEvaluacionEquipoMovil.CeldasPermitidas(d.TipoEquipo, d.CantidadCeldas)).ToList()), d.TiempoEjecucionMin,
+            EntradaObjetivosMovil.Limpiar(d.DetalleResultado)!, EntradaObjetivosMovil.Limpiar(d.ResumenResultado)!, EntradaObjetivosMovil.Limpiar(d.Recomendaciones),
+            EntradaEvaluacionEquipoMovil.Tipo(d.TipoEquipo), d.CantidadCeldas);
 
         var r = await repositorio.GuardarCabeceraAsync(idUsuario, idEvaluacion, idEquipo, datos, ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);

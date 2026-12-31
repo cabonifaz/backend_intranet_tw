@@ -36,6 +36,7 @@ public class InformeEvaluacionPdfRepositorio(CadenaConexionBd conexion) : Reposi
                 var tiempo = EnteroNulo(r, "tiempo_ejecucion_min");
                 var detalle = Texto(r, "detalle_resultado"); var resumen = Texto(r, "resumen_resultado"); var recomendaciones = Texto(r, "recomendaciones");
                 var forma = Texto(r, "forma_plato") ?? "rectangular";
+                var tipoEquipo = Texto(r, "tipo_equipo"); var cantidadCeldas = EnteroNulo(r, "cantidad_celdas");
                 var errorMaximo = DecimalNulo(r, "error_maximo"); var criticos = Entero(r, "criticos"); var motivo = Texto(r, "error_critico_motivo");
 
                 // 3. Lecturas de ensayo vigentes
@@ -71,6 +72,6 @@ public class InformeEvaluacionPdfRepositorio(CadenaConexionBd conexion) : Reposi
                 return new RespuestaDto<DatosInformeEvaluacionPdfDto>(2, mensaje, new DatosInformeEvaluacionPdfDto(
                     numero, generadoEn, global, numeroEvaluacion, numeroRq, recojo, cliente, ruc, sede, direccion, contacto, contactoTel, responsable, apoyo, tecnico,
                     equipo, temperatura, humedad, procedencia, condiciones, componentes, celdas, tiempo, detalle, resumen, recomendaciones,
-                    forma, errorMaximo, criticos, motivo, pesaje, excentricidad, fotos));
+                    forma, errorMaximo, criticos, motivo, pesaje, excentricidad, fotos, tipoEquipo, cantidadCeldas));
             }, ct);
 }

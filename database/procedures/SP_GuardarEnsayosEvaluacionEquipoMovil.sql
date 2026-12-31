@@ -20,7 +20,9 @@ CREATE PROCEDURE SP_GuardarEnsayosEvaluacionEquipoMovil(
     IN p_forma         VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_json          LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_motivo        VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_finalizar     TINYINT
+    IN p_finalizar     TINYINT,
+    IN p_tipo_equipo   VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_cantidad_celdas INT
 )
 proc: BEGIN
     DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -32,6 +34,7 @@ proc: BEGIN
     DECLARE v_d        DECIMAL(14,4);
     DECLARE v_e        DECIMAL(14,4);
     DECLARE v_forma    VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_tipo     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_motivo   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_pos_req  INT;
     DECLARE v_pos_json INT DEFAULT 0;
@@ -66,6 +69,13 @@ proc: BEGIN
     SET v_forma = LOWER(TRIM(IFNULL(p_forma, 'rectangular')));
     IF v_forma NOT IN ('rectangular', 'circular', 'triangular') THEN
         SELECT 1 AS IdTipoMensaje, 'La forma del plato no es válida.' AS Mensaje; LEAVE proc;
+    END IF;
+    SET v_tipo = NULLIF(LOWER(TRIM(IFNULL(p_tipo_equipo, ''))), '');
+    IF v_tipo IS NOT NULL AND v_tipo NOT IN ('laboratorio', 'sobremesa', 'unicelda', 'plataforma', 'camiones', 'determinadora', 'otros') THEN
+        SELECT 1 AS IdTipoMensaje, 'El tipo de equipo no es válido.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF p_cantidad_celdas IS NOT NULL AND (p_cantidad_celdas < 1 OR p_cantidad_celdas > 12) THEN
+        SELECT 1 AS IdTipoMensaje, 'La cantidad de celdas debe estar entre 1 y 12.' AS Mensaje; LEAVE proc;
     END IF;
     SET v_pos_req = IF(v_forma = 'triangular', 4, 5);
     IF p_json IS NULL OR NOT JSON_VALID(p_json) OR CHAR_LENGTH(p_json) > 30000 THEN
@@ -206,6 +216,8 @@ proc: BEGIN
 
     UPDATE evaluacion_equipo_informe
     SET    forma_plato = v_forma,
+           tipo_equipo = IFNULL(v_tipo, tipo_equipo),
+           cantidad_celdas = IF(v_tipo IS NULL, cantidad_celdas, IF(v_tipo = 'camiones', p_cantidad_celdas, NULL)),
            error_critico_motivo = IF(v_criticos > 0, v_motivo, NULL),
            criticos = v_criticos,
            ensayos_finalizado_en = IF(v_final = 1, NOW(), NULL),

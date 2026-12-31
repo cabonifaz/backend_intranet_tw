@@ -116,7 +116,7 @@ public class GeneradorInformeEvaluacionPdf : IGeneradorInformeEvaluacionPdf
             col.Item().ShowEntire().Element(e => Evaluacion(e, d));
             col.Item().ShowEntire().Element(e => Condiciones(e, d));
             col.Item().ShowEntire().Element(e => Componentes(e, d));
-            if (d.Celdas.Count > 0) col.Item().ShowEntire().Element(e => Celdas(e, d));
+            if (d.Celdas.Count > 0 && EntradaEvaluacionEquipoMovil.CeldasPermitidas(d.TipoEquipo, d.CantidadCeldas) > 0) col.Item().ShowEntire().Element(e => Celdas(e, d));
             col.Item().Element(e => Ensayos(e, d));
             col.Item().Element(e => Resultado(e, d));
             if (d.Fotos.Count > 0) col.Item().Element(e => Fotos(e, d));
@@ -139,6 +139,13 @@ public class GeneradorInformeEvaluacionPdf : IGeneradorInformeEvaluacionPdf
             t.Span(valor).Bold();
         });
     }
+
+    /// <summary>Casillas de tipo de equipo del formato (las mismas de Detalle Serv. de una OS).</summary>
+    private static readonly (string Codigo, string Rotulo)[] TiposEquipo =
+    [
+        ("laboratorio", "Laboratorio"), ("sobremesa", "Sobremesa"), ("unicelda", "Unicelda"), ("plataforma", "Plataforma"),
+        ("camiones", "Camiones"), ("determinadora", "Determinadora Hum."), ("otros", "Otros"),
+    ];
 
     private static void Casilla(RowDescriptor r, string etiqueta, bool marcada) =>
         r.AutoItem().PaddingRight(10).Row(x =>
@@ -181,6 +188,11 @@ public class GeneradorInformeEvaluacionPdf : IGeneradorInformeEvaluacionPdf
         {
             col.Spacing(2);
             Titulo(col, "DATOS DEL EQUIPO");
+            col.Item().Row(r =>
+            {
+                foreach (var (codigo, rotulo) in TiposEquipo)
+                    Casilla(r, rotulo, EntradaEvaluacionEquipoMovil.Tipo(d.TipoEquipo) == codigo);
+            });
             col.Item().Row(r => { Par(r, "Equipo", Texto(e.Nombre)); Par(r, "Clase", Texto(e.Clase), 90); });
             col.Item().Row(r => { Par(r, "Marca", Texto(e.Marca)); Par(r, "Modelo", Texto(e.Modelo)); Par(r, "Serie", Texto(e.NumSerie)); });
             col.Item().Row(r => { Par(r, "Código TW", Texto(e.CodigoTw)); Par(r, "Código del cliente", Texto(e.CodigoCliente)); });

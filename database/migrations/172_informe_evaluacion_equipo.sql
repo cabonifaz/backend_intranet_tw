@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS evaluacion_equipo_informe (
     KEY ix_eval_eq_informe_numero (numero)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- Tipo de equipo del formato (laboratorio | sobremesa | unicelda | plataforma | camiones | determinadora | otros) y celdas de carga (camiones): columnas añadidas después
+-- de la primera versión de la tabla; idempotente.
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'tipo_equipo') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN tipo_equipo VARCHAR(20) NULL AFTER celdas', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'cantidad_celdas') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN cantidad_celdas TINYINT NULL AFTER tipo_equipo', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+
 CREATE TABLE IF NOT EXISTS evaluacion_equipo_ensayo (
     id_ensayo              BIGINT        NOT NULL AUTO_INCREMENT,
     id_informe_eval        BIGINT        NOT NULL,

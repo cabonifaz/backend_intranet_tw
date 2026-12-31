@@ -24,6 +24,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                 if (!await r.ReadAsync(ct)) return new RespuestaDto<TrabajoEvaluacionEquipoDto>(3, "El procedimiento no devolvió el equipo.");
                 var evaluacion = new EvaluacionTrabajoEquipoCabeceraDto(EnteroLargo(r, "id_evaluacion"), Texto(r, "numero_evaluacion") ?? string.Empty, Texto(r, "estado") ?? "en_ejecucion");
                 var clase = Texto(r, "clase");
+                var tipoSugerido = Texto(r, "tipo_sugerido");
                 var e = DecimalNulo(r, "e");
                 var equipo = new EquipoTrabajoEvaluacionDto(EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw"), Texto(r, "codigo_cliente"), Texto(r, "nombre"),
                     Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"), clase, DecimalNulo(r, "capacidad_max"), DecimalNulo(r, "d"), e,
@@ -35,6 +36,8 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                 CabeceraEvaluacionEquipoDto? cabecera = null;
                 InformeEvaluacionEquipoDto? informe = null;
                 string forma = "rectangular";
+                string? tipoEquipo = null;
+                int? cantidadCeldas = null;
                 DateTime? ensayosFin = null;
                 string? motivo = null;
                 int criticos = 0;
@@ -45,6 +48,8 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                     if (DecimalNulo(r, "temperatura_c") is { } t && DecimalNulo(r, "humedad_pct") is { } h)
                         variables = new VariablesEvaluacionEquipoDto(t, h, Texto(r, "procedencia") ?? "N.I", FechaHora(r, "variables_en"));
                     forma = Texto(r, "forma_plato") ?? "rectangular";
+                    tipoEquipo = Texto(r, "tipo_equipo");
+                    cantidadCeldas = EnteroNulo(r, "cantidad_celdas");
                     ensayosFin = FechaHora(r, "ensayos_finalizado_en");
                     motivo = Texto(r, "error_critico_motivo");
                     criticos = Entero(r, "criticos");
@@ -94,7 +99,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
 
                 var etapas = EntradaEvaluacionEquipoMovil.ArmarEtapas(etVar, etFot, etEns, etCab, fotos.Completas, equipo.Evaluable);
                 return new RespuestaDto<TrabajoEvaluacionEquipoDto>(2, mensaje,
-                    new TrabajoEvaluacionEquipoDto(evaluacion, equipo, etapas, variables, ensayos, cabecera, fotos, informe, !(informe?.Generado ?? false)));
+                    new TrabajoEvaluacionEquipoDto(evaluacion, equipo, etapas, variables, ensayos, cabecera, fotos, informe, !(informe?.Generado ?? false), tipoEquipo, tipoSugerido, cantidadCeldas));
             }, ct);
 
     internal static EstadoComponentesEvaluacionDto LeerComponentes(string? json)
@@ -171,12 +176,13 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 
     public Task<RespuestaDto<object>> GuardarEnsayosAsync(
-        long idUsuario, long idEvaluacion, long idEquipo, string forma, string json, string? motivo, bool finalizar, CancellationToken ct) =>
+        long idUsuario, long idEvaluacion, long idEquipo, string forma, string json, string? motivo, bool finalizar, string? tipoEquipo, int? cantidadCeldas, CancellationToken ct) =>
         EjecutarAsync<object>("SP_GuardarEnsayosEvaluacionEquipoMovil",
             p =>
             {
                 p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_evaluacion", idEvaluacion); p.AddWithValue("p_id_equipo", idEquipo);
                 p.AddWithValue("p_forma", forma); p.AddWithValue("p_json", json); p.AddWithValue("p_motivo", Valor(motivo)); p.AddWithValue("p_finalizar", Bit(finalizar));
+                p.AddWithValue("p_tipo_equipo", Valor(tipoEquipo)); p.AddWithValue("p_cantidad_celdas", Valor(cantidadCeldas));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 
@@ -197,6 +203,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_detalle_resultado", d.DetalleResultado);
                 p.AddWithValue("p_resumen_resultado", d.ResumenResultado);
                 p.AddWithValue("p_recomendaciones", Valor(d.Recomendaciones));
+                p.AddWithValue("p_tipo_equipo", Valor(d.TipoEquipo)); p.AddWithValue("p_cantidad_celdas", Valor(d.CantidadCeldas));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 

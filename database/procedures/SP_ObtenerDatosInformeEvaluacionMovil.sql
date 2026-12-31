@@ -76,7 +76,10 @@ proc: BEGIN
            i.temperatura_c, i.humedad_pct, i.procedencia,
            i.cie, i.fecha_evaluacion, i.fuente, i.enciende, i.pesa, i.detalle_condicion, i.estado_componentes, i.celdas, i.tiempo_ejecucion_min,
            i.detalle_resultado, i.resumen_resultado, i.recomendaciones,
-           i.forma_plato, i.error_maximo, i.criticos, i.error_critico_motivo
+           i.forma_plato, i.error_maximo, i.criticos, i.error_critico_motivo,
+           COALESCE(i.tipo_equipo, CASE ec.clasificacion WHEN 'balanza_plataforma_industrial' THEN 'plataforma' WHEN 'bascula_camionera' THEN 'camiones'
+                WHEN 'balanza_precision_analitica' THEN 'laboratorio' WHEN 'balanza_laboratorio' THEN 'laboratorio'
+                WHEN 'balanza_comercial_sobremesa' THEN 'sobremesa' ELSE 'otros' END) AS tipo_equipo, i.cantidad_celdas
     FROM   evaluacion_equipo_informe i
     JOIN   evaluacion ev ON ev.id_evaluacion = i.id_evaluacion
     JOIN   equipo_cliente ec ON ec.id_equipo = i.id_equipo

@@ -15,6 +15,8 @@ public class EvaluacionEquipoMovilPruebas
         public DateTime? Captura { get; private set; }
         public string? Forma { get; private set; }
         public string? Json { get; private set; }
+        public string? TipoEnsayos { get; private set; }
+        public int? CantidadEnsayos { get; private set; }
         public DatosCabeceraEvaluacionEquipo? Cabecera { get; private set; }
         public string? CodigoFoto { get; private set; }
         public string? RutaFoto { get; private set; }
@@ -37,9 +39,9 @@ public class EvaluacionEquipoMovilPruebas
             return Task.FromResult(new RespuestaDto<object>(2, "Guardadas."));
         }
 
-        public Task<RespuestaDto<object>> GuardarEnsayosAsync(long u, long ev, long eq, string forma, string json, string? motivo, bool fin, CancellationToken ct)
+        public Task<RespuestaDto<object>> GuardarEnsayosAsync(long u, long ev, long eq, string forma, string json, string? motivo, bool fin, string? tipo, int? celdas, CancellationToken ct)
         {
-            Llamadas++; Forma = forma; Json = json;
+            Llamadas++; Forma = forma; Json = json; TipoEnsayos = tipo; CantidadEnsayos = celdas;
             return Task.FromResult(new RespuestaDto<object>(2, "Guardado."));
         }
 
@@ -93,6 +95,86 @@ public class EvaluacionEquipoMovilPruebas
         DetalleResultado = "Equipo con display golpeado y celda dañada.",
         ResumenResultado = "Equipo inoperativo. Cotizar reemplazo.",
     };
+
+    [Theory]
+    [InlineData("laboratorio", 0)]
+    [InlineData("sobremesa", 0)]
+    [InlineData("determinadora", 0)]
+    [InlineData("unicelda", 1)]
+    [InlineData("plataforma", 4)]
+    [InlineData("otros", EntradaEvaluacionEquipoMovil.MaxCeldas)]
+    public void Cada_tipo_admite_sus_celdas(string tipo, int esperadas) =>
+        Assert.Equal(esperadas, EntradaEvaluacionEquipoMovil.CeldasPermitidas(tipo, null));
+
+    [Fact]
+    public void Camiones_admite_las_celdas_que_tenga_hasta_12()
+    {
+        Assert.Equal(6, EntradaEvaluacionEquipoMovil.CeldasPermitidas("camiones", 6));
+        Assert.Equal(12, EntradaEvaluacionEquipoMovil.CeldasPermitidas("Camiones", 40));
+    }
+
+    [Fact]
+    public void Un_tipo_desconocido_o_celdas_fuera_de_rango_se_rechazan()
+    {
+        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarTipo("avion", null));
+        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarTipo("camiones", 0));
+        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarTipo("camiones", 13));
+        Assert.Null(EntradaEvaluacionEquipoMovil.ValidarTipo(" Plataforma ", null));
+        Assert.Null(EntradaEvaluacionEquipoMovil.ValidarTipo(null, null));
+    }
+
+    [Fact]
+    public async Task Cabecera_guarda_el_tipo_y_recorta_las_celdas_a_las_del_tipo()
+    {
+        var repo = new RepoFalso();
+        var d = CabeceraValida();
+        d.TipoEquipo = " Unicelda ";
+        d.Celdas = [new() { Celda = "1", SenalEnVacio = "0.1" }, new() { Celda = "2", SenalEnVacio = "0.2" }];
+        var r = await new GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(7, 1, 2, d);
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal("unicelda", repo.Cabecera!.TipoEquipo);
+        using var doc = System.Text.Json.JsonDocument.Parse(repo.Cabecera.CeldasJson!);
+        Assert.Equal(1, doc.RootElement.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Cabecera_de_un_tipo_sin_celdas_no_guarda_celdas()
+    {
+        var repo = new RepoFalso();
+        var d = CabeceraValida();
+        d.TipoEquipo = "sobremesa";
+        d.Celdas = [new() { Celda = "1" }];
+        await new GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(7, 1, 2, d);
+        Assert.Null(repo.Cabecera!.CeldasJson);
+    }
+
+    [Fact]
+    public async Task Cabecera_con_tipo_invalido_responde_regla_1()
+    {
+        var d = CabeceraValida();
+        d.TipoEquipo = "avion";
+        var r = await new GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(new RepoFalso()).EjecutarAsync(7, 1, 2, d);
+        Assert.Equal(1, r.IdTipoMensaje);
+    }
+
+    [Fact]
+    public async Task Ensayos_envian_el_tipo_y_las_celdas_al_repositorio()
+    {
+        var repo = new RepoFalso();
+        var d = new GuardarEnsayosEvaluacionEquipoDto { Pesaje = [new() { Carga = 10, Indicacion = 10 }], TipoEquipo = "Camiones", CantidadCeldas = 6 };
+        var r = await new GuardarEnsayosEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(7, 1, 2, d);
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal("camiones", repo.TipoEnsayos);
+        Assert.Equal(6, repo.CantidadEnsayos);
+    }
+
+    [Fact]
+    public async Task Ensayos_con_tipo_invalido_responde_regla_1()
+    {
+        var d = new GuardarEnsayosEvaluacionEquipoDto { Pesaje = [new() { Carga = 10, Indicacion = 10 }], TipoEquipo = "avion" };
+        var r = await new GuardarEnsayosEvaluacionEquipoMovilCasoDeUso(new RepoFalso()).EjecutarAsync(7, 1, 2, d);
+        Assert.Equal(1, r.IdTipoMensaje);
+    }
 
     // ── Etapas ──────────────────────────────────────────────────────────────────────────────
     [Fact]

@@ -11,7 +11,7 @@ public interface IEvaluacionEquipoMovilRepositorio
         long idUsuario, long idEvaluacion, long idEquipo, decimal temperatura, decimal humedad, string? procedencia, DateTime? capturadoUtc, CancellationToken ct);
 
     Task<RespuestaDto<object>> GuardarEnsayosAsync(
-        long idUsuario, long idEvaluacion, long idEquipo, string forma, string json, string? motivo, bool finalizar, CancellationToken ct);
+        long idUsuario, long idEvaluacion, long idEquipo, string forma, string json, string? motivo, bool finalizar, string? tipoEquipo, int? cantidadCeldas, CancellationToken ct);
 
     Task<RespuestaDto<object>> GuardarCabeceraAsync(
         long idUsuario, long idEvaluacion, long idEquipo, DatosCabeceraEvaluacionEquipo datos, CancellationToken ct);
@@ -41,4 +41,6 @@ public record DatosCabeceraEvaluacionEquipo(
     int?      TiempoEjecucionMin,
     string    DetalleResultado,
     string    ResumenResultado,
-    string?   Recomendaciones);
+    string?   Recomendaciones,
+    string?   TipoEquipo = null,
+    int?      CantidadCeldas = null);

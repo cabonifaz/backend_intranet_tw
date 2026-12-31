@@ -88,7 +88,10 @@ public record TrabajoEvaluacionEquipoDto(
     CabeceraEvaluacionEquipoDto?        Cabecera,
     EvidenciasEvaluacionEquipoDto       Fotos,
     InformeEvaluacionEquipoDto?         Informe,
-    bool                                PuedeEditar);
+    bool                                PuedeEditar,
+    string?                             TipoEquipo = null,
+    string?                             TipoEquipoSugerido = null,
+    int?                                CantidadCeldas = null);
 
 public record ResultadoFotoEvaluacionDto(long IdFoto, string Codigo, int Numero, int Intento, bool Repetida);
 
@@ -114,6 +117,10 @@ public class GuardarEnsayosEvaluacionEquipoDto
     public string?                           MotivoErrorCritico { get; set; }
     public bool                              Finalizar          { get; set; }
     public int?                              Posiciones         { get; set; }
+    /// <summary>Tipo de equipo del formato (laboratorio | sobremesa | unicelda | plataforma | camiones | determinadora | otros); null = no cambia el guardado.</summary>
+    public string?                           TipoEquipo         { get; set; }
+    /// <summary>Camiones: cuántas celdas de carga tiene (1 a 12).</summary>
+    public int?                              CantidadCeldas     { get; set; }
 }
 
 public class CondicionesEvaluacionEnvioDto
@@ -151,6 +158,8 @@ public class GuardarCabeceraEvaluacionEquipoDto
     public string?                               ResumenResultado   { get; set; }
     public string?                               Recomendaciones    { get; set; }
     public string?                               CapturadoEn        { get; set; }
+    public string?                               TipoEquipo         { get; set; }
+    public int?                                  CantidadCeldas     { get; set; }
 }
 
 /// <summary>Toma que llega de la app (multipart): el código va en la ruta. Los números llegan como texto con punto decimal.</summary>

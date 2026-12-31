@@ -29,7 +29,9 @@ CREATE PROCEDURE SP_GuardarCabeceraEvaluacionEquipoMovil(
     IN p_tiempo_min        INT,
     IN p_detalle_resultado VARCHAR(3000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_resumen_resultado VARCHAR(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_recomendaciones   VARCHAR(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_recomendaciones   VARCHAR(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_tipo_equipo       VARCHAR(20)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_cantidad_celdas   INT
 )
 proc: BEGIN
     DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -51,6 +53,7 @@ proc: BEGIN
     DECLARE v_cel      LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_repetida TINYINT DEFAULT 0;
     DECLARE v_cabecera_en DATETIME DEFAULT NULL;
+    DECLARE v_tipo     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -93,6 +96,13 @@ proc: BEGIN
     END IF;
     SET v_comp = NULLIF(TRIM(IFNULL(p_componentes, '')), '');
     SET v_cel  = NULLIF(TRIM(IFNULL(p_celdas, '')), '');
+    SET v_tipo = NULLIF(LOWER(TRIM(IFNULL(p_tipo_equipo, ''))), '');
+    IF v_tipo IS NOT NULL AND v_tipo NOT IN ('laboratorio', 'sobremesa', 'unicelda', 'plataforma', 'camiones', 'determinadora', 'otros') THEN
+        SELECT 1 AS IdTipoMensaje, 'El tipo de equipo no es válido.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF p_cantidad_celdas IS NOT NULL AND (p_cantidad_celdas < 1 OR p_cantidad_celdas > 12) THEN
+        SELECT 1 AS IdTipoMensaje, 'La cantidad de celdas debe estar entre 1 y 12.' AS Mensaje; LEAVE proc;
+    END IF;
     IF (v_comp IS NOT NULL AND IF(JSON_VALID(v_comp), CHAR_LENGTH(v_comp) > 4000 OR JSON_TYPE(v_comp) <> 'OBJECT', 1))
        OR (v_cel IS NOT NULL AND IF(JSON_VALID(v_cel), CHAR_LENGTH(v_cel) > 6000 OR JSON_TYPE(v_cel) <> 'ARRAY', 1)) THEN
         SELECT 1 AS IdTipoMensaje, 'El estado de los componentes o las celdas no son válidos.' AS Mensaje; LEAVE proc;
@@ -116,7 +126,9 @@ proc: BEGIN
                WHERE i.id_informe_eval = v_informe AND i.cabecera_en IS NOT NULL
                  AND i.cie <=> v_cie AND i.fecha_evaluacion <=> p_fecha_evaluacion AND i.fuente <=> p_fuente AND i.enciende <=> p_enciende AND i.pesa <=> p_pesa
                  AND i.detalle_condicion <=> v_cond AND i.estado_componentes <=> v_comp AND i.celdas <=> v_cel AND i.tiempo_ejecucion_min <=> p_tiempo_min
-                 AND i.detalle_resultado <=> v_detalle AND i.resumen_resultado <=> v_resumen AND i.recomendaciones <=> v_recom) THEN
+                 AND i.detalle_resultado <=> v_detalle AND i.resumen_resultado <=> v_resumen AND i.recomendaciones <=> v_recom
+                 AND i.tipo_equipo <=> IFNULL(v_tipo, i.tipo_equipo)
+                 AND i.cantidad_celdas <=> IF(v_tipo IS NULL, i.cantidad_celdas, IF(v_tipo = 'camiones', p_cantidad_celdas, NULL))) THEN
         SET v_repetida = 1;
         SELECT i.cabecera_en INTO v_cabecera_en FROM evaluacion_equipo_informe i WHERE i.id_informe_eval = v_informe;
     ELSE
@@ -124,7 +136,9 @@ proc: BEGIN
         UPDATE evaluacion_equipo_informe
         SET    cie = v_cie, fecha_evaluacion = p_fecha_evaluacion, fuente = p_fuente, enciende = p_enciende, pesa = p_pesa, detalle_condicion = v_cond,
                estado_componentes = v_comp, celdas = v_cel, tiempo_ejecucion_min = p_tiempo_min, detalle_resultado = v_detalle, resumen_resultado = v_resumen,
-               recomendaciones = v_recom, cabecera_en = v_cabecera_en, id_tecnico = p_id_usuario, modificado_por = p_id_usuario
+               recomendaciones = v_recom, cabecera_en = v_cabecera_en,
+               tipo_equipo = IFNULL(v_tipo, tipo_equipo),
+               cantidad_celdas = IF(v_tipo IS NULL, cantidad_celdas, IF(v_tipo = 'camiones', p_cantidad_celdas, NULL)), id_tecnico = p_id_usuario, modificado_por = p_id_usuario
         WHERE  id_informe_eval = v_informe;
         CALL SP_RecalcularEtapasEvaluacionEquipoMovil(v_informe);
 

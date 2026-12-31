@@ -44,7 +44,9 @@ public record DatosInformeEvaluacionPdfDto(
     string?                             MotivoCritico,
     List<LecturaPesajeEvaluacionDto>    Pesaje,
     List<CargaExcentricidadEvaluacionDto> Excentricidad,
-    List<FotoInformeEvaluacionPdfDto>   Fotos);
+    List<FotoInformeEvaluacionPdfDto>   Fotos,
+    string?                             TipoEquipo = null,
+    int?                                CantidadCeldas = null);
 
 /// <summary>El PDF ya armado y el número del informe (IE-####-AAAA) con el que se nombra el archivo.</summary>
 public record InformeEvaluacionPdfArchivoDto(string Numero, byte[] Contenido);

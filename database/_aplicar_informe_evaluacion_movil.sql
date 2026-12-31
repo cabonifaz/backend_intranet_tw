@@ -61,6 +61,15 @@ CREATE TABLE IF NOT EXISTS evaluacion_equipo_informe (
     KEY ix_eval_eq_informe_numero (numero)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- Tipo de equipo del formato (laboratorio | sobremesa | unicelda | plataforma | camiones | determinadora | otros) y celdas de carga (camiones): columnas añadidas después
+-- de la primera versión de la tabla; idempotente.
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'tipo_equipo') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN tipo_equipo VARCHAR(20) NULL AFTER celdas', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'cantidad_celdas') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN cantidad_celdas TINYINT NULL AFTER tipo_equipo', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+
 CREATE TABLE IF NOT EXISTS evaluacion_equipo_ensayo (
     id_ensayo              BIGINT        NOT NULL AUTO_INCREMENT,
     id_informe_eval        BIGINT        NOT NULL,
@@ -421,7 +430,9 @@ CREATE PROCEDURE SP_GuardarEnsayosEvaluacionEquipoMovil(
     IN p_forma         VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_json          LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_motivo        VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_finalizar     TINYINT
+    IN p_finalizar     TINYINT,
+    IN p_tipo_equipo   VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_cantidad_celdas INT
 )
 proc: BEGIN
     DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -433,6 +444,7 @@ proc: BEGIN
     DECLARE v_d        DECIMAL(14,4);
     DECLARE v_e        DECIMAL(14,4);
     DECLARE v_forma    VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_tipo     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_motivo   VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_pos_req  INT;
     DECLARE v_pos_json INT DEFAULT 0;
@@ -467,6 +479,13 @@ proc: BEGIN
     SET v_forma = LOWER(TRIM(IFNULL(p_forma, 'rectangular')));
     IF v_forma NOT IN ('rectangular', 'circular', 'triangular') THEN
         SELECT 1 AS IdTipoMensaje, 'La forma del plato no es válida.' AS Mensaje; LEAVE proc;
+    END IF;
+    SET v_tipo = NULLIF(LOWER(TRIM(IFNULL(p_tipo_equipo, ''))), '');
+    IF v_tipo IS NOT NULL AND v_tipo NOT IN ('laboratorio', 'sobremesa', 'unicelda', 'plataforma', 'camiones', 'determinadora', 'otros') THEN
+        SELECT 1 AS IdTipoMensaje, 'El tipo de equipo no es válido.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF p_cantidad_celdas IS NOT NULL AND (p_cantidad_celdas < 1 OR p_cantidad_celdas > 12) THEN
+        SELECT 1 AS IdTipoMensaje, 'La cantidad de celdas debe estar entre 1 y 12.' AS Mensaje; LEAVE proc;
     END IF;
     SET v_pos_req = IF(v_forma = 'triangular', 4, 5);
     IF p_json IS NULL OR NOT JSON_VALID(p_json) OR CHAR_LENGTH(p_json) > 30000 THEN
@@ -607,6 +626,8 @@ proc: BEGIN
 
     UPDATE evaluacion_equipo_informe
     SET    forma_plato = v_forma,
+           tipo_equipo = IFNULL(v_tipo, tipo_equipo),
+           cantidad_celdas = IF(v_tipo IS NULL, cantidad_celdas, IF(v_tipo = 'camiones', p_cantidad_celdas, NULL)),
            error_critico_motivo = IF(v_criticos > 0, v_motivo, NULL),
            criticos = v_criticos,
            ensayos_finalizado_en = IF(v_final = 1, NOW(), NULL),
@@ -664,7 +685,9 @@ CREATE PROCEDURE SP_GuardarCabeceraEvaluacionEquipoMovil(
     IN p_tiempo_min        INT,
     IN p_detalle_resultado VARCHAR(3000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
     IN p_resumen_resultado VARCHAR(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
-    IN p_recomendaciones   VARCHAR(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
+    IN p_recomendaciones   VARCHAR(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_tipo_equipo       VARCHAR(20)   CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci,
+    IN p_cantidad_celdas   INT
 )
 proc: BEGIN
     DECLARE v_msg      VARCHAR(250) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
@@ -686,6 +709,7 @@ proc: BEGIN
     DECLARE v_cel      LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_repetida TINYINT DEFAULT 0;
     DECLARE v_cabecera_en DATETIME DEFAULT NULL;
+    DECLARE v_tipo     VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -728,6 +752,13 @@ proc: BEGIN
     END IF;
     SET v_comp = NULLIF(TRIM(IFNULL(p_componentes, '')), '');
     SET v_cel  = NULLIF(TRIM(IFNULL(p_celdas, '')), '');
+    SET v_tipo = NULLIF(LOWER(TRIM(IFNULL(p_tipo_equipo, ''))), '');
+    IF v_tipo IS NOT NULL AND v_tipo NOT IN ('laboratorio', 'sobremesa', 'unicelda', 'plataforma', 'camiones', 'determinadora', 'otros') THEN
+        SELECT 1 AS IdTipoMensaje, 'El tipo de equipo no es válido.' AS Mensaje; LEAVE proc;
+    END IF;
+    IF p_cantidad_celdas IS NOT NULL AND (p_cantidad_celdas < 1 OR p_cantidad_celdas > 12) THEN
+        SELECT 1 AS IdTipoMensaje, 'La cantidad de celdas debe estar entre 1 y 12.' AS Mensaje; LEAVE proc;
+    END IF;
     IF (v_comp IS NOT NULL AND IF(JSON_VALID(v_comp), CHAR_LENGTH(v_comp) > 4000 OR JSON_TYPE(v_comp) <> 'OBJECT', 1))
        OR (v_cel IS NOT NULL AND IF(JSON_VALID(v_cel), CHAR_LENGTH(v_cel) > 6000 OR JSON_TYPE(v_cel) <> 'ARRAY', 1)) THEN
         SELECT 1 AS IdTipoMensaje, 'El estado de los componentes o las celdas no son válidos.' AS Mensaje; LEAVE proc;
@@ -751,7 +782,9 @@ proc: BEGIN
                WHERE i.id_informe_eval = v_informe AND i.cabecera_en IS NOT NULL
                  AND i.cie <=> v_cie AND i.fecha_evaluacion <=> p_fecha_evaluacion AND i.fuente <=> p_fuente AND i.enciende <=> p_enciende AND i.pesa <=> p_pesa
                  AND i.detalle_condicion <=> v_cond AND i.estado_componentes <=> v_comp AND i.celdas <=> v_cel AND i.tiempo_ejecucion_min <=> p_tiempo_min
-                 AND i.detalle_resultado <=> v_detalle AND i.resumen_resultado <=> v_resumen AND i.recomendaciones <=> v_recom) THEN
+                 AND i.detalle_resultado <=> v_detalle AND i.resumen_resultado <=> v_resumen AND i.recomendaciones <=> v_recom
+                 AND i.tipo_equipo <=> IFNULL(v_tipo, i.tipo_equipo)
+                 AND i.cantidad_celdas <=> IF(v_tipo IS NULL, i.cantidad_celdas, IF(v_tipo = 'camiones', p_cantidad_celdas, NULL))) THEN
         SET v_repetida = 1;
         SELECT i.cabecera_en INTO v_cabecera_en FROM evaluacion_equipo_informe i WHERE i.id_informe_eval = v_informe;
     ELSE
@@ -759,7 +792,9 @@ proc: BEGIN
         UPDATE evaluacion_equipo_informe
         SET    cie = v_cie, fecha_evaluacion = p_fecha_evaluacion, fuente = p_fuente, enciende = p_enciende, pesa = p_pesa, detalle_condicion = v_cond,
                estado_componentes = v_comp, celdas = v_cel, tiempo_ejecucion_min = p_tiempo_min, detalle_resultado = v_detalle, resumen_resultado = v_resumen,
-               recomendaciones = v_recom, cabecera_en = v_cabecera_en, id_tecnico = p_id_usuario, modificado_por = p_id_usuario
+               recomendaciones = v_recom, cabecera_en = v_cabecera_en,
+               tipo_equipo = IFNULL(v_tipo, tipo_equipo),
+               cantidad_celdas = IF(v_tipo IS NULL, cantidad_celdas, IF(v_tipo = 'camiones', p_cantidad_celdas, NULL)), id_tecnico = p_id_usuario, modificado_por = p_id_usuario
         WHERE  id_informe_eval = v_informe;
         CALL SP_RecalcularEtapasEvaluacionEquipoMovil(v_informe);
 
@@ -1116,12 +1151,15 @@ proc: BEGIN
     SELECT p_id_evaluacion AS id_evaluacion, v_numero AS numero_evaluacion, v_estado AS estado,
            ec.id_equipo, ec.codigo_tw, NULLIF(ec.codigo_cliente, '') AS codigo_cliente, v_nombre AS nombre,
            NULLIF(TRIM(ec.marca), '') AS marca, NULLIF(TRIM(ec.modelo), '') AS modelo, NULLIF(TRIM(ec.num_serie), '') AS num_serie,
-           v_clase AS clase, v_cap AS capacidad_max, v_d AS d, v_e AS e
+           v_clase AS clase, v_cap AS capacidad_max, v_d AS d, v_e AS e,
+           CASE ec.clasificacion WHEN 'balanza_plataforma_industrial' THEN 'plataforma' WHEN 'bascula_camionera' THEN 'camiones'
+                WHEN 'balanza_precision_analitica' THEN 'laboratorio' WHEN 'balanza_laboratorio' THEN 'laboratorio'
+                WHEN 'balanza_comercial_sobremesa' THEN 'sobremesa' ELSE 'otros' END AS tipo_sugerido
     FROM   equipo_cliente ec
     WHERE  ec.id_equipo = p_id_equipo;
 
     SELECT i.id_informe_eval, i.temperatura_c, i.humedad_pct, i.procedencia, i.variables_en,
-           i.forma_plato, i.ensayos_finalizado_en, i.error_critico_motivo, i.criticos, i.error_maximo,
+           i.forma_plato, i.tipo_equipo, i.cantidad_celdas, i.ensayos_finalizado_en, i.error_critico_motivo, i.criticos, i.error_maximo,
            i.cie, i.fecha_evaluacion, i.fuente, i.enciende, i.pesa, i.detalle_condicion, i.estado_componentes, i.celdas, i.tiempo_ejecucion_min,
            i.detalle_resultado, i.resumen_resultado, i.recomendaciones, i.cabecera_en,
            i.etapa_variables, i.etapa_fotos, i.etapa_ensayos, i.etapa_cabecera, i.etapas_conformes,
