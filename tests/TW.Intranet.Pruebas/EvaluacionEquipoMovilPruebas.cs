@@ -308,11 +308,14 @@ public class EvaluacionEquipoMovilPruebas
 
     // ── Cabecera ────────────────────────────────────────────────────────────────────────────
     [Fact]
-    public void Cabecera_valida_pasa_y_sin_detalle_o_resumen_se_rechaza()
+    public void Cabecera_valida_pasa_y_detalle_resumen_y_recomendaciones_son_opcionales_sin_minimo()
     {
         Assert.Null(EntradaEvaluacionEquipoMovil.ValidarCabecera(CabeceraValida()));
-        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarCabecera(new() { DetalleResultado = "corto", ResumenResultado = "ok" }));
-        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarCabecera(new() { DetalleResultado = "Detalle suficientemente largo", ResumenResultado = "  " }));
+        Assert.Null(EntradaEvaluacionEquipoMovil.ValidarCabecera(new() { DetalleResultado = "corto", ResumenResultado = "ok" }));
+        Assert.Null(EntradaEvaluacionEquipoMovil.ValidarCabecera(new() { DetalleResultado = null, ResumenResultado = "  ", Recomendaciones = "" }));
+        Assert.Null(EntradaEvaluacionEquipoMovil.ValidarCabecera(new()));
+        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarCabecera(new() { DetalleResultado = new string('a', 3001) }));
+        Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarCabecera(new() { ResumenResultado = new string('a', 1001) }));
         Assert.NotNull(EntradaEvaluacionEquipoMovil.ValidarCabecera(null));
     }
 
@@ -381,7 +384,7 @@ public class EvaluacionEquipoMovilPruebas
     public async Task Cabecera_invalida_no_llega_a_la_base()
     {
         var repo = new RepoFalso();
-        var r = await new GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(7, 1, 2, new() { DetalleResultado = "corto" });
+        var r = await new GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(7, 1, 2, new() { DetalleResultado = new string('a', 3001) });
         Assert.Equal(1, r.IdTipoMensaje);
         Assert.Equal(0, repo.Llamadas);
     }

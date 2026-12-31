@@ -13,7 +13,6 @@ namespace TW.Intranet.Aplicacion.CasosDeUso;
 public static class EntradaEvaluacionEquipoMovil
 {
     public const int MaxDetalleResultado = 3000;
-    public const int MinDetalleResultado = 10;
     public const int MaxResumenResultado = 1000;
     public const int MaxRecomendaciones  = 2000;
     public const int MaxCie              = 40;
@@ -90,12 +89,9 @@ public static class EntradaEvaluacionEquipoMovil
     public static string? ValidarCabecera(GuardarCabeceraEvaluacionEquipoDto? d)
     {
         if (d is null) return "Datos incompletos.";
-        var detalle = EntradaObjetivosMovil.Limpiar(d.DetalleResultado);
-        if (detalle is null || detalle.Length < MinDetalleResultado) return $"Escribe el detalle del resultado de la evaluación (mínimo {MinDetalleResultado} caracteres).";
-        if (detalle.Length > MaxDetalleResultado) return $"El detalle del resultado puede tener hasta {MaxDetalleResultado} caracteres.";
-        var resumen = EntradaObjetivosMovil.Limpiar(d.ResumenResultado);
-        if (resumen is null) return "Escribe el resumen del resultado (es el que ve Comercial en el presupuesto).";
-        if (resumen.Length > MaxResumenResultado) return $"El resumen del resultado puede tener hasta {MaxResumenResultado} caracteres.";
+        // Detalle, resumen y recomendaciones son opcionales y sin mínimo: solo el tope de largo
+        if (EntradaObjetivosMovil.Limpiar(d.DetalleResultado) is { Length: > MaxDetalleResultado }) return $"El detalle del resultado puede tener hasta {MaxDetalleResultado} caracteres.";
+        if (EntradaObjetivosMovil.Limpiar(d.ResumenResultado) is { Length: > MaxResumenResultado }) return $"El resumen del resultado puede tener hasta {MaxResumenResultado} caracteres.";
         if (EntradaObjetivosMovil.Limpiar(d.Recomendaciones) is { Length: > MaxRecomendaciones }) return $"Las recomendaciones pueden tener hasta {MaxRecomendaciones} caracteres.";
         if (d.TiempoEjecucionMin is < 0 or > MaxTiempoMin) return "El tiempo de ejecución no es válido.";
         if (ValidarTipo(d.TipoEquipo, d.CantidadCeldas) is { } errTipo) return errTipo;
@@ -265,7 +261,7 @@ public class GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(IEvaluacionEquipoMovi
             EntradaObjetivosMovil.Limpiar(c?.Cie), EntradaEvaluacionEquipoMovil.Fecha(c?.FechaEvaluacion), c?.Fuente, c?.Enciende, c?.Pesa,
             EntradaObjetivosMovil.Limpiar(c?.DetalleCondicion),
             EntradaEvaluacionEquipoMovil.ComponentesJson(d.EstadoComponentes), EntradaEvaluacionEquipoMovil.CeldasJson(d.Celdas?.Take(EntradaEvaluacionEquipoMovil.CeldasPermitidas(d.TipoEquipo, d.CantidadCeldas)).ToList()), d.TiempoEjecucionMin,
-            EntradaObjetivosMovil.Limpiar(d.DetalleResultado)!, EntradaObjetivosMovil.Limpiar(d.ResumenResultado)!, EntradaObjetivosMovil.Limpiar(d.Recomendaciones),
+            EntradaObjetivosMovil.Limpiar(d.DetalleResultado), EntradaObjetivosMovil.Limpiar(d.ResumenResultado), EntradaObjetivosMovil.Limpiar(d.Recomendaciones),
             EntradaEvaluacionEquipoMovil.Tipo(d.TipoEquipo), d.CantidadCeldas);
 
         var r = await repositorio.GuardarCabeceraAsync(idUsuario, idEvaluacion, idEquipo, datos, ct);

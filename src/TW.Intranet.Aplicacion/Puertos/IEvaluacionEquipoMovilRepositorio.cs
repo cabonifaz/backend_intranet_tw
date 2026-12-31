@@ -42,8 +42,8 @@ public record DatosCabeceraEvaluacionEquipo(
     string?   ComponentesJson,
     string?   CeldasJson,
     int?      TiempoEjecucionMin,
-    string    DetalleResultado,
-    string    ResumenResultado,
+    string?   DetalleResultado,
+    string?   ResumenResultado,
     string?   Recomendaciones,
     string?   TipoEquipo = null,
     int?      CantidadCeldas = null);

@@ -25,7 +25,7 @@ BEGIN
     SELECT i.id_evaluacion, i.id_equipo,
            IF(i.temperatura_c IS NOT NULL AND i.humedad_pct IS NOT NULL, 1, 0),
            IF(i.temperatura_c IS NOT NULL AND i.humedad_pct IS NOT NULL AND i.ensayos_finalizado_en IS NOT NULL, 1, 0),
-           IF(CHAR_LENGTH(TRIM(IFNULL(i.detalle_resultado, ''))) >= 10 AND CHAR_LENGTH(TRIM(IFNULL(i.resumen_resultado, ''))) >= 1, 1, 0)
+           IF(i.cabecera_en IS NOT NULL AND i.fecha_evaluacion IS NOT NULL AND i.fuente IS NOT NULL AND i.enciende IS NOT NULL AND i.pesa IS NOT NULL, 1, 0)
     INTO   v_ev, v_eq, v_var, v_ens, v_cab
     FROM   evaluacion_equipo_informe i
     WHERE  i.id_informe_eval = p_id_informe;

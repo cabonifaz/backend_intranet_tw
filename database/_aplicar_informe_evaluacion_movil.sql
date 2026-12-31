@@ -302,7 +302,7 @@ BEGIN
     SELECT i.id_evaluacion, i.id_equipo,
            IF(i.temperatura_c IS NOT NULL AND i.humedad_pct IS NOT NULL, 1, 0),
            IF(i.temperatura_c IS NOT NULL AND i.humedad_pct IS NOT NULL AND i.ensayos_finalizado_en IS NOT NULL, 1, 0),
-           IF(CHAR_LENGTH(TRIM(IFNULL(i.detalle_resultado, ''))) >= 10 AND CHAR_LENGTH(TRIM(IFNULL(i.resumen_resultado, ''))) >= 1, 1, 0)
+           IF(i.cabecera_en IS NOT NULL AND i.fecha_evaluacion IS NOT NULL AND i.fuente IS NOT NULL AND i.enciende IS NOT NULL AND i.pesa IS NOT NULL, 1, 0)
     INTO   v_ev, v_eq, v_var, v_ens, v_cab
     FROM   evaluacion_equipo_informe i
     WHERE  i.id_informe_eval = p_id_informe;
@@ -763,16 +763,10 @@ proc: BEGIN
     IF CHAR_LENGTH(IFNULL(v_cond, '')) > 1000 THEN
         SELECT 1 AS IdTipoMensaje, 'El detalle de la condición puede tener hasta 1000 caracteres.' AS Mensaje; LEAVE proc;
     END IF;
-    IF CHAR_LENGTH(IFNULL(v_detalle, '')) < 10 THEN
-        SELECT 1 AS IdTipoMensaje, 'Escribe el detalle del resultado de la evaluación (mínimo 10 caracteres).' AS Mensaje; LEAVE proc;
-    END IF;
-    IF CHAR_LENGTH(v_detalle) > 3000 THEN
+    IF CHAR_LENGTH(IFNULL(v_detalle, '')) > 3000 THEN
         SELECT 1 AS IdTipoMensaje, 'El detalle del resultado puede tener hasta 3000 caracteres.' AS Mensaje; LEAVE proc;
     END IF;
-    IF v_resumen IS NULL THEN
-        SELECT 1 AS IdTipoMensaje, 'Escribe el resumen del resultado (es el que ve Comercial en el presupuesto).' AS Mensaje; LEAVE proc;
-    END IF;
-    IF CHAR_LENGTH(v_resumen) > 1000 THEN
+    IF CHAR_LENGTH(IFNULL(v_resumen, '')) > 1000 THEN
         SELECT 1 AS IdTipoMensaje, 'El resumen del resultado puede tener hasta 1000 caracteres.' AS Mensaje; LEAVE proc;
     END IF;
     IF CHAR_LENGTH(IFNULL(v_recom, '')) > 2000 THEN

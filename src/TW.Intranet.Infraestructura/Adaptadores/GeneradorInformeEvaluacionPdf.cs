@@ -423,7 +423,8 @@ public class GeneradorInformeEvaluacionPdf : IGeneradorInformeEvaluacionPdf
                 c.Item().Row(r =>
                 {
                     r.AutoItem().Text("Resumen del resultado").Bold().FontSize(8.3f).FontColor(Azul);
-                    r.RelativeItem().AlignRight().Text("Visible en el presupuesto").FontSize(7.5f).Bold().FontColor(Rojo);
+                    if (!string.IsNullOrWhiteSpace(d.ResumenResultado))
+                        r.RelativeItem().AlignRight().Text("Visible en el presupuesto").FontSize(7.5f).Bold().FontColor(Rojo);
                 });
                 c.Item().Border(0.8f).BorderColor(Rojo).Background(Suave).Padding(4).MinHeight(30).Text(Texto(d.ResumenResultado)).Bold();
             });
