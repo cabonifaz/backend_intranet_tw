@@ -4,7 +4,7 @@
 -- trabajo del equipo y el cierre del equipo (columnas etapa_* y etapas_conformes de evaluacion_equipo_informe).
 --   variables : temperatura y humedad guardadas.
 --   fotos     : las 4 tomas obligatorias (equipo, indicador, plataforma, placa). La falla encontrada («adicional») es opcional. SIN foto del informe.
---   ensayos   : variables guardadas y ensayo finalizado (pesaje y excentricidad completos; un error crítico exige su motivo).
+--   ensayos   : variables guardadas y ensayo finalizado (pesaje y excentricidad completos).
 --   cabecera  : detalle del resultado (mínimo 10 caracteres) y resumen del resultado (visible en el presupuesto).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_RecalcularEtapasEvaluacionEquipoMovil;

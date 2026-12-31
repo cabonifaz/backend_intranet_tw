@@ -4,9 +4,9 @@
 -- (E = I − L), el EMP (SP_EmpEnsayoMovil) y la conformidad (|E| ≤ EMP): nunca se confía en lo que la app mostró. Misma lógica que SP_GuardarEnsayosMovil.
 --   - Acceso: SP_ContextoEvaluacionEquipoMovil + variables ambientales guardadas. El equipo debe tener clase de exactitud y e para poder evaluarse.
 --   - p_json = {"pesaje":[{"carga":..,"indicacion":..}], "excentricidad":[{"carga":..,"lecturas":[..]}], "posiciones":n (opcional)}. Cada guardado REEMPLAZA las lecturas.
---   - Error crítico = una lectura fuera del EMP. Se guarda igual (borrador); para FINALIZAR hay que corregirlo o aceptarlo con un motivo (3 a 300 caracteres).
+--   - Error crítico = una lectura fuera del EMP. Se guarda igual y también se puede FINALIZAR: no se pide motivo, el servidor arma la observación automática con las lecturas fuera del EMP.
 --   - p_finalizar = 1 exige pesaje y excentricidad completos; guardar de nuevo sin finalizar reabre la etapa. Con el informe ya generado no se modifica nada.
---   - No hay OS: el aviso por error crítico no se envía (el motivo queda en el informe para Jefatura).
+--   - No hay OS: el aviso por error crítico no se envía (la observación automática queda en el informe para Jefatura).
 -- Resultados: 1 mensaje; 2 (id_informe_eval, criticos, finalizado).
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_GuardarEnsayosEvaluacionEquipoMovil;
@@ -88,10 +88,8 @@ proc: BEGIN
         END IF;
         SET v_pos_req = v_pos_json;
     END IF;
-    SET v_motivo = NULLIF(TRIM(IFNULL(p_motivo, '')), '');
-    IF v_motivo IS NOT NULL AND (CHAR_LENGTH(v_motivo) < 3 OR CHAR_LENGTH(v_motivo) > 300) THEN
-        SELECT 1 AS IdTipoMensaje, 'El motivo debe tener entre 3 y 300 caracteres.' AS Mensaje; LEAVE proc;
-    END IF;
+    -- p_motivo se conserva solo por compatibilidad con colas viejas del teléfono: ya no se exige ni se guarda (la observación sale de las lecturas).
+    SET v_motivo = NULL;
 
     START TRANSACTION;
 
@@ -196,12 +194,6 @@ proc: BEGIN
             SELECT 1 AS IdTipoMensaje, 'Completa todas las lecturas de pesaje y de excentricidad (todas las posiciones de cada carga) antes de finalizar el ensayo.' AS Mensaje;
             LEAVE proc;
         END IF;
-        IF v_criticos > 0 AND v_motivo IS NULL THEN
-            ROLLBACK;
-            DROP TEMPORARY TABLE IF EXISTS tmp_ens_ev_filas;
-            SELECT 1 AS IdTipoMensaje, 'Hay un error crítico: corrige la lectura, repite el ensayo o usa "Guardar de todas formas" con un motivo.' AS Mensaje;
-            LEAVE proc;
-        END IF;
         SET v_final = 1;
     END IF;
 
@@ -231,7 +223,7 @@ proc: BEGIN
     INSERT INTO auditoria_evento (entidad_tipo, id_entidad, accion, estado_anterior, estado_nuevo, descripcion, id_usuario, registrado_en, metadata)
     VALUES ('evaluacion_equipo', v_informe, IF(v_final = 1, 'finalizar_ensayos', 'guardar_ensayos'), NULL, IF(v_final = 1, 'finalizado', 'borrador'),
             LEFT(CONCAT(IF(v_final = 1, 'Ensayos finalizados', 'Ensayos guardados'), ' de ', v_nombre, ' (', v_numero, '): ', v_n_pes, ' cargas de pesaje, ', v_n_ecc,
-                        ' de excentricidad, ', v_criticos, ' fuera del EMP', IF(v_criticos > 0 AND v_motivo IS NOT NULL, CONCAT('. Motivo: ', v_motivo), '')), 900),
+                        ' de excentricidad, ', v_criticos, ' fuera del EMP'), 900),
             p_id_usuario, NOW(),
             JSON_OBJECT('id_evaluacion', p_id_evaluacion, 'id_equipo', p_id_equipo, 'criticos', v_criticos, 'clase', v_clase, 'e', v_e));
 
@@ -239,7 +231,7 @@ proc: BEGIN
     DROP TEMPORARY TABLE IF EXISTS tmp_ens_ev_filas;
 
     SELECT 2 AS IdTipoMensaje,
-           IF(v_final = 1, 'Ensayo finalizado.', IF(v_criticos > 0 AND v_motivo IS NOT NULL, 'Ensayo guardado con error crítico.', 'Ensayo guardado.')) AS Mensaje;
+           IF(v_final = 1, 'Ensayo finalizado.', IF(v_criticos > 0, 'Ensayo guardado con lecturas fuera del EMP (quedan en las observaciones del informe).', 'Ensayo guardado.')) AS Mensaje;
     SELECT v_informe AS id_informe_eval, v_criticos AS criticos, v_final AS finalizado;
 END$$
 

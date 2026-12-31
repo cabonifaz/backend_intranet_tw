@@ -355,14 +355,23 @@ public class GeneradorInformeEvaluacionPdf : IGeneradorInformeEvaluacionPdf
 
             col.Item().Text(t =>
             {
-                t.Span("Resultado de los ensayos: ").FontColor(Gris).FontSize(8);
+                t.Span("Resultado global: ").FontColor(Gris).FontSize(8);
                 var fuera = d.Criticos > 0 || string.Equals(d.ResultadoGlobal, "fuera", StringComparison.OrdinalIgnoreCase);
-                t.Span(fuera ? "FUERA DEL EMP" : "DENTRO DEL EMP").Bold().FontColor(fuera ? Rojo : Verde);
+                t.Span(fuera ? "FUERA DEL MARGEN DE ERROR (EMP)" : "DENTRO DEL MARGEN DE ERROR (EMP)").Bold().FontColor(fuera ? Rojo : Verde);
                 t.Span($"   ·   Error máximo: {Numero(d.ErrorMaximo, "kg")}").FontSize(8.3f);
                 if (d.Criticos > 0) t.Span($"   ·   Lecturas críticas: {d.Criticos}").FontSize(8.3f).FontColor(Rojo);
             });
+            // Observaciones automáticas: una línea por lectura fuera del EMP (se arman de las lecturas; el técnico no escribe motivo)
+            var observaciones = ObservacionesEnsayoEvaluacion.Generar(d.Pesaje, d.Excentricidad);
+            if (observaciones.Count > 0)
+            {
+                col.Item().PaddingTop(3).Text("OBSERVACIONES").Bold().FontSize(8.3f).FontColor(Azul);
+                foreach (var o in observaciones)
+                    col.Item().Text($"•  {o}").FontSize(8.1f).FontColor(Rojo);
+            }
+            // Informes anteriores a este cambio pueden traer un motivo escrito por el técnico
             if (!string.IsNullOrWhiteSpace(d.MotivoCritico))
-                col.Item().Text($"Motivo del error crítico: {d.MotivoCritico.Trim()}").FontSize(8.3f).FontColor(Rojo);
+                col.Item().Text($"Motivo registrado por el técnico: {d.MotivoCritico.Trim()}").FontSize(8.3f).FontColor(Rojo);
         });
 
     private static void Excentricidad(IContainer contenedor, CargaExcentricidadEvaluacionDto g, string forma) =>

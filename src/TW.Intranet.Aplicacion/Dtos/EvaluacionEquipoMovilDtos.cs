@@ -51,7 +51,9 @@ public record EnsayosEvaluacionEquipoDto(
     int                                     Criticos,
     string?                                 MotivoCritico,
     decimal?                                ErrorMaximo,
-    bool                                    PorRecalcular = false);
+    bool                                    PorRecalcular = false,
+    List<string>?                           Observaciones = null,
+    string?                                 ResultadoGlobal = null);
 
 public record CondicionesEvaluacionDto(string? Cie, string? FechaEvaluacion, bool? Fuente, bool? Enciende, bool? Pesa, string? DetalleCondicion);
 

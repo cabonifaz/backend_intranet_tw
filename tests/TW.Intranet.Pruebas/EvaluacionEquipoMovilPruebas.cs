@@ -16,6 +16,7 @@ public class EvaluacionEquipoMovilPruebas
         public string? Forma { get; private set; }
         public string? Json { get; private set; }
         public string? TipoEnsayos { get; private set; }
+        public string? MotivoEnsayos { get; private set; } = "sin llamar";
         public int? CantidadEnsayos { get; private set; }
         public DatosCabeceraEvaluacionEquipo? Cabecera { get; private set; }
         public (decimal Cap, decimal D, decimal E, string? Motivo, DateTime? Captura)? Especificaciones { get; private set; }
@@ -49,7 +50,7 @@ public class EvaluacionEquipoMovilPruebas
 
         public Task<RespuestaDto<object>> GuardarEnsayosAsync(long u, long ev, long eq, string forma, string json, string? motivo, bool fin, string? tipo, int? celdas, CancellationToken ct)
         {
-            Llamadas++; Forma = forma; Json = json; TipoEnsayos = tipo; CantidadEnsayos = celdas;
+            Llamadas++; Forma = forma; Json = json; MotivoEnsayos = motivo; TipoEnsayos = tipo; CantidadEnsayos = celdas;
             return Task.FromResult(new RespuestaDto<object>(2, "Guardado."));
         }
 
@@ -163,6 +164,20 @@ public class EvaluacionEquipoMovilPruebas
         d.TipoEquipo = "avion";
         var r = await new GuardarCabeceraEvaluacionEquipoMovilCasoDeUso(new RepoFalso()).EjecutarAsync(7, 1, 2, d);
         Assert.Equal(1, r.IdTipoMensaje);
+    }
+
+    [Fact]
+    public async Task Ensayos_ya_no_exigen_ni_envian_el_motivo_del_error_critico()
+    {
+        var repo = new RepoFalso();
+        var d = new GuardarEnsayosEvaluacionEquipoDto
+        {
+            Pesaje = [new() { Carga = 1, Indicacion = 5 }], Finalizar = true,
+            MotivoErrorCritico = "x", // cola vieja del teléfono: se ignora (incluso si es demasiado corto)
+        };
+        var r = await new GuardarEnsayosEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(7, 1, 2, d);
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Null(repo.MotivoEnsayos);
     }
 
     [Fact]

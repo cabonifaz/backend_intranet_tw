@@ -98,7 +98,8 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                     g.Value.Filas.Values.Select(f => f.Calc).ToList())).ToList();
                 EnsayosEvaluacionEquipoDto? ensayos = pesaje.Count + excentricidad.Count == 0
                     ? null
-                    : new EnsayosEvaluacionEquipoDto(pesaje, excentricidad, forma, ensayosFin is not null, ensayosFin, criticos > 0, criticos, motivo, errorMaximo, porRecalcular);
+                    : new EnsayosEvaluacionEquipoDto(pesaje, excentricidad, forma, ensayosFin is not null, ensayosFin, criticos > 0, criticos, motivo, errorMaximo, porRecalcular,
+                        ObservacionesEnsayoEvaluacion.Generar(pesaje, excentricidad), criticos > 0 ? "fuera" : "dentro");
 
                 // 5. Fotos
                 var fotos = await LeerFotosAsync(r, true, !(informe?.Generado ?? false), ct);

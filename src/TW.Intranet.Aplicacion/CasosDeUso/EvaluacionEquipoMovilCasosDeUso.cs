@@ -234,17 +234,17 @@ public class GuardarEnsayosEvaluacionEquipoMovilCasoDeUso(IEvaluacionEquipoMovil
         if (idUsuario <= 0 || idEvaluacion <= 0 || idEquipo <= 0) return new(1, "Evaluación o equipo no encontrado.");
         if (d is null) return new(1, "Datos incompletos.");
 
-        // Misma forma y límites que los ensayos de un servicio
+        // Misma forma y límites que los ensayos de un servicio. El motivo del error crítico ya no se pide ni se guarda en evaluaciones: la observación sale de las lecturas.
         var comun = new GuardarEnsayosMovilDto
         {
-            FormaPlato = d.Forma, Pesaje = d.Pesaje, Excentricidad = d.Excentricidad, MotivoErrorCritico = d.MotivoErrorCritico, Finalizar = d.Finalizar, Posiciones = d.Posiciones,
+            FormaPlato = d.Forma, Pesaje = d.Pesaje, Excentricidad = d.Excentricidad, Finalizar = d.Finalizar, Posiciones = d.Posiciones,
         };
         if (EntradaEnsayosMovil.Validar(comun) is { } error) return new(1, error);
         if (EntradaEvaluacionEquipoMovil.ValidarTipo(d.TipoEquipo, d.CantidadCeldas) is { } errorTipo) return new(1, errorTipo);
 
         var forma = (d.Forma ?? "rectangular").Trim().ToLowerInvariant();
         var r = await repositorio.GuardarEnsayosAsync(idUsuario, idEvaluacion, idEquipo, forma, EntradaEnsayosMovil.ArmarJson(comun),
-            EntradaObjetivosMovil.Limpiar(d.MotivoErrorCritico), d.Finalizar, EntradaEvaluacionEquipoMovil.Tipo(d.TipoEquipo), d.CantidadCeldas, ct);
+            null, d.Finalizar, EntradaEvaluacionEquipoMovil.Tipo(d.TipoEquipo), d.CantidadCeldas, ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
         var trabajo = await repositorio.ObtenerTrabajoAsync(idUsuario, idEvaluacion, idEquipo, ct);
         return new(2, r.Mensaje, trabajo.IdTipoMensaje == 2 ? trabajo.Datos : null);
