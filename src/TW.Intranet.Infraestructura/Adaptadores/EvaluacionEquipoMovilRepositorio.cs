@@ -11,7 +11,7 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
     : RepositorioSpBase(conexion), IEvaluacionEquipoMovilRepositorio
 {
-    private static bool? BooleanoNulo(MySqlDataReader r, string col) => EsNulo(r, col) ? null : Convert.ToBoolean(r[col]);
+    internal static bool? BooleanoNulo(MySqlDataReader r, string col) => EsNulo(r, col) ? null : Convert.ToBoolean(r[col]);
 
     // ── Trabajo del equipo ──────────────────────────────────────────────────────────────────
     public Task<RespuestaDto<TrabajoEvaluacionEquipoDto>> ObtenerTrabajoAsync(long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct) =>
@@ -97,7 +97,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                     new TrabajoEvaluacionEquipoDto(evaluacion, equipo, etapas, variables, ensayos, cabecera, fotos, informe, !(informe?.Generado ?? false)));
             }, ct);
 
-    private static EstadoComponentesEvaluacionDto LeerComponentes(string? json)
+    internal static EstadoComponentesEvaluacionDto LeerComponentes(string? json)
     {
         var indicador = new Dictionary<string, string>();
         var plataforma = new Dictionary<string, string>();
@@ -120,7 +120,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
         return new EstadoComponentesEvaluacionDto(indicador, plataforma);
     }
 
-    private static List<CeldaEvaluacionDto> LeerCeldas(string? json)
+    internal static List<CeldaEvaluacionDto> LeerCeldas(string? json)
     {
         var lista = new List<CeldaEvaluacionDto>();
         if (string.IsNullOrWhiteSpace(json)) return lista;

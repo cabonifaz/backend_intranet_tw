@@ -302,6 +302,9 @@ builder.Services.AddScoped<ObtenerEvidenciasEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<RegistrarFotoEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<QuitarFotoEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerArchivoFotoEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<IInformeEvaluacionPdfRepositorio, InformeEvaluacionPdfRepositorio>();
+builder.Services.AddSingleton<IGeneradorInformeEvaluacionPdf, GeneradorInformeEvaluacionPdf>();
+builder.Services.AddScoped<ObtenerInformeEvaluacionPdfMovilCasoDeUso>();
 builder.Services.AddScoped<FinalizarEquipoEvaluacionMovilCasoDeUso>();
 // App Mobile HU-06 — registro de llegada y Hard Stop
 builder.Services.AddScoped<ILlegadaMovilRepositorio, LlegadaMovilRepositorio>();

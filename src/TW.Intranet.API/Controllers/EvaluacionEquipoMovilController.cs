@@ -25,6 +25,7 @@ public class EvaluacionEquipoMovilController(
     QuitarFotoEvaluacionEquipoMovilCasoDeUso            quitarFoto,
     ObtenerArchivoFotoEvaluacionEquipoMovilCasoDeUso    archivoFoto,
     FinalizarEquipoEvaluacionMovilCasoDeUso             finalizar,
+    ObtenerInformeEvaluacionPdfMovilCasoDeUso           informePdf,
     ILogger<EvaluacionEquipoMovilController>            logger) : ControladorAppMovil(logger)
 {
     private const long TamanoMaximoPeticion = 8 * 1024 * 1024;
@@ -103,6 +104,18 @@ public class EvaluacionEquipoMovilController(
     [RequestSizeLimit(2 * 1024)]
     public async Task<IActionResult> FinalizarEquipo(long idEvaluacion, long idEquipo, CancellationToken ct)
         => Responder(await finalizar.EjecutarAsync(IdUsuarioActual, idEvaluacion, idEquipo, ct));
+
+    /// <summary>
+    /// PDF del «INFORME DE EVALUACIÓN» del equipo (se puede regenerar siempre a partir de lo guardado). Solo el responsable o el apoyo de la evaluación y solo con el informe
+    /// del equipo ya generado; si no, 400 JSON con el motivo.
+    /// </summary>
+    [HttpGet("informe-pdf")]
+    public async Task<IActionResult> InformePdf(long idEvaluacion, long idEquipo, CancellationToken ct)
+    {
+        var r = await informePdf.EjecutarAsync(IdUsuarioActual, idEvaluacion, idEquipo, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return Responder(new RespuestaDto<object>(r.IdTipoMensaje, r.Mensaje));
+        return File(r.Datos.Contenido, "application/pdf", $"informe-evaluacion-{r.Datos.Numero}.pdf");
+    }
 
     private static DateTime? FechaUtc(string? texto) =>
         texto is { Length: <= 40 }
