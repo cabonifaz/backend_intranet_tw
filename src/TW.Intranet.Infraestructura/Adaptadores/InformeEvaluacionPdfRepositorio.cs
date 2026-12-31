@@ -9,7 +9,13 @@ namespace TW.Intranet.Infraestructura.Adaptadores;
 public class InformeEvaluacionPdfRepositorio(CadenaConexionBd conexion) : RepositorioSpBase(conexion), IInformeEvaluacionPdfRepositorio
 {
     public Task<RespuestaDto<DatosInformeEvaluacionPdfDto>> ObtenerDatosAsync(long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct) =>
-        EjecutarAsync<DatosInformeEvaluacionPdfDto>("SP_ObtenerDatosInformeEvaluacionMovil",
+        LeerAsync("SP_ObtenerDatosInformeEvaluacionMovil", idUsuario, idEvaluacion, idEquipo, ct);
+
+    public Task<RespuestaDto<DatosInformeEvaluacionPdfDto>> ObtenerDatosIntranetAsync(long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct) =>
+        LeerAsync("SP_ObtenerDatosInformeEvaluacionIntranet", idUsuario, idEvaluacion, idEquipo, ct);
+
+    private Task<RespuestaDto<DatosInformeEvaluacionPdfDto>> LeerAsync(string procedimiento, long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct) =>
+        EjecutarAsync<DatosInformeEvaluacionPdfDto>(procedimiento,
             p => { p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_evaluacion", idEvaluacion); p.AddWithValue("p_id_equipo", idEquipo); },
             async (r, mensaje) =>
             {

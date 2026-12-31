@@ -1,7 +1,6 @@
--- M18 Evaluaciones (HU-104) Detalle: resumen, RQ origen, programación, equipos e historial. El informe y los documentos de la
--- evaluación los generará la app móvil (pendiente): por ahora el back responde informe no disponible y sin documentos.
+-- M18 Evaluaciones (HU-104) Detalle: resumen, RQ origen, programación, equipos, historial e Informes de Evaluación por equipo (los genera la app móvil).
 -- puede_editar / puede_reprogramar / puede_anular consideran el estado y el permiso evaluacion_gestionar.
--- Acceso: evaluacion_bandeja o evaluacion_gestionar. Resultados: 1 mensaje, 2 cabecera, 3 equipos, 4 historial.
+-- Acceso: evaluacion_bandeja o evaluacion_gestionar. Resultados: 1 mensaje, 2 cabecera, 3 equipos, 4 historial, 5 informes por equipo (uno por equipo de la evaluación; numero NULL = aún sin generar).
 DROP PROCEDURE IF EXISTS SP_ObtenerDetalleEvaluacion;
 
 DELIMITER $$
@@ -88,6 +87,22 @@ proc: BEGIN
     LEFT JOIN usuario u ON u.id_usuario = h.id_usuario
     WHERE h.id_evaluacion = p_id_evaluacion
     ORDER BY h.fecha DESC, h.id_historial DESC;
+
+    SELECT ee.id_equipo, ec.codigo_tw, NULLIF(ec.codigo_cliente, '') AS codigo_cliente,
+           COALESCE(tc.String1, ec.clasificacion) AS nombre,
+           i.numero, i.generado_en, i.resultado_global, IFNULL(i.etapas_conformes, 0) AS etapas_conformes,
+           NULLIF(TRIM(CONCAT(IFNULL(ug.nombre, ''), ' ', IFNULL(ug.apellido, ''))), '') AS tecnico,
+           i.tipo_equipo,
+           IF(i.cap_max_ajustada IS NOT NULL OR i.d_ajustada IS NOT NULL OR i.e_ajustada IS NOT NULL, 1, 0) AS especificaciones_ajustadas
+    FROM evaluacion_equipo ee
+    JOIN equipo_cliente ec     ON ec.id_equipo = ee.id_equipo
+    LEFT JOIN tabla_maestra tc ON tc.IdMaestro = 71 AND tc.IdEmpresa = 1 AND tc.String2 = ec.clasificacion
+    LEFT JOIN evaluacion_equipo_informe i
+           ON i.id_informe_eval = (SELECT MAX(x.id_informe_eval) FROM evaluacion_equipo_informe x
+                                   WHERE x.id_evaluacion = ee.id_evaluacion AND x.id_equipo = ee.id_equipo AND x.eliminado_en IS NULL)
+    LEFT JOIN usuario ug       ON ug.id_usuario = i.generado_por
+    WHERE ee.id_evaluacion = p_id_evaluacion AND ee.eliminado_en IS NULL
+    ORDER BY ec.codigo_tw, ec.id_equipo;
 END$$
 
 DELIMITER ;

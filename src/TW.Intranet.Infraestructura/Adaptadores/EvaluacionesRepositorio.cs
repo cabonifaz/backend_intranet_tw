@@ -252,14 +252,31 @@ public class EvaluacionesRepositorio(CadenaConexionBd conexion) : RepositorioSpB
                     historial.Add(new EventoHistorialEvaluacionDto(EnteroLargo(r, "id_historial"), Texto(r, "tipo") ?? "", Texto(r, "titulo") ?? "",
                         Texto(r, "descripcion"), Texto(r, "estado_anterior"), Texto(r, "estado_nuevo"), FechaHora(r, "fecha"), Texto(r, "usuario")));
 
+                // 5. Informes de Evaluación por equipo (los genera la app móvil)
+                var informes = new List<InformeEquipoEvaluacionDto>();
+                if (await r.NextResultAsync(ct))
+                    while (await r.ReadAsync(ct))
+                        informes.Add(new InformeEquipoEvaluacionDto(EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw"), Texto(r, "codigo_cliente"), Texto(r, "nombre"),
+                            Texto(r, "numero"), FechaHora(r, "generado_en"), Texto(r, "resultado_global"), Entero(r, "etapas_conformes"), Texto(r, "tecnico"),
+                            Texto(r, "tipo_equipo"), Booleano(r, "especificaciones_ajustadas")));
+
                 var resumen = new ResumenEvaluacionDto(id, numero, estado, recojo, obs, idCliente, cliente, ruc, idSede, sede, dirSede, ciudadSede,
                     equipos.Count, creadoEn, creadoPor, emitidoEn, emitidoPor, idServicio, idMotivo, motivo, comentario, anuladoEn, anuladoPor);
-                var informe = new InformeEvaluacionDto(false, estado == "finalizada"
-                    ? "El informe de la evaluación aún no está disponible."
-                    : "El informe estará disponible cuando el técnico finalice la evaluación en la app.");
+                var generados = informes.Count(i => !string.IsNullOrWhiteSpace(i.NumeroInforme));
+                var informe = new InformeEvaluacionDto(generados > 0,
+                    generados > 0
+                        ? $"{generados} de {informes.Count} {(informes.Count == 1 ? "informe generado" : "informes generados")}"
+                        : estado == "finalizada"
+                            ? "El informe de la evaluación aún no está disponible."
+                            : "Informe pendiente: el técnico aún no finaliza ningún equipo en la app.",
+                    generados, informes.Count, informes);
+                var documentos = informes.Where(i => !string.IsNullOrWhiteSpace(i.NumeroInforme))
+                    .Select(i => new DocumentoEvaluacionDto($"informe-evaluacion:{i.IdEquipo}",
+                        $"Informe de Evaluación {i.NumeroInforme}{(string.IsNullOrWhiteSpace(i.CodigoTw) ? "" : " · " + i.CodigoTw)}", "pdf", i.GeneradoEn))
+                    .ToList();
 
                 return new RespuestaDto<DetalleEvaluacionDto>(2, mensaje, new DetalleEvaluacionDto(
-                    resumen, rq, equipos, new ProgramacionEvaluacionDto(fecha, recojo, tecnicos), informe, [], historial, acciones));
+                    resumen, rq, equipos, new ProgramacionEvaluacionDto(fecha, recojo, tecnicos), informe, documentos, historial, acciones));
             },
             ct);
 }

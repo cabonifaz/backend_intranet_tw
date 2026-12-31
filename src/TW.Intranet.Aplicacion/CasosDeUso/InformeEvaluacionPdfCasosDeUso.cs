@@ -12,10 +12,19 @@ public class ObtenerInformeEvaluacionPdfMovilCasoDeUso(IInformeEvaluacionPdfRepo
     /// <summary>Tope de fotos en el PDF (4 tomas + fallas): evita un documento enorme.</summary>
     public const int MaximoFotos = 16;
 
-    public async Task<RespuestaDto<InformeEvaluacionPdfArchivoDto>> EjecutarAsync(long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct = default)
+    public Task<RespuestaDto<InformeEvaluacionPdfArchivoDto>> EjecutarAsync(long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct = default) =>
+        ArmarAsync(idUsuario, idEvaluacion, idEquipo, intranet: false, ct);
+
+    /// <summary>Desde la intranet (detalle de la evaluación): el acceso lo valida el SP por permiso, no por ser el técnico.</summary>
+    public Task<RespuestaDto<InformeEvaluacionPdfArchivoDto>> EjecutarIntranetAsync(long idUsuario, long idEvaluacion, long idEquipo, CancellationToken ct = default) =>
+        ArmarAsync(idUsuario, idEvaluacion, idEquipo, intranet: true, ct);
+
+    private async Task<RespuestaDto<InformeEvaluacionPdfArchivoDto>> ArmarAsync(long idUsuario, long idEvaluacion, long idEquipo, bool intranet, CancellationToken ct)
     {
         if (idUsuario <= 0 || idEvaluacion <= 0 || idEquipo <= 0) return new(1, "Evaluación o equipo no encontrado.");
-        var r = await repositorio.ObtenerDatosAsync(idUsuario, idEvaluacion, idEquipo, ct);
+        var r = intranet
+            ? await repositorio.ObtenerDatosIntranetAsync(idUsuario, idEvaluacion, idEquipo, ct)
+            : await repositorio.ObtenerDatosAsync(idUsuario, idEvaluacion, idEquipo, ct);
         if (r.IdTipoMensaje != 2 || r.Datos is null) return new(r.IdTipoMensaje, r.Mensaje);
         if (string.IsNullOrWhiteSpace(r.Datos.Numero)) return new(1, "El Informe de Evaluación de este equipo aún no se ha generado: finaliza el trabajo en el equipo.");
 

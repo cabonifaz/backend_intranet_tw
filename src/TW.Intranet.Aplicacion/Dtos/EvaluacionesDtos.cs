@@ -101,7 +101,13 @@ public record EquipoEvaluacionDto(
     long IdEquipo, string? Numero, string? Nombre, string? Tipo, string? Marca, string? Modelo, string? Serie, string? CodigoCliente,
     long? IdSede, string? Sede, string? EstadoOperativo);
 
-public record InformeEvaluacionDto(bool Disponible, string Mensaje);
+/// <summary>Informe de Evaluación de un equipo de la evaluación. NumeroInforme null = aún sin generar (EtapasConformes = avance de 0 a 4). ResultadoGlobal: dentro | fuera.</summary>
+public record InformeEquipoEvaluacionDto(
+    long IdEquipo, string? CodigoTw, string? CodigoCliente, string? Nombre, string? NumeroInforme, DateTime? GeneradoEn, string? ResultadoGlobal,
+    int EtapasConformes, string? Tecnico, string? TipoEquipo, bool EspecificacionesAjustadas);
+
+/// <summary>Disponible = al menos un informe de equipo ya generado. Generados / Total = informes generados de los equipos de la evaluación. Equipos = uno por equipo (generado o no).</summary>
+public record InformeEvaluacionDto(bool Disponible, string Mensaje, int Generados = 0, int Total = 0, IReadOnlyList<InformeEquipoEvaluacionDto>? Equipos = null);
 
 public record DocumentoEvaluacionDto(string Clave, string Nombre, string? Tipo, DateTime? Fecha);
 

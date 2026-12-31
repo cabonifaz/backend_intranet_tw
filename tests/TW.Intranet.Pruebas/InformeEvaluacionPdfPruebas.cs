@@ -73,7 +73,9 @@ public class InformeEvaluacionPdfPruebas
     private class RepoFalso(RespuestaDto<DatosInformeEvaluacionPdfDto> respuesta) : IInformeEvaluacionPdfRepositorio
     {
         public int Llamadas { get; private set; }
+        public int LlamadasIntranet { get; private set; }
         public Task<RespuestaDto<DatosInformeEvaluacionPdfDto>> ObtenerDatosAsync(long u, long ev, long eq, CancellationToken ct) { Llamadas++; return Task.FromResult(respuesta); }
+        public Task<RespuestaDto<DatosInformeEvaluacionPdfDto>> ObtenerDatosIntranetAsync(long u, long ev, long eq, CancellationToken ct) { LlamadasIntranet++; return Task.FromResult(respuesta); }
     }
 
     private class AlmacenFalso : IAlmacenArchivos
@@ -156,5 +158,45 @@ public class InformeEvaluacionPdfPruebas
     {
         var r = await new ObtenerInformeEvaluacionPdfMovilCasoDeUso(new RepoFalso(new(2, "Éxito.", Completo())), new AlmacenFalso(), new GeneradorFalso(falla: true)).EjecutarAsync(1, 2, 3);
         Assert.Equal(3, r.IdTipoMensaje);
+    }
+
+    // ── Intranet (detalle de la evaluación) ─────────────────────────────────────────────────
+    [Fact]
+    public async Task Desde_la_intranet_usa_el_lector_por_permiso_y_no_el_del_tecnico()
+    {
+        var repo = new RepoFalso(new(2, "Éxito.", Completo()));
+        var r = await new ObtenerInformeEvaluacionPdfMovilCasoDeUso(repo, new AlmacenFalso(), new GeneradorFalso()).EjecutarIntranetAsync(5, 1, 10);
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.Equal("IE-0001-2026", r.Datos!.Numero);
+        Assert.Equal(1, repo.LlamadasIntranet);
+        Assert.Equal(0, repo.Llamadas);
+    }
+
+    [Fact]
+    public async Task Desde_la_intranet_rechaza_un_informe_no_generado()
+    {
+        var repo = new RepoFalso(new(2, "Éxito.", Completo() with { Numero = "" }));
+        var r = await new ObtenerInformeEvaluacionPdfMovilCasoDeUso(repo, new AlmacenFalso(), new GeneradorFalso()).EjecutarIntranetAsync(5, 1, 10);
+        Assert.Equal(1, r.IdTipoMensaje);
+    }
+
+    [Fact]
+    public async Task Desde_la_intranet_reenvia_la_regla_del_sp_sin_generar()
+    {
+        var gen = new GeneradorFalso();
+        var r = await new ObtenerInformeEvaluacionPdfMovilCasoDeUso(new RepoFalso(new(1, "No tienes permiso para ver las evaluaciones.")), new AlmacenFalso(), gen).EjecutarIntranetAsync(5, 1, 10);
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(gen.Recibido);
+    }
+
+    [Fact]
+    public void El_informe_del_detalle_mantiene_el_contrato_anterior_con_valores_por_defecto()
+    {
+        var anterior = new InformeEvaluacionDto(false, "pendiente");
+        Assert.False(anterior.Disponible);
+        Assert.Equal(0, anterior.Generados);
+        Assert.Null(anterior.Equipos);
+        var nuevo = new InformeEvaluacionDto(true, "1 de 2 informes generados", 1, 2, [new(10, "EQ-1", null, "Balanza", "IE-0001-2026", null, "dentro", 4, "Edwar", "plataforma", false)]);
+        Assert.Single(nuevo.Equipos!);
     }
 }

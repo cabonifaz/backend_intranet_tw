@@ -24,7 +24,8 @@ public class EvaluacionesController(
     ObtenerBandejaEvaluacionesCasoDeUso bandeja,
     ObtenerDetalleEvaluacionCasoDeUso detalle,
     ReprogramarEvaluacionCasoDeUso reprogramar,
-    AnularEvaluacionCasoDeUso anular) : ControllerBase
+    AnularEvaluacionCasoDeUso anular,
+    ObtenerInformeEvaluacionPdfMovilCasoDeUso informePdf) : ControllerBase
 {
     private long IdUsuarioActual =>
         long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id) ? id : 0;
@@ -102,6 +103,16 @@ public class EvaluacionesController(
     [HttpGet("{idEvaluacion:long}")]
     public async Task<IActionResult> Detalle(long idEvaluacion, CancellationToken ct = default)
         => Responder(await detalle.EjecutarAsync(idEvaluacion, IdUsuarioActual, ct));
+
+    /// <summary>PDF del Informe de Evaluación de un equipo (solo si el técnico ya lo generó en la app; si no, 400 con el motivo). Se regenera siempre desde lo guardado.</summary>
+    [RequierePermiso("evaluacion_bandeja", "evaluacion_gestionar")]
+    [HttpGet("{idEvaluacion:long}/equipos/{idEquipo:long}/informe-pdf")]
+    public async Task<IActionResult> InformePdf(long idEvaluacion, long idEquipo, CancellationToken ct = default)
+    {
+        var r = await informePdf.EjecutarIntranetAsync(IdUsuarioActual, idEvaluacion, idEquipo, ct);
+        if (r.IdTipoMensaje != 2 || r.Datos is null) return Responder(new RespuestaDto<object>(r.IdTipoMensaje, r.Mensaje));
+        return File(r.Datos.Contenido, "application/pdf", $"informe-evaluacion-{r.Datos.Numero}.pdf");
+    }
 
     /// <summary>Cambia fecha y/o técnicos de una evaluación programada. Body: { fechaEvaluacion, idsTecnicos, motivo? }.</summary>
     [RequierePermiso("evaluacion_gestionar")]
