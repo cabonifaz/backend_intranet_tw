@@ -292,6 +292,17 @@ builder.Services.AddScoped<RegistrarDemoraMovilCasoDeUso>();
 builder.Services.AddScoped<IEvaluacionesMovilRepositorio, EvaluacionesMovilRepositorio>();
 builder.Services.AddScoped<ObtenerEvaluacionesMovilCasoDeUso>();
 builder.Services.AddScoped<CambiarEstadoEvaluacionMovilCasoDeUso>();
+// App Mobile M18 — Informe de Evaluación por equipo (variables, fotos, ensayos, cabecera y cierre del equipo)
+builder.Services.AddScoped<IEvaluacionEquipoMovilRepositorio, EvaluacionEquipoMovilRepositorio>();
+builder.Services.AddScoped<ObtenerTrabajoEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<GuardarVariablesEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<GuardarEnsayosEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<GuardarCabeceraEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerEvidenciasEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<RegistrarFotoEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<QuitarFotoEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<ObtenerArchivoFotoEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<FinalizarEquipoEvaluacionMovilCasoDeUso>();
 // App Mobile HU-06 — registro de llegada y Hard Stop
 builder.Services.AddScoped<ILlegadaMovilRepositorio, LlegadaMovilRepositorio>();
 builder.Services.AddScoped<ILlegadaForzadaRepositorio, LlegadaForzadaRepositorio>();

@@ -4,6 +4,7 @@
 -- fecha y técnico: NO pasan por Programación ni crean OS). Mientras estén en borrador, finalizadas o anuladas no se listan; si la intranet
 -- reprograma a otro técnico, la evaluación deja de salir en esta lista sola.
 --   1. mensaje · 2. evaluaciones · 3. equipos de esas evaluaciones (nombre del equipo = igual que los objetivos de la OS)
+--      con sus etapas conformes (0 a 4) y el Informe de Evaluación generado (informe_generado, numero_informe) — M18 Informe de Evaluación por equipo.
 -- iniciada_en = la hora en que el técnico la inició (la de la acción, aunque se haya registrado sin señal); NULL si aún no se inicia.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ObtenerEvaluacionesMovil;
@@ -54,12 +55,16 @@ proc: BEGIN
            LEFT(COALESCE(NULLIF(TRIM(su.descripcion), ''), tc.String1, ec.clasificacion, 'Equipo'), 150) AS nombre,
            NULLIF(TRIM(ec.marca), '')                                  AS marca,
            NULLIF(TRIM(ec.modelo), '')                                 AS modelo,
-           NULLIF(TRIM(ec.num_serie), '')                              AS num_serie
+           NULLIF(TRIM(ec.num_serie), '')                              AS num_serie,
+           IFNULL(inf.etapas_conformes, 0)                             AS etapas_conformes,
+           IF(inf.numero IS NULL, 0, 1)                                AS informe_generado,
+           inf.numero                                                  AS numero_informe
     FROM   evaluacion e
     JOIN   evaluacion_equipo ee ON ee.id_evaluacion = e.id_evaluacion AND ee.eliminado_en IS NULL
     JOIN   equipo_cliente    ec ON ec.id_equipo     = ee.id_equipo
     LEFT JOIN suministros    su ON su.id_suministro = ec.id_suministro
     LEFT JOIN tabla_maestra  tc ON tc.IdMaestro = 71 AND tc.IdEmpresa = 1 AND tc.String2 = ec.clasificacion
+    LEFT JOIN evaluacion_equipo_informe inf ON inf.id_evaluacion = ee.id_evaluacion AND inf.id_equipo = ee.id_equipo AND inf.eliminado_en IS NULL
     WHERE  e.eliminado_en IS NULL
       AND  e.estado IN ('programada', 'en_ejecucion')
       AND  (e.id_tecnico_responsable = p_id_usuario OR e.id_tecnico_apoyo = p_id_usuario)

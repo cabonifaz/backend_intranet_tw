@@ -43,7 +43,8 @@ public class EvaluacionesMovilRepositorio(CadenaConexionBd conexion)
                     if (!equipos.TryGetValue(id, out var l)) equipos[id] = l = [];
                     l.Add(new EquipoEvaluacionMovilDto(
                         EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw"), Texto(r, "codigo_cliente"),
-                        Texto(r, "nombre"), Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie")));
+                        Texto(r, "nombre"), Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"),
+                        Entero(r, "etapas_conformes"), Booleano(r, "informe_generado"), Texto(r, "numero_informe")));
                 }
 
                 return new RespuestaDto<List<EvaluacionMovilDto>>(2, mensaje,

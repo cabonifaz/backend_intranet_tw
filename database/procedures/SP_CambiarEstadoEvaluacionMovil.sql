@@ -10,6 +10,7 @@
 --     mientras el teléfono estaba sin señal, la acción se rechaza con un mensaje claro y la app la descarta avisando.
 --   - Sin señal: la app guarda la acción con la hora en que se tocó (p_capturado_utc, UTC del teléfono; solo se respeta si no es futura
 --     —tolerancia 5 min— ni tiene más de 24 h); esa hora queda en evaluacion_historial.fecha (hora de Lima).
+--   - Finalizar exige que TODOS los equipos de la evaluación tengan generado su Informe de Evaluación (SP_FinalizarEquipoEvaluacionMovil); si falta alguno, regla 1 con su lista.
 --   - No crea OS ni programación. No toca la ficha de la intranet (observaciones_internas): la observación del técnico queda en el historial.
 -- Resultados: 1 mensaje; 2 (id_evaluacion, estado, repetida, diferida).
 -- ============================================================
@@ -38,6 +39,8 @@ proc: BEGIN
     DECLARE v_fecha_lima  DATETIME;
     DECLARE v_nuevo       VARCHAR(20)  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
     DECLARE v_detalle     VARCHAR(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+    DECLARE v_pendientes  INT DEFAULT 0;
+    DECLARE v_lista       VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -116,6 +119,24 @@ proc: BEGIN
         ROLLBACK;
         SELECT 1 AS IdTipoMensaje, CONCAT('Primero inicia la evaluación ', v_numero, '.') AS Mensaje;
         LEAVE proc;
+    END IF;
+
+    -- Finalizar exige el Informe de Evaluación generado de CADA equipo (el técnico los cierra uno a uno desde «Trabajo en el equipo»)
+    IF v_accion = 'finalizar' THEN
+        SELECT COUNT(*), LEFT(GROUP_CONCAT(COALESCE(NULLIF(ec.codigo_tw, ''), ec.codigo_cliente, CONCAT('equipo ', ee.id_equipo)) ORDER BY ee.id_evaluacion_equipo SEPARATOR ', '), 300)
+        INTO   v_pendientes, v_lista
+        FROM   evaluacion_equipo ee
+        JOIN   equipo_cliente ec ON ec.id_equipo = ee.id_equipo
+        WHERE  ee.id_evaluacion = p_id_evaluacion AND ee.eliminado_en IS NULL
+          AND  NOT EXISTS (SELECT 1 FROM evaluacion_equipo_informe i
+                           WHERE i.id_evaluacion = ee.id_evaluacion AND i.id_equipo = ee.id_equipo AND i.eliminado_en IS NULL AND i.numero IS NOT NULL);
+        IF v_pendientes > 0 THEN
+            ROLLBACK;
+            SELECT 1 AS IdTipoMensaje,
+                   CONCAT('No es posible finalizar la evaluación ', v_numero, ': falta generar el Informe de Evaluación de ',
+                          IF(v_pendientes = 1, 'este equipo: ', CONCAT('estos ', v_pendientes, ' equipos: ')), v_lista, '.') AS Mensaje;
+            LEAVE proc;
+        END IF;
     END IF;
 
     SELECT LEFT(TRIM(CONCAT(IFNULL(nombre, ''), ' ', IFNULL(apellido, ''))), 200) INTO v_usuario FROM usuario WHERE id_usuario = p_id_usuario;

@@ -2,7 +2,10 @@ namespace TW.Intranet.Aplicacion.Dtos;
 
 // ── App Mobile M18 — Evaluaciones de Servicio Técnico ──────────────────────────────────────
 
-/// <summary>Equipo del cliente que se evalúa (los datos para reconocerlo en planta).</summary>
+/// <summary>
+/// Equipo del cliente que se evalúa (los datos para reconocerlo en planta). EtapasConformes = etapas del Informe de Evaluación ya conformes (0 a 4);
+/// InformeGenerado / NumeroInforme = el informe del equipo ya se generó (IE-####-AAAA). La evaluación solo se puede finalizar con todos los informes generados.
+/// </summary>
 public record EquipoEvaluacionMovilDto(
     long    IdEquipo,
     string? CodigoTw,
@@ -10,7 +13,10 @@ public record EquipoEvaluacionMovilDto(
     string? Nombre,
     string? Marca,
     string? Modelo,
-    string? NumSerie);
+    string? NumSerie,
+    int     EtapasConformes = 0,
+    bool    InformeGenerado = false,
+    string? NumeroInforme = null);
 
 /// <summary>
 /// Evaluación programada del técnico (responsable o apoyo). Fecha = día de la evaluación (yyyy-MM-dd); Estado = programada | en_ejecucion;
