@@ -67,6 +67,39 @@ SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHE
                'ALTER TABLE evaluacion_equipo_informe ADD COLUMN cantidad_celdas TINYINT NULL AFTER tipo_equipo', 'SELECT 1');
 PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
+-- Ajuste de Cap. máx, d y e por el técnico (solo vale para esta evaluación; NO toca equipo_cliente): valores ajustados y originales (al primer ajuste), motivo, quién y cuándo;
+-- ensayos_por_recalcular = 1 cuando el ajuste reabrió los ensayos ya guardados (se limpia al volver a guardarlos).
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'cap_max_ajustada') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN cap_max_ajustada DECIMAL(14,4) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'd_ajustada') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN d_ajustada DECIMAL(14,4) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'e_ajustada') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN e_ajustada DECIMAL(14,4) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'cap_max_original') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN cap_max_original DECIMAL(14,4) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'd_original') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN d_original DECIMAL(14,4) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'e_original') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN e_original DECIMAL(14,4) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'ajuste_motivo') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN ajuste_motivo VARCHAR(200) NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'ajuste_specs_por') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN ajuste_specs_por BIGINT NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'ajuste_specs_en') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN ajuste_specs_en DATETIME NULL', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+SET @sql := IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'evaluacion_equipo_informe' AND COLUMN_NAME = 'ensayos_por_recalcular') = 0,
+               'ALTER TABLE evaluacion_equipo_informe ADD COLUMN ensayos_por_recalcular TINYINT(1) NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
+
 CREATE TABLE IF NOT EXISTS evaluacion_equipo_ensayo (
     id_ensayo              BIGINT        NOT NULL AUTO_INCREMENT,
     id_informe_eval        BIGINT        NOT NULL,

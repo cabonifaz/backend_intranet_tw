@@ -221,6 +221,7 @@ proc: BEGIN
            error_critico_motivo = IF(v_criticos > 0, v_motivo, NULL),
            criticos = v_criticos,
            ensayos_finalizado_en = IF(v_final = 1, NOW(), NULL),
+           ensayos_por_recalcular = 0,
            error_maximo = v_err_max,
            id_tecnico = p_id_usuario,
            modificado_por = p_id_usuario

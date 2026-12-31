@@ -10,6 +10,9 @@ public interface IEvaluacionEquipoMovilRepositorio
     Task<RespuestaDto<object>> GuardarVariablesAsync(
         long idUsuario, long idEvaluacion, long idEquipo, decimal temperatura, decimal humedad, string? procedencia, DateTime? capturadoUtc, CancellationToken ct);
 
+    Task<RespuestaDto<object>> GuardarEspecificacionesAsync(
+        long idUsuario, long idEvaluacion, long idEquipo, decimal capacidad, decimal d, decimal e, string? motivo, DateTime? capturadoUtc, CancellationToken ct);
+
     Task<RespuestaDto<object>> GuardarEnsayosAsync(
         long idUsuario, long idEvaluacion, long idEquipo, string forma, string json, string? motivo, bool finalizar, string? tipoEquipo, int? cantidadCeldas, CancellationToken ct);
 

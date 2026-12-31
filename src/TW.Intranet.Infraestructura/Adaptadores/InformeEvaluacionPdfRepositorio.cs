@@ -18,7 +18,10 @@ public class InformeEvaluacionPdfRepositorio(CadenaConexionBd conexion) : Reposi
                 if (!await r.ReadAsync(ct)) return new RespuestaDto<DatosInformeEvaluacionPdfDto>(3, "El procedimiento no devolvió el informe.");
                 var equipo = new EquipoInformeEvaluacionPdfDto(EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw"), Texto(r, "codigo_cliente"), Texto(r, "nombre_equipo"),
                     Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"), Texto(r, "ubicacion"), Texto(r, "clase"),
-                    DecimalNulo(r, "capacidad_max"), DecimalNulo(r, "d"), DecimalNulo(r, "e"));
+                    DecimalNulo(r, "capacidad_max"), DecimalNulo(r, "d"), DecimalNulo(r, "e"),
+                    DecimalNulo(r, "orig_cap") is null && DecimalNulo(r, "orig_d") is null && DecimalNulo(r, "orig_e") is null
+                        ? null : new EspecificacionesEvaluacionDto(DecimalNulo(r, "orig_cap"), DecimalNulo(r, "orig_d"), DecimalNulo(r, "orig_e")),
+                    Texto(r, "ajuste_motivo"));
                 var condiciones = new CondicionesEvaluacionDto(Texto(r, "cie"), Fecha(r, "fecha_evaluacion"), EvaluacionEquipoMovilRepositorio.BooleanoNulo(r, "fuente"),
                     EvaluacionEquipoMovilRepositorio.BooleanoNulo(r, "enciende"), EvaluacionEquipoMovilRepositorio.BooleanoNulo(r, "pesa"), Texto(r, "detalle_condicion"));
                 var componentes = EvaluacionEquipoMovilRepositorio.LeerComponentes(Texto(r, "estado_componentes"));

@@ -296,6 +296,7 @@ builder.Services.AddScoped<CambiarEstadoEvaluacionMovilCasoDeUso>();
 builder.Services.AddScoped<IEvaluacionEquipoMovilRepositorio, EvaluacionEquipoMovilRepositorio>();
 builder.Services.AddScoped<ObtenerTrabajoEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GuardarVariablesEvaluacionEquipoMovilCasoDeUso>();
+builder.Services.AddScoped<GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GuardarEnsayosEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<GuardarCabeceraEvaluacionEquipoMovilCasoDeUso>();
 builder.Services.AddScoped<ObtenerEvidenciasEvaluacionEquipoMovilCasoDeUso>();

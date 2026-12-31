@@ -8,7 +8,8 @@ public record FotoInformeEvaluacionPdfDto(long IdFoto, string Codigo, int Numero
 /// <summary>Equipo evaluado. Capacidad, D y E en kg.</summary>
 public record EquipoInformeEvaluacionPdfDto(
     long IdEquipo, string? CodigoTw, string? CodigoCliente, string? Nombre, string? Marca, string? Modelo, string? NumSerie,
-    string? Ubicacion, string? Clase, decimal? CapacidadMax, decimal? D, decimal? E);
+    string? Ubicacion, string? Clase, decimal? CapacidadMax, decimal? D, decimal? E,
+    EspecificacionesEvaluacionDto? Originales = null, string? AjusteMotivo = null);
 
 /// <summary>Todo lo guardado del Informe de Evaluación de un equipo (ya generado: tiene número IE-####-AAAA).</summary>
 public record DatosInformeEvaluacionPdfDto(

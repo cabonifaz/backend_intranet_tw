@@ -1,5 +1,6 @@
 -- ============================================================
 -- SP_ObtenerDatosInformeEvaluacionMovil  (App Mobile M18 — PDF del Informe de Evaluación por equipo · solo lectura)
+-- Capacidad, d y e: los vigentes en la evaluación (con el ajuste del técnico si lo hay) y, si hubo ajuste, los originales y el motivo.
 -- Todo lo guardado del equipo en la evaluación, para armar el PDF «INFORME DE EVALUACIÓN». Solo el responsable o el apoyo de la evaluación (en cualquier
 -- estado, para poder volver a verlo). El informe del equipo debe estar GENERADO (con número IE-####-AAAA). No devuelve archivos: solo la ruta de cada foto.
 --   1. mensaje · 2. encabezado (evaluación, cliente, sede, contacto, técnicos, equipo, variables, condiciones, componentes, celdas, resultado, informe)
@@ -72,7 +73,11 @@ proc: BEGIN
            LEFT(COALESCE(NULLIF(TRIM(su.descripcion), ''), tc.String1, ec.clasificacion, 'Equipo'), 150) AS nombre_equipo,
            NULLIF(TRIM(ec.marca), '') AS marca, NULLIF(TRIM(ec.modelo), '') AS modelo, NULLIF(TRIM(ec.num_serie), '') AS num_serie,
            NULLIF(TRIM(ec.ubicacion_especifica), '') AS ubicacion,
-           v_clase AS clase, v_cap AS capacidad_max, v_d AS d, v_e AS e,
+           v_clase AS clase, IFNULL(i.cap_max_ajustada, v_cap) AS capacidad_max, IFNULL(i.d_ajustada, v_d) AS d, IFNULL(i.e_ajustada, v_e) AS e,
+           IF(i.cap_max_ajustada IS NULL, NULL, IFNULL(i.cap_max_original, v_cap)) AS orig_cap,
+           IF(i.cap_max_ajustada IS NULL, NULL, IFNULL(i.d_original, v_d))        AS orig_d,
+           IF(i.cap_max_ajustada IS NULL, NULL, IFNULL(i.e_original, v_e))        AS orig_e,
+           i.ajuste_motivo,
            i.temperatura_c, i.humedad_pct, i.procedencia,
            i.cie, i.fecha_evaluacion, i.fuente, i.enciende, i.pesa, i.detalle_condicion, i.estado_componentes, i.celdas, i.tiempo_ejecucion_min,
            i.detalle_resultado, i.resumen_resultado, i.recomendaciones,

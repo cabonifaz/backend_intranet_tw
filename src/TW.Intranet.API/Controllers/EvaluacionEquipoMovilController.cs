@@ -18,6 +18,7 @@ namespace TW.Intranet.API.Controllers;
 public class EvaluacionEquipoMovilController(
     ObtenerTrabajoEvaluacionEquipoMovilCasoDeUso        obtener,
     GuardarVariablesEvaluacionEquipoMovilCasoDeUso      variables,
+    GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso especificaciones,
     GuardarEnsayosEvaluacionEquipoMovilCasoDeUso        ensayos,
     GuardarCabeceraEvaluacionEquipoMovilCasoDeUso       cabecera,
     ObtenerEvidenciasEvaluacionEquipoMovilCasoDeUso     evidencias,
@@ -53,6 +54,15 @@ public class EvaluacionEquipoMovilController(
     [RequestSizeLimit(4 * 1024)]
     public async Task<IActionResult> GuardarVariables(long idEvaluacion, long idEquipo, [FromBody] PeticionVariablesEvaluacionDto? d, CancellationToken ct)
         => Responder(await variables.EjecutarAsync(IdUsuarioActual, idEvaluacion, idEquipo, d, ct));
+
+    /// <summary>
+    /// El técnico ajusta Cap. máx, d y e (kg) SOLO para esta evaluación; con motivo obligatorio si difieren de los del equipo. Reabre los ensayos ya guardados,
+    /// deja historial y avisa a quien emitió la evaluación y a Jefatura de Servicio Técnico. Devuelve el trabajo actualizado.
+    /// </summary>
+    [HttpPut("especificaciones")]
+    [RequestSizeLimit(4 * 1024)]
+    public async Task<IActionResult> GuardarEspecificaciones(long idEvaluacion, long idEquipo, [FromBody] PeticionEspecificacionesEvaluacionDto? d, CancellationToken ct)
+        => Responder(await especificaciones.EjecutarAsync(IdUsuarioActual, idEvaluacion, idEquipo, d, ct));
 
     /// <summary>Etapa 3: pesaje (linealidad) y excentricidad, solo carga e indicación; el servidor calcula error, EMP y conformidad. Finalizar cierra la etapa.</summary>
     [HttpPut("ensayos")]

@@ -18,6 +18,8 @@ public class EvaluacionEquipoMovilPruebas
         public string? TipoEnsayos { get; private set; }
         public int? CantidadEnsayos { get; private set; }
         public DatosCabeceraEvaluacionEquipo? Cabecera { get; private set; }
+        public (decimal Cap, decimal D, decimal E, string? Motivo, DateTime? Captura)? Especificaciones { get; private set; }
+        public RespuestaDto<object> ResultadoEspecificaciones { get; set; } = new(2, "Especificaciones ajustadas.");
         public string? CodigoFoto { get; private set; }
         public string? RutaFoto { get; private set; }
         public bool PuedeRegistrar { get; set; } = true;
@@ -37,6 +39,12 @@ public class EvaluacionEquipoMovilPruebas
         {
             Llamadas++; Temperatura = t; Captura = c;
             return Task.FromResult(new RespuestaDto<object>(2, "Guardadas."));
+        }
+
+        public Task<RespuestaDto<object>> GuardarEspecificacionesAsync(long u, long ev, long eq, decimal cap, decimal d, decimal e, string? motivo, DateTime? c, CancellationToken ct)
+        {
+            Llamadas++; Especificaciones = (cap, d, e, motivo, c);
+            return Task.FromResult(ResultadoEspecificaciones);
         }
 
         public Task<RespuestaDto<object>> GuardarEnsayosAsync(long u, long ev, long eq, string forma, string json, string? motivo, bool fin, string? tipo, int? celdas, CancellationToken ct)
@@ -460,5 +468,65 @@ public class EvaluacionEquipoMovilPruebas
         var r = await new FinalizarEquipoEvaluacionMovilCasoDeUso(new RepoFalso()).EjecutarAsync(7, 1, 2);
         Assert.Equal(2, r.IdTipoMensaje);
         Assert.Equal("IE-0001-2026", r.Datos!.Numero);
+    }
+
+    [Theory]
+    [InlineData(null, 0.1, 0.1)]
+    [InlineData(300.0, 0.0, 0.1)]
+    [InlineData(300.0, 0.1, -1.0)]
+    [InlineData(300.0, 0.5, 0.1)]      // d mayor que e
+    [InlineData(0.05, 0.01, 0.1)]    // e mayor que la capacidad
+    [InlineData(200000000.0, 0.1, 0.1)]
+    public async Task Especificaciones_invalidas_se_rechazan_sin_llamar_al_servidor(double? cap, double d, double e)
+    {
+        var repo = new RepoFalso();
+        var r = await new GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(
+            7, 1, 2, new PeticionEspecificacionesEvaluacionDto { CapMax = (decimal?)cap, D = (decimal)d, E = (decimal)e, Motivo = "Placa distinta" });
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Especificaciones);
+    }
+
+    [Fact]
+    public async Task Especificaciones_con_motivo_demasiado_largo_se_rechazan()
+    {
+        var repo = new RepoFalso();
+        var r = await new GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(
+            7, 1, 2, new PeticionEspecificacionesEvaluacionDto { CapMax = 300, D = 0.1m, E = 0.1m, Motivo = new string('x', 201) });
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(repo.Especificaciones);
+    }
+
+    [Fact]
+    public async Task Especificaciones_validas_se_envian_limpias_con_la_hora_de_captura_y_devuelven_el_trabajo()
+    {
+        var repo = new RepoFalso();
+        var captura = DateTime.UtcNow.AddMinutes(-10).ToString("o");
+        var r = await new GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(
+            7, 1, 2, new PeticionEspecificacionesEvaluacionDto { CapMax = 0.6m, D = 0.001m, E = 0.01m, Motivo = "  La placa dice 600 g  ", CapturadoEn = captura });
+        Assert.Equal(2, r.IdTipoMensaje);
+        Assert.NotNull(r.Datos);
+        Assert.Equal((0.6m, 0.001m, 0.01m), (repo.Especificaciones!.Value.Cap, repo.Especificaciones.Value.D, repo.Especificaciones.Value.E));
+        Assert.Equal("La placa dice 600 g", repo.Especificaciones.Value.Motivo);
+        Assert.NotNull(repo.Especificaciones.Value.Captura);
+    }
+
+    [Fact]
+    public async Task Si_el_servidor_rechaza_las_especificaciones_no_se_lee_el_trabajo()
+    {
+        var repo = new RepoFalso { ResultadoEspecificaciones = new(1, "Indica el motivo del cambio (mínimo 3 caracteres).") };
+        var r = await new GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso(repo).EjecutarAsync(
+            7, 1, 2, new PeticionEspecificacionesEvaluacionDto { CapMax = 0.6m, D = 0.001m, E = 0.01m });
+        Assert.Equal(1, r.IdTipoMensaje);
+        Assert.Null(r.Datos);
+        Assert.Equal(1, repo.Llamadas);
+    }
+
+    [Fact]
+    public void Con_ensayos_por_recalcular_la_etapa_dice_que_hay_que_volver_a_guardarlos()
+    {
+        var etapas = EntradaEvaluacionEquipoMovil.ArmarEtapas(true, false, false, false, 0, true, ensayosPorRecalcular: true);
+        var ensayos = etapas.Single(x => x.Codigo == "ensayos");
+        Assert.Equal("pendiente", ensayos.Estado);
+        Assert.Contains("vuelve a guardar", ensayos.Detalle);
     }
 }

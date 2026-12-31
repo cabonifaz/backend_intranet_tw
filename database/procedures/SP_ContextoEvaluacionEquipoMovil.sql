@@ -4,7 +4,7 @@
 --   - El técnico (token) debe ser el responsable o el apoyo VIGENTE de la evaluación y la evaluación debe estar EN EJECUCIÓN (primero se inicia desde la lista).
 --   - El equipo debe ser uno de los equipos de la evaluación.
 --   - p_bloquear = 1 bloquea la fila de la evaluación (FOR UPDATE): el SP que escribe debe llamarlo DENTRO de su transacción.
---   - Especificaciones del equipo (clase, capacidad máxima, d y e en kg): SP_EspecEquipoMovil.
+--   - Especificaciones del equipo (clase, capacidad máxima, d y e en kg): SP_EspecEquipoMovil, con el ajuste del técnico en la evaluación (si lo hay) por encima.
 -- Si algo impide trabajar, p_mensaje trae el texto para el técnico (y lo demás queda NULL). Solo lectura.
 -- ============================================================
 DROP PROCEDURE IF EXISTS SP_ContextoEvaluacionEquipoMovil;
@@ -68,6 +68,11 @@ BEGIN
                 SET p_mensaje = 'El equipo no forma parte de esta evaluación.';
             ELSE
                 CALL SP_EspecEquipoMovil(p_id_equipo, p_clase, v_unidad, p_cap_max, p_d, p_e);
+                -- Ajuste de Cap. máx, d y e hecho por el técnico en esta evaluación (SP_GuardarEspecificacionesEvaluacionEquipoMovil): manda sobre los del equipo
+                SELECT IFNULL(i.cap_max_ajustada, p_cap_max), IFNULL(i.d_ajustada, p_d), IFNULL(i.e_ajustada, p_e) INTO p_cap_max, p_d, p_e
+                FROM   evaluacion_equipo_informe i
+                WHERE  i.id_evaluacion = p_id_evaluacion AND i.id_equipo = p_id_equipo AND i.eliminado_en IS NULL AND i.cap_max_ajustada IS NOT NULL
+                ORDER BY i.id_informe_eval DESC LIMIT 1;
             END IF;
         END IF;
     END IF;

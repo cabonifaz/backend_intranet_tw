@@ -28,7 +28,11 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                 var e = DecimalNulo(r, "e");
                 var equipo = new EquipoTrabajoEvaluacionDto(EnteroLargo(r, "id_equipo"), Texto(r, "codigo_tw"), Texto(r, "codigo_cliente"), Texto(r, "nombre"),
                     Texto(r, "marca"), Texto(r, "modelo"), Texto(r, "num_serie"), clase, DecimalNulo(r, "capacidad_max"), DecimalNulo(r, "d"), e,
-                    !string.IsNullOrWhiteSpace(clase) && e is > 0);
+                    !string.IsNullOrWhiteSpace(clase) && e is > 0,
+                    DecimalNulo(r, "orig_cap") is null && DecimalNulo(r, "orig_d") is null && DecimalNulo(r, "orig_e") is null
+                        ? null : new EspecificacionesEvaluacionDto(DecimalNulo(r, "orig_cap"), DecimalNulo(r, "orig_d"), DecimalNulo(r, "orig_e")),
+                    Texto(r, "ajuste_motivo") is { } motivoAjuste || FechaHora(r, "ajuste_en") is not null
+                        ? new AjusteEspecificacionesEvaluacionDto(Texto(r, "ajuste_motivo"), Texto(r, "ajuste_por"), FechaHora(r, "ajuste_en")) : null);
 
                 // 3. Informe (0 o 1 fila)
                 await r.NextResultAsync(ct);
@@ -42,6 +46,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                 string? motivo = null;
                 int criticos = 0;
                 decimal? errorMaximo = null;
+                bool porRecalcular = false;
                 bool etVar = false, etFot = false, etEns = false, etCab = false;
                 if (await r.ReadAsync(ct))
                 {
@@ -54,6 +59,7 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                     motivo = Texto(r, "error_critico_motivo");
                     criticos = Entero(r, "criticos");
                     errorMaximo = DecimalNulo(r, "error_maximo");
+                    porRecalcular = Booleano(r, "ensayos_por_recalcular");
                     etVar = Booleano(r, "etapa_variables");
                     etFot = Booleano(r, "etapa_fotos");
                     etEns = Booleano(r, "etapa_ensayos");
@@ -92,12 +98,12 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                     g.Value.Filas.Values.Select(f => f.Calc).ToList())).ToList();
                 EnsayosEvaluacionEquipoDto? ensayos = pesaje.Count + excentricidad.Count == 0
                     ? null
-                    : new EnsayosEvaluacionEquipoDto(pesaje, excentricidad, forma, ensayosFin is not null, ensayosFin, criticos > 0, criticos, motivo, errorMaximo);
+                    : new EnsayosEvaluacionEquipoDto(pesaje, excentricidad, forma, ensayosFin is not null, ensayosFin, criticos > 0, criticos, motivo, errorMaximo, porRecalcular);
 
                 // 5. Fotos
                 var fotos = await LeerFotosAsync(r, true, !(informe?.Generado ?? false), ct);
 
-                var etapas = EntradaEvaluacionEquipoMovil.ArmarEtapas(etVar, etFot, etEns, etCab, fotos.Completas, equipo.Evaluable);
+                var etapas = EntradaEvaluacionEquipoMovil.ArmarEtapas(etVar, etFot, etEns, etCab, fotos.Completas, equipo.Evaluable, porRecalcular);
                 return new RespuestaDto<TrabajoEvaluacionEquipoDto>(2, mensaje,
                     new TrabajoEvaluacionEquipoDto(evaluacion, equipo, etapas, variables, ensayos, cabecera, fotos, informe, !(informe?.Generado ?? false), tipoEquipo, tipoSugerido, cantidadCeldas));
             }, ct);
@@ -172,6 +178,17 @@ public class EvaluacionEquipoMovilRepositorio(CadenaConexionBd conexion)
                 p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_evaluacion", idEvaluacion); p.AddWithValue("p_id_equipo", idEquipo);
                 p.AddWithValue("p_temperatura", temperatura); p.AddWithValue("p_humedad", humedad);
                 p.AddWithValue("p_procedencia", Valor(procedencia)); p.AddWithValue("p_capturado_utc", Valor(capturadoUtc));
+            },
+            (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
+
+    public Task<RespuestaDto<object>> GuardarEspecificacionesAsync(
+        long idUsuario, long idEvaluacion, long idEquipo, decimal capacidad, decimal d, decimal e, string? motivo, DateTime? capturadoUtc, CancellationToken ct) =>
+        EjecutarAsync<object>("SP_GuardarEspecificacionesEvaluacionEquipoMovil",
+            p =>
+            {
+                p.AddWithValue("p_id_usuario", idUsuario); p.AddWithValue("p_id_evaluacion", idEvaluacion); p.AddWithValue("p_id_equipo", idEquipo);
+                p.AddWithValue("p_capacidad", capacidad); p.AddWithValue("p_d", d); p.AddWithValue("p_e", e);
+                p.AddWithValue("p_motivo", Valor(motivo)); p.AddWithValue("p_capturado_utc", Valor(capturadoUtc));
             },
             (_, mensaje) => Task.FromResult(new RespuestaDto<object>(2, mensaje)), ct);
 

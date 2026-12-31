@@ -17,7 +17,15 @@ public record EquipoTrabajoEvaluacionDto(
     decimal? CapacidadMax,
     decimal? D,
     decimal? E,
-    bool     Evaluable);
+    bool     Evaluable,
+    EspecificacionesEvaluacionDto? EspecificacionesOriginales = null,
+    AjusteEspecificacionesEvaluacionDto? Ajuste = null);
+
+/// <summary>Capacidad máxima, d y e en kg. En el trabajo del equipo son los del equipo ANTES del ajuste del técnico.</summary>
+public record EspecificacionesEvaluacionDto(decimal? CapacidadMax, decimal? D, decimal? E);
+
+/// <summary>Ajuste de Cap. máx, d y e hecho por el técnico en esta evaluación (no modifica la ficha del equipo): motivo, quién lo hizo y cuándo (hora de Lima).</summary>
+public record AjusteEspecificacionesEvaluacionDto(string? Motivo, string? Por, DateTime? En);
 
 /// <summary>Etapa del trabajo. Codigo: variables | fotos | ensayos | cabecera. Estado: pendiente | conforme | bloqueado (Detalle dice por qué o qué falta).</summary>
 public record EtapaEvaluacionEquipoDto(string Codigo, string Nombre, string Estado, string? Detalle);
@@ -42,7 +50,8 @@ public record EnsayosEvaluacionEquipoDto(
     bool                                    Critico,
     int                                     Criticos,
     string?                                 MotivoCritico,
-    decimal?                                ErrorMaximo);
+    decimal?                                ErrorMaximo,
+    bool                                    PorRecalcular = false);
 
 public record CondicionesEvaluacionDto(string? Cie, string? FechaEvaluacion, bool? Fuente, bool? Enciende, bool? Pesa, string? DetalleCondicion);
 
@@ -121,6 +130,17 @@ public class GuardarEnsayosEvaluacionEquipoDto
     public string?                           TipoEquipo         { get; set; }
     /// <summary>Camiones: cuántas celdas de carga tiene (1 a 12).</summary>
     public int?                              CantidadCeldas     { get; set; }
+}
+
+/// <summary>El técnico ajusta Cap. máx, d y e del equipo en esta evaluación (kg). El motivo es obligatorio cuando los valores difieren de los del equipo.</summary>
+public class PeticionEspecificacionesEvaluacionDto
+{
+    public decimal? CapMax      { get; set; }
+    public decimal? D           { get; set; }
+    public decimal? E           { get; set; }
+    public string?  Motivo      { get; set; }
+    /// <summary>Hora (ISO 8601, UTC) en que el teléfono guardó el cambio (sin señal).</summary>
+    public string?  CapturadoEn { get; set; }
 }
 
 public class CondicionesEvaluacionEnvioDto

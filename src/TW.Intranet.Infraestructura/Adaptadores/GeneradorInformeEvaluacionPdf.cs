@@ -203,6 +203,12 @@ public class GeneradorInformeEvaluacionPdf : IGeneradorInformeEvaluacionPdf
                 Par(r, "e", Numero(e.E, "kg"));
                 Par(r, "Ubicación", Texto(e.Ubicacion));
             });
+            if (e.Originales is { } o)
+                col.Item().Text(t =>
+                {
+                    t.Span("Especificaciones ajustadas en la evaluación ").Bold().FontColor(Rojo).FontSize(8);
+                    t.Span($"(del equipo: capacidad {Numero(o.CapacidadMax, "kg")}, d {Numero(o.D, "kg")}, e {Numero(o.E, "kg")}). Motivo: {Texto(e.AjusteMotivo)}.").FontSize(8);
+                });
         });
     }
 

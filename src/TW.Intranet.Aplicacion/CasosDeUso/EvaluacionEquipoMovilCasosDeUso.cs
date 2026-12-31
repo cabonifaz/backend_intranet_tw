@@ -71,6 +71,21 @@ public static class EntradaEvaluacionEquipoMovil
         return null;
     }
 
+    public const int MinMotivoEspecificaciones = 3;
+    public const int MaxMotivoEspecificaciones = 200;
+
+    /// <summary>Valida el ajuste de Cap. máx, d y e (kg): mayores que 0, d ≤ e ≤ capacidad, motivo de hasta 200 caracteres. El motivo mínimo lo exige el servidor solo si difieren de los del equipo.</summary>
+    public static string? ValidarEspecificaciones(PeticionEspecificacionesEvaluacionDto? d)
+    {
+        if (d is null) return "Datos incompletos.";
+        if (d.CapMax is null || d.D is null || d.E is null || d.CapMax <= 0 || d.D <= 0 || d.E <= 0) return "La capacidad, d y e deben ser mayores que 0.";
+        if (d.CapMax > 100_000_000m || d.D > 100_000_000m || d.E > 100_000_000m) return "Revisa los valores: son demasiado grandes.";
+        if (d.D > d.E) return "La división de verificación (e) no puede ser menor que d.";
+        if (d.E > d.CapMax) return "La división de verificación (e) no puede ser mayor que la capacidad.";
+        if (EntradaObjetivosMovil.Limpiar(d.Motivo) is { Length: > MaxMotivoEspecificaciones }) return $"El motivo puede tener hasta {MaxMotivoEspecificaciones} caracteres.";
+        return null;
+    }
+
     /// <summary>Valida la cabecera; null si está bien, o el mensaje para el técnico.</summary>
     public static string? ValidarCabecera(GuardarCabeceraEvaluacionEquipoDto? d)
     {
@@ -143,12 +158,13 @@ public static class EntradaEvaluacionEquipoMovil
     /// Las 4 etapas con su estado. Las banderas las decide el servidor (SP_RecalcularEtapasEvaluacionEquipoMovil); aquí solo se les pone nombre y detalle.
     /// Ensayos queda «bloqueado» hasta guardar las variables y si el equipo no tiene clase de exactitud o e.
     /// </summary>
-    public static List<EtapaEvaluacionEquipoDto> ArmarEtapas(bool variables, bool fotos, bool ensayos, bool cabecera, int tomasCompletas, bool evaluable)
+    public static List<EtapaEvaluacionEquipoDto> ArmarEtapas(bool variables, bool fotos, bool ensayos, bool cabecera, int tomasCompletas, bool evaluable, bool ensayosPorRecalcular = false)
     {
         var ensayosEstado = ensayos ? "conforme" : !variables || !evaluable ? "bloqueado" : "pendiente";
         var ensayosDetalle = ensayos ? null
             : !variables ? "Primero registra las variables ambientales."
             : !evaluable ? "El equipo no tiene clase de exactitud o división e registradas: complétalas en la ficha del equipo."
+            : ensayosPorRecalcular ? "Cambiaste la capacidad, d o e: vuelve a guardar y finalizar el pesaje y la excentricidad para recalcular el error y el EMP."
             : "Completa y finaliza el pesaje y la excentricidad.";
         return
         [
@@ -180,6 +196,26 @@ public class GuardarVariablesEvaluacionEquipoMovilCasoDeUso(IEvaluacionEquipoMov
 
         var r = await repositorio.GuardarVariablesAsync(idUsuario, idEvaluacion, idEquipo, d!.Temperatura!.Value, d.Humedad!.Value,
             EntradaObjetivosMovil.Limpiar(d.Procedencia), RegistrarLlegadaMovilCasoDeUso.CapturaUtc(d.CapturadoEn), ct);
+        if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
+        var trabajo = await repositorio.ObtenerTrabajoAsync(idUsuario, idEvaluacion, idEquipo, ct);
+        return new(2, r.Mensaje, trabajo.IdTipoMensaje == 2 ? trabajo.Datos : null);
+    }
+}
+
+/// <summary>
+/// El técnico ajusta Cap. máx, d y e del equipo SOLO en esta evaluación (no cambia la ficha del equipo). El servidor exige el motivo si difieren de los del equipo, reabre
+/// los ensayos ya guardados para que se recalculen, deja el historial y avisa a quien emitió la evaluación y a Jefatura de Servicio Técnico. Devuelve el trabajo actualizado.
+/// </summary>
+public class GuardarEspecificacionesEvaluacionEquipoMovilCasoDeUso(IEvaluacionEquipoMovilRepositorio repositorio)
+{
+    public async Task<RespuestaDto<TrabajoEvaluacionEquipoDto>> EjecutarAsync(
+        long idUsuario, long idEvaluacion, long idEquipo, PeticionEspecificacionesEvaluacionDto? d, CancellationToken ct = default)
+    {
+        if (idUsuario <= 0 || idEvaluacion <= 0 || idEquipo <= 0) return new(1, "Evaluación o equipo no encontrado.");
+        if (EntradaEvaluacionEquipoMovil.ValidarEspecificaciones(d) is { } error) return new(1, error);
+
+        var r = await repositorio.GuardarEspecificacionesAsync(idUsuario, idEvaluacion, idEquipo, d!.CapMax!.Value, d.D!.Value, d.E!.Value,
+            EntradaObjetivosMovil.Limpiar(d.Motivo), RegistrarLlegadaMovilCasoDeUso.CapturaUtc(d.CapturadoEn), ct);
         if (r.IdTipoMensaje != 2) return new(r.IdTipoMensaje, r.Mensaje);
         var trabajo = await repositorio.ObtenerTrabajoAsync(idUsuario, idEvaluacion, idEquipo, ct);
         return new(2, r.Mensaje, trabajo.IdTipoMensaje == 2 ? trabajo.Datos : null);
